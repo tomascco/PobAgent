@@ -7,9 +7,12 @@ local build_input = {}
 
 function build_input.load(argument)
 	local path = paths.absolute(argument)
-	local text = files.read(path)
+	local text, err, missing = files.read(path)
 	if not text then
-		return nil, { code = "file_not_found", message = "build file not found: " .. path }
+		if missing then
+			return nil, { code = "file_not_found", message = "build file not found: " .. path }
+		end
+		return nil, { code = "file_unreadable", message = "cannot read the build file: " .. tostring(err) }
 	end
 	return {
 		xml = text,

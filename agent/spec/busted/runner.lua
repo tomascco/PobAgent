@@ -1,7 +1,10 @@
--- lua51-busted's `lua` directive (set in .busted) re-executes the runner under
--- the interpreter it names. When the runner is started with `luajit -e` there
--- is no script path to re-execute, so busted aborts before loading a spec.
--- The guardrail already runs under LuaJIT, so force the directive off.
+-- The tests guardrail starts busted with `luajit -e`, and the protected
+-- .busted sets the `lua` directive, which makes busted re-execute its own
+-- script under that interpreter. With `-e` there is no script (arg[0] is nil)
+-- and busted aborts before loading a spec. This module is found first through
+-- the repository root's `busted` link; it gives busted a real script to
+-- re-execute, run.lua next to it, so the directive is honoured, not skipped.
+-- Drop it (and the link) once .busted or the guardrail no longer conflict.
 local function find_system_runner()
 	for entry in package.path:gmatch("[^;]+") do
 		if not entry:match("^%./%?%.lua$") and not entry:match("^%./%?/init%.lua$") then
@@ -19,12 +22,9 @@ local path = assert(find_system_runner(), "cannot find the system busted.runner"
 local runner = assert(dofile(path))
 
 return function(options)
-	-- Only when started with `luajit -e`: a real script path can be re-executed
-	-- by busted itself, so leave the directive alone in that case.
-	if not arg or not arg[0] then
-		-- luacheck: push ignore 121 122
-		arg = arg or {}
-		arg[#arg + 1] = "--ignore-lua"
+	if arg and not arg[0] then
+		-- luacheck: push ignore 122
+		arg[0] = "agent/spec/busted/run.lua"
 		-- luacheck: pop
 	end
 	return runner(options)

@@ -1,19 +1,44 @@
--- Turns a loaded PoB build into plain data. The set of stats and their values
--- come from PoB's own code for saving a build, not from a list kept here.
+-- Turns a loaded PoB build into plain data. The set of stats comes from PoB's
+-- own code for saving a build, not from a list kept here.
 local stats = {}
 
-local function value_of(raw)
+-- Save writes each value with tostring, which keeps 14 significant digits.
+-- The values are read again from PoB's output instead, at full precision;
+-- the saved text is the fallback for a stat this module cannot trace back.
+local function saved_value(raw)
 	if raw == nil then
 		return nil
 	end
-	if raw == "inf" or raw == "-inf" or raw == "nan" then
-		return raw
+	return tonumber(raw) or raw
+end
+
+-- Save names a player stat after its display entry: stat plus childStat.
+local function player_sources(build)
+	local sources = {}
+	for _, stat_data in ipairs(build.displayStats or {}) do
+		if stat_data.stat then
+			local name = stat_data.stat .. (stat_data.childStat or "")
+			sources[name] = sources[name] or stat_data
+		end
 	end
-	local number = tonumber(raw)
-	if number then
-		return number
+	for _, stat in ipairs(build.extraSaveStats or {}) do
+		sources[stat] = sources[stat] or { stat = stat }
 	end
-	return raw
+	return sources
+end
+
+local function player_value(output, source)
+	if not source then
+		return nil
+	end
+	local value = output[source.stat]
+	if source.childStat then
+		value = type(value) == "table" and value[source.childStat] or nil
+	end
+	if type(value) == "number" then
+		return value
+	end
+	return nil
 end
 
 local function count_keys(tbl)
@@ -49,19 +74,32 @@ function stats.from_build(build, name)
 		end
 	end
 
+	local output = calcs_tab and calcs_tab.mainOutput or {}
+	local minion_output = type(output.Minion) == "table" and output.Minion or {}
+	local skill_dps = type(output.SkillDPS) == "table" and output.SkillDPS or {}
+	local sources = player_sources(build)
+
 	local minion_stats = {}
 	local full_dps_skills = {}
 	for _, child in ipairs(node) do
 		if type(child) == "table" then
 			local attrib = child.attrib or {}
 			if child.elem == "PlayerStat" then
-				data.stats[attrib.stat] = value_of(attrib.value)
+				local value = player_value(output, sources[attrib.stat])
+				data.stats[attrib.stat] = value or saved_value(attrib.value)
 			elseif child.elem == "MinionStat" then
-				minion_stats[attrib.stat] = value_of(attrib.value)
+				local value = minion_output[attrib.stat]
+				if type(value) ~= "number" then
+					value = saved_value(attrib.value)
+				end
+				minion_stats[attrib.stat] = value
 			elseif child.elem == "FullDPSSkill" then
+				-- Save writes one entry per SkillDPS item, in order.
+				local skill = skill_dps[#full_dps_skills + 1]
+				local dps = skill and type(skill.dps) == "number" and skill.dps * (skill.count or 1)
 				full_dps_skills[#full_dps_skills + 1] = {
 					name = attrib.stat,
-					dps = value_of(attrib.value),
+					dps = dps or saved_value(attrib.value),
 					skillPart = attrib.skillPart,
 					source = attrib.source,
 				}

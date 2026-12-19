@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs the project's Lua code on the system LuaJIT. The repository root comes
-# from this script's own location, never from pob/src: in the pipeline pob/src
-# is a symbolic link to a read-only cache outside the repository.
+# Runs the project's Lua code on the system LuaJIT. The repository root is the
+# folder of this script after resolving symbolic links, so a link to it on the
+# PATH works; it never comes from pob/src, which in the pipeline is a symbolic
+# link to a read-only cache outside the repository.
 set -euo pipefail
 
 script=$0
@@ -9,6 +10,7 @@ case $script in
 	*/*) ;;
 	*) script=$(command -v -- "$script") ;;
 esac
-root=$(cd -- "$(dirname -- "$script")" && pwd)
+script=$(readlink -f -- "$script")
+root=$(dirname -- "$script")
 
 POB_AGENT_ROOT=$root exec luajit "$root/agent/src/main.lua" "$@"

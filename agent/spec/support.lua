@@ -63,8 +63,18 @@ function support.temp_dir()
 	return dir
 end
 
+-- Removes a temporary folder, including the parts a test made read-only.
 function support.remove(path)
-	os.execute("rm -rf " .. support.quote(path))
+	os.execute("chmod -R u+w " .. support.quote(path) .. " 2>/dev/null; rm -rf " .. support.quote(path))
+end
+
+-- A copy of the repository's layout in dir: the pob-agent executable (copied,
+-- since the executable finds its root by resolving symbolic links) and a link
+-- to agent/. The test decides what pob/ holds.
+function support.fake_root(dir)
+	assert(os.execute("cp " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
+	assert(os.execute("ln -s " .. support.quote(support.root .. "/agent") .. " " .. support.quote(dir .. "/agent")) == 0)
+	return dir .. "/pob-agent"
 end
 
 -- Decodes one JSON document, rejecting anything after it. dkjson comes from
@@ -84,13 +94,20 @@ function support.decode(text)
 end
 
 -- Runs the executable and returns its exit code and both streams. Every run
--- has a timeout so a PoB prompt cannot hang the suite.
+-- has a timeout so a PoB prompt cannot hang the suite. With stdin_open, the
+-- standard input is a pipe that never ends, so a read from it blocks.
 function support.run(args, options)
 	options = options or {}
 	local cwd = options.cwd or support.root
 	local stdout_path = os.tmpname()
 	local stderr_path = os.tmpname()
 	local status_path = os.tmpname()
+	local fifo_path
+	if options.stdin_open then
+		fifo_path = os.tmpname()
+		os.remove(fifo_path)
+		assert(os.execute("mkfifo " .. support.quote(fifo_path)) == 0)
+	end
 
 	local command = { "cd", support.quote(cwd), "&&" }
 	for key, value in pairs(options.env or {}) do
@@ -101,6 +118,10 @@ function support.run(args, options)
 	command[#command + 1] = support.quote(options.exe or support.exe)
 	for _, arg in ipairs(args) do
 		command[#command + 1] = support.quote(arg)
+	end
+	if fifo_path then
+		-- Opened for reading and writing: the process itself keeps a writer.
+		command[#command + 1] = "0<>" .. support.quote(fifo_path)
 	end
 	command[#command + 1] = ">" .. support.quote(stdout_path)
 	command[#command + 1] = "2>" .. support.quote(stderr_path)
@@ -115,6 +136,9 @@ function support.run(args, options)
 	os.remove(stdout_path)
 	os.remove(stderr_path)
 	os.remove(status_path)
+	if fifo_path then
+		os.remove(fifo_path)
+	end
 	return result
 end
 

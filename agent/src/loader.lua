@@ -1,7 +1,7 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
 -- headless: the working directory it needs, its `#@` first line, its log and
 -- its start-up prompt. Everything else talks to the handle returned by boot().
--- luacheck: globals main launch build loadBuildFromXML runCallback GetUserPath
+-- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
 -- luacheck: push ignore 121 122
 local files = require("files")
 local paths = require("paths")
@@ -41,20 +41,18 @@ local function guard_io()
 	end
 end
 
--- Main exists only after launch:OnInit(), so stub it there. GetUserPath is
--- overridden before OnInit, so the user path PoB sees has no real Settings.xml.
-local function protect_main(src)
-	if not main then
-		return
-	end
-	main.userPath = src .. "/.pob-agent-user/"
-	main.LoadSettings = function()
+-- PoB's Main reads Settings.xml (where the GUI keeps its login token) from
+-- inside main:Init and saves it on the way out. Stub those methods on the Main
+-- object before launch:OnInit runs Init, so the settings are neither loaded
+-- nor saved, wherever PoB's user path points.
+local function protect_main(main_object)
+	main_object.LoadSettings = function()
 		return true
 	end
-	main.SaveSettings = function() end
-	main.LoadSharedItems = function()
+	main_object.LoadSharedItems = function()
 		return true
 	end
+	main_object.SaveSettings = function() end
 end
 
 local function take_prompt()
@@ -128,21 +126,22 @@ function loader.boot(root)
 		if not paths.chdir(src) then
 			error("cannot change directory to " .. src)
 		end
-		-- Load the host stubs and Launch before the wrapper. GetUserPath must be
-		-- overridden before OnInit, and launch:OnInit is wrapped so Main can be
-		-- stubbed as soon as it exists.
+		-- Load the host stubs and Launch before the wrapper; dofile runs each
+		-- file once, so the wrapper keeps these overrides. launch:OnInit loads
+		-- Modules/Main through PLoadModule and calls Init right after, so that is
+		-- the one place where Main can be stubbed before it reads its settings.
 		dofile("_SimpleGraphic.def.lua")
-		GetUserPath = function()
-			return src .. "/.pob-agent-user"
+		local pload_module = PLoadModule
+		PLoadModule = function(name, ...)
+			local results = { pload_module(name, ...) }
+			if name == "Modules/Main" and type(results[2]) == "table" then
+				protect_main(results[2])
+			end
+			return unpack(results, 1, table.maxn(results))
 		end
 		dofile("Launch.lua")
 		if launch then
 			launch.CheckForUpdate = function() end
-			local on_init = launch.OnInit
-			function launch:OnInit(...)
-				on_init(self, ...)
-				protect_main(src)
-			end
 		end
 		-- PoB must not see the tool's command line; an argument would be read
 		-- as a build import link.

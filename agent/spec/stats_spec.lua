@@ -10,10 +10,20 @@ local function count_keys(value)
 	return count
 end
 
+-- The GUI saves each stat as Lua's tostring of the value (14 significant
+-- digits); the tool prints full precision, so a value matches the saved one
+-- when it gives the same text.
 local fixture_xml = support.read(support.fixture)
-local expected = {}
+local saved = {}
 for stat, value in fixture_xml:gmatch('<PlayerStat stat="([^"]*)" value="([^"]*)"') do
-	expected[stat] = tonumber(value) or value
+	saved[stat] = value
+end
+
+local function temp_dir()
+	local dir = support.temp_dir()
+	finally(function()
+	end)
+	return dir
 end
 
 local cached
@@ -70,7 +80,7 @@ describe("pob-agent stats", function()
 		local stats = main_run().output.stats
 		assert.are.equal(1297, stats.Life)
 		assert.are.equal(1936, stats.EnergyShield)
-		assert.are.equal(5183.4790667235, stats.TotalEHP)
+		assert.are.equal("5183.4790667235", tostring(stats.TotalEHP))
 		assert.are.equal(5082.07400625, stats.TotalDPS)
 		assert.are.equal(67, stats.FireResist)
 		assert.are.equal(66, stats.ColdResist)
@@ -81,18 +91,20 @@ describe("pob-agent stats", function()
 	it("prints exactly the set of stats PoB saves for the build", function()
 		local stats = main_run().output.stats
 		assert.are.equal(117, count_keys(stats))
-		for stat, value in pairs(expected) do
-			assert.are.equal(value, stats[stat], stat)
+		for stat, value in pairs(saved) do
+			assert.are.equal(value, tostring(stats[stat]), stat)
 		end
 		for stat in pairs(stats) do
-			assert.is_not_nil(expected[stat], "unexpected stat " .. stat)
+			assert.is_not_nil(saved[stat], "unexpected stat " .. stat)
 		end
 	end)
 
-	it("does not round values for display", function()
+	it("does not round values to the 14 digits the GUI saves", function()
 		local stats = main_run().output.stats
-		assert.are.equal(-121.43333333333, stats.LifeRegenRecovery)
-		assert.are.equal(5183.4790667235, stats.TotalEHP)
+		assert.are_not.equal(tonumber(saved.LifeRegenRecovery), stats.LifeRegenRecovery)
+		assert.are.equal(saved.LifeRegenRecovery, tostring(stats.LifeRegenRecovery))
+		assert.are_not.equal(tonumber(saved.TotalEHP), stats.TotalEHP)
+		assert.are.equal(saved.TotalEHP, tostring(stats.TotalEHP))
 	end)
 
 	it("has no minion or full DPS sections when PoB has none", function()
@@ -109,7 +121,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("computes the stats itself instead of copying the saved ones", function()
-		local dir = support.temp_dir()
+		local dir = temp_dir()
 		local path = dir .. "/stripped build.xml"
 		support.write(path, fixture_xml:gsub("%s*<PlayerStat[^>]*/>", ""))
 
@@ -119,11 +131,10 @@ describe("pob-agent stats", function()
 		assert.are.equal("stripped build", output.build.name)
 		assert.are.equal(117, count_keys(output.stats))
 		assert.are.equal(1297, output.stats.Life)
-		support.remove(dir)
 	end)
 
 	it("adds fullDpsSkills only when PoB counts a skill in Full DPS", function()
-		local dir = support.temp_dir()
+		local dir = temp_dir()
 		local path = dir .. "/full dps.xml"
 		local changed, count = fixture_xml:gsub(
 			'(<Skill [^>]-includeInFullDPS=")false("[^>]*>%s*<Gem[^>]-SkillGemEssenceDrain)',
@@ -140,11 +151,10 @@ describe("pob-agent stats", function()
 		assert.are.equal(1, #output.fullDpsSkills)
 		assert.are.equal("Essence Drain", output.fullDpsSkills[1].name)
 		assert.are.equal(output.stats.FullDPS, output.fullDpsSkills[1].dps)
-		support.remove(dir)
 	end)
 
 	it("adds minionStats only when the main skill has a minion", function()
-		local dir = support.temp_dir()
+		local dir = temp_dir()
 		local path = dir .. "/minion.xml"
 		support.write(path, with_minion())
 
@@ -155,11 +165,10 @@ describe("pob-agent stats", function()
 		assert.is_not_nil(output.minionStats)
 		assert.are.equal("number", type(output.minionStats.Life))
 		assert.is_true(output.minionStats.Life > 0)
-		support.remove(dir)
 	end)
 
 	it("writes infinite stats as the string inf", function()
-		local dir = support.temp_dir()
+		local dir = temp_dir()
 		local path = dir .. "/immortal.xml"
 		support.write(path, with_custom_mod("100% reduced Damage taken"))
 
@@ -168,50 +177,69 @@ describe("pob-agent stats", function()
 		local output = decode(result.stdout)
 		assert.are.equal("inf", output.stats.TotalEHP)
 		assert.are.equal("inf", output.stats.PhysicalMaximumHitTaken)
-		support.remove(dir)
 	end)
 
 	it("works when PoB's source folder is a symbolic link outside the repository", function()
-		local base = support.temp_dir()
-		local dir = base .. "/linked"
+		local dir = temp_dir() .. "/linked"
 		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/runtime")) == 0)
-		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
-		assert(os.execute("ln -s " .. support.quote(support.root .. "/agent") .. " " .. support.quote(dir .. "/agent")) == 0)
+		local exe = support.fake_root(dir)
 		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/src")
 			.. " " .. support.quote(dir .. "/pob/src")) == 0)
 		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/runtime/lua")
 			.. " " .. support.quote(dir .. "/pob/runtime/lua")) == 0)
 
-		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = dir .. "/pob-agent" })
+		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = exe })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		assert.are.equal(1297, decode(result.stdout).stats.Life)
-		support.remove(base)
 	end)
 
-	it("does not read a Settings.xml or write inside PoB's source folder", function()
-		local base = support.temp_dir()
-		local dir = base .. "/settings"
-		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/src") .. " "
-			.. support.quote(dir .. "/pob/runtime")) == 0)
-		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
-		assert(os.execute("ln -s " .. support.quote(support.root .. "/agent") .. " " .. support.quote(dir .. "/agent")) == 0)
+	it("works through a symbolic link on the PATH", function()
+		local bin = temp_dir()
+		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(bin .. "/pob-agent")) == 0)
+
+		local result = support.run({ "stats", support.fixture }, {
+			cwd = bin,
+			exe = "pob-agent",
+			env = { PATH = bin .. ":" .. os.getenv("PATH") },
+		})
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.are.equal(1297, decode(result.stdout).stats.Life)
+	end)
+
+	it("does not read a Settings.xml where PoB looks for one, nor write in PoB's folder", function()
+		local dir = temp_dir() .. "/settings"
+		local src = dir .. "/pob/src"
+		assert(os.execute("mkdir -p " .. support.quote(src) .. " " .. support.quote(dir .. "/pob/runtime")) == 0)
+		local exe = support.fake_root(dir)
 		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/runtime/lua")
 			.. " " .. support.quote(dir .. "/pob/runtime/lua")) == 0)
-		assert(os.execute("cp -as " .. support.quote(support.root .. "/pob/src/.")
-			.. " " .. support.quote(dir .. "/pob/src") .. "/") == 0)
-		support.write(dir .. "/pob/src/Settings.xml", "<Wrong/>")
+		assert(os.execute("cp -as " .. support.quote(support.root .. "/pob/src/.") .. " " .. support.quote(src) .. "/") == 0)
+
+		-- Headless, PoB's host stubs give an empty script path, so PoB would
+		-- look for its settings at /Settings.xml. Make them answer like the
+		-- GUI's host does in the portable: scripts, runtime and Settings.xml in
+		-- one folder. (The copy is a link to the real file: replace, not write.)
+		local host = src .. "/_SimpleGraphic.def.lua"
+		local host_text = support.read(host)
+		local count
+		host_text, count = host_text:gsub("(function Get%a+Path%(%)%s*return )\"\"", "%1" .. string.format("%q", src))
+		assert.are.equal(3, count)
+		assert(os.remove(host))
+		support.write(host, host_text)
+
+		-- Read, this Settings.xml would stop PoB with "'PathOfBuilding2' root
+		-- element missing".
+		support.write(src .. "/Settings.xml", "<Wrong/>")
 		assert(os.execute("chmod -R a-w " .. support.quote(dir .. "/pob")) == 0)
 
-		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = dir .. "/pob-agent" })
+		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = exe })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		assert.are.equal(1297, decode(result.stdout).stats.Life)
 		assert.is_nil(result.stderr:match("Settings%.xml"))
-		assert(os.execute("chmod -R u+w " .. support.quote(dir .. "/pob")) == 0)
-		support.remove(base)
 	end)
 
 	it("works from another directory with a relative path containing spaces", function()
-		local base = support.temp_dir()
+		local base = temp_dir()
 		local dir = base .. "/with space"
 		assert(os.execute("mkdir -p " .. support.quote(dir)) == 0)
 		local name = "my build.xml"
@@ -226,6 +254,5 @@ describe("pob-agent stats", function()
 		local absolute = support.run({ "stats", dir .. "/" .. name })
 		assert.are.equal(0, absolute.code, absolute.stdout .. absolute.stderr)
 		assert.are.equal("my build", decode(absolute.stdout).build.name)
-		support.remove(base)
 	end)
 end)

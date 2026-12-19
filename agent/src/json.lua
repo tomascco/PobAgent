@@ -21,6 +21,18 @@ local function encode_string(value)
 	return '"' .. escaped .. '"'
 end
 
+-- The shortest text that reads back as the same double: full precision
+-- without the noise %.17g adds to values like 0.1.
+local function encode_number(value)
+	for digits = 15, 17 do
+		local text = string.format("%." .. digits .. "g", value)
+		if tonumber(text) == value then
+			return text
+		end
+	end
+	return string.format("%.17g", value)
+end
+
 local function is_array(value)
 	local count = 0
 	for key in pairs(value) do
@@ -54,7 +66,7 @@ local function encode_value(value)
 		elseif value == -math.huge then
 			return '"-inf"'
 		end
-		return tostring(value)
+		return encode_number(value)
 	elseif kind == "string" then
 		return encode_string(value)
 	elseif kind == "table" then
