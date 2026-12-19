@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 # The busted suite under agent/spec, offline: trade2 answers come from fixtures.
 # lua51-busted ships no `busted` on PATH, only the modules: run its runner on LuaJIT.
+# - The current folder leaves package.path first, so that no file of the repository
+#   can stand in for the installed busted.
+# - --ignore-lua: this is LuaJIT already, and busted cannot start itself again under
+#   the `lua` of .busted from a `luajit -e`, which has no script.
 set -euo pipefail
-exec luajit -e 'require("busted.runner")({ standalone = false })'
+exec luajit -e '
+  package.path = package.path:gsub("^%./%?%.lua;", "")
+  arg = { [0] = "busted", "--ignore-lua" }
+  require("busted.runner")({ standalone = false })'
