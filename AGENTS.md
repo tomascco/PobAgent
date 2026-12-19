@@ -20,8 +20,8 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
 
 ## Comandos
 
-- Testes: `luajit -e 'require("busted.runner")({ standalone = false })'` (o
-  `lua51-busted` não põe `busted` no PATH; é o que o guardrail `10-tests` roda).
+- Testes: `.pipeline/guardrails/10-tests` (o `lua51-busted` não põe `busted` no
+  PATH, então o guardrail chama o runner pelo LuaJIT).
 - Lint: `luacheck agent`
 - Dependências do sistema (pacman): `luajit`, `lua51-luautf8` (não o
   `lua-luautf8`, que é Lua 5.4), `lua51-busted` (não o `busted`), `luacheck`.
