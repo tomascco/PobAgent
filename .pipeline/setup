@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stopgap until the esteira can mount submodules: the run's clone gets the pob/
+# gitlink but not its content. A root-owned, read-only export of PoB lives on the
+# host under /opt (the jail shows /opt, hides $HOME); link it into pob/.
+# Fill the cache on the host once per pinned SHA, from a checkout with pob/:
+#   sha=$(git rev-parse HEAD:pob)
+#   sudo mkdir -p /opt/pob-agent/pob/$sha
+#   git -C pob archive "$sha" src runtime/lua | sudo tar -x -C /opt/pob-agent/pob/$sha
+set -euo pipefail
+
+root=${POB_CACHE_ROOT:-/opt/pob-agent/pob}
+sha=$(git rev-parse HEAD:pob)
+cache=$root/$sha
+
+if [[ ! -d $cache/src || ! -d $cache/runtime/lua ]]; then
+  echo "no PoB cache for the pinned pob/ ($sha) at $cache; fill it on the host (see .pipeline/setup)" >&2
+  exit 1
+fi
+
+mkdir -p pob/runtime
+ln -sfn "$cache/src" pob/src
+ln -sfn "$cache/runtime/lua" pob/runtime/lua
+echo "pob/ linked to $cache"

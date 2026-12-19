@@ -1,7 +1,7 @@
 ---
 type: Decision
 title: Implementação pela esteira do control-plane
-description: A v1 vira spec e tickets e é implementada pela esteira; o projeto segue o molde do kitnet_manager, e o conteúdo do submodule no clone da run ainda está em aberto.
+description: A v1 vira spec e tickets e é implementada pela esteira; o projeto segue o molde do kitnet_manager, e o PoB chega ao clone da run por um cache só leitura em /opt, ligado pelo .pipeline/setup.
 tags: [workflow, pipeline]
 timestamp: 2026-12-19T00:00:00Z
 resource: ~/trabalho/control-plane/.okf/pipeline/dev-pipeline.md
@@ -22,17 +22,29 @@ resource: ~/trabalho/control-plane/.okf/pipeline/dev-pipeline.md
 - A [paridade com a GUI](parity-check.md) fica fora: depende dos números que o dono
   lê na GUI.
 - `lua51-busted`, `luacheck` e `lua51-luautf8` vêm do pacman. O `lua51-busted` não
-  instala o executável `busted`, só os módulos. Falta confirmar que o jail
-  enxerga os pacotes do sistema em `/usr`.
+  instala o executável `busted`, só os módulos.
 
-# Em aberto: o PoB no clone da run
+# O PoB no clone da run (gambiarra provisória)
 
 A esteira monta o clone com `git init` + `fetch` de um branch
 (`pipeline/lib/pipeline/clone.rb`): o ponteiro do submodule vem, o conteúdo de
-`pob/` não. Opções:
+`pob/` não.
 
-- O `.pipeline/setup` do projeto faz um clone raso e esparso do PoB no SHA fixado,
-  só `src/` e `runtime/lua/`, sem imagens (o headless não carrega imagem), com
-  `github.com` no `allow-hosts`. Não muda a esteira. Tamanho a medir.
-- A esteira ganha suporte a submodules ou monta um cache local do PoB no jail, só
-  leitura. Trabalho no control-plane.
+Enquanto a esteira não monta submodules, o PoB fica num cache do host em
+`/opt/pob-agent/pob/<sha>/` (só `src/` e `runtime/lua/`, ~444 MB), de dono root. O
+jail da esteira enxerga `/opt` e esconde o `$HOME`. O `.pipeline/setup` lê o SHA
+fixado (`git rev-parse HEAD:pob`) e cria os links `pob/src` e `pob/runtime/lua`
+para o cache. Se o cache do SHA não existe, o setup falha e diz como preencher.
+
+- Testado num clone simulado dentro do ai-jail: os links funcionam, a escrita em
+  `pob/` dá "permissão negada" e o `git status` fica limpo, porque o conteúdo de
+  um gitlink não entra no status.
+- Mover o submodule para outro SHA pede preencher o cache do novo SHA no host
+  antes da run. O comando está no cabeçalho do `.pipeline/setup`.
+- Se o PoB tentar gravar algo em `pob/src` no headless, isso falha na esteira.
+- Também verificado: o jail enxerga o `luajit` e os módulos do `lua51-busted` em `/usr`.
+
+A solução definitiva, no control-plane: a esteira lê o SHA do gitlink na base e
+monta `<cache do host>/<sha>` só leitura em `<clone>/pob` nos jails do agente, do
+setup e dos guardrails (o `--map` do ai-jail já é só leitura). O host controla a
+raiz do cache e o projeto só escolhe o SHA.
