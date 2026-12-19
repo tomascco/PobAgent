@@ -11,12 +11,17 @@ timestamp: 2026-12-19T00:00:00Z
 - O dono roda o PoB portable pelo Wine, a partir de
   `~/Downloads/PathOfBuildingCommunity-PoE2-Portable (2)/` (versão 0.26.0). No modo
   portable os builds ficam em `Builds/` ao lado do executável.
-- A ferramenta lê `<pasta de builds>/<nome>.xml`. A pasta é configurável, com esse
-  caminho como padrão.
+- A ferramenta lê `<pasta de builds>/<nome>.xml`. A pasta é configurável pela
+  variável `POB_AGENT_BUILDS_DIR`, com esse caminho como padrão. Não há arquivo de
+  config: `~/.config/pob-agent/` é só do token, que os agentes não leem.
 - Não há ponte com a GUI aberta: o dono salva com Ctrl+S antes de pedir uma busca.
 - Na v1 a ferramenta **nunca escreve** na pasta de builds.
 
 # Cuidado
+
+O PoB carrega qualquer texto sem dar erro: lixo, arquivo vazio ou build de PoE1 viram
+um personagem vazio de nível 1, com stats plausíveis. A ferramenta precisa validar o
+XML (raiz `PathOfBuilding2`) antes de carregar.
 
 Se o portable e o submodule `pob/` estiverem em versões diferentes, os números podem
 não bater com a GUI ([layout do repositório](repository-layout.md)).

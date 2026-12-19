@@ -7,3 +7,5 @@
 - O PoB chega ao clone da run por uma gambiarra: cache só leitura em
   `/opt/pob-agent/pob/<sha>/` ligado pelo `.pipeline/setup`. Testes rodam pelo
   runner do `lua51-busted` no `luajit`.
+- A paridade com a GUI passa a ser automática e entra nos testes da esteira: a GUI
+  grava os próprios stats no XML. Boot medido e armadilha do XML inválido registrada.

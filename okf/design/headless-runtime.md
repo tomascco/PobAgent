@@ -43,5 +43,5 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
 
 O boot carrega ~40 módulos de dados, o `ModCache.lua` (1,7 MB) e a árvore passiva
 via `loadstring`. Cada recálculo roda `buildOutput` duas vezes (MAIN e CALCS), mais
-uma para a calculadora de what-if. O tempo de boot ainda não foi medido (a primeira
-tentativa parou no `lua-utf8` ausente).
+uma para a calculadora de what-if. Medido em
+2026-12-19: boot de ~1,5 s e ~0,25 s para carregar um build.

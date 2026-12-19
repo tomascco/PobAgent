@@ -42,7 +42,7 @@ tickets, um agente implementa um ticket por vez num sandbox, o dono revisa.
 
 - Você roda num jail sem rede: sem trade2, sem OAuth. Teste contra fixtures.
 - Rode `.pipeline/guardrails/*` para ter retorno; só o veredito da esteira conta.
-- Não edite `okf/`. Se o ticket muda algo que o bundle descreve, anote em
-  `## Comments` no ticket; o Claude atualiza o bundle na revisão.
+- Não edite `okf/`. Se o ticket muda algo que o bundle descreve, diga em
+  `notes` no arquivo de resultado; o Claude atualiza o bundle na revisão.
 - Leia só os conceitos de `okf/` que o ticket e a spec citam; ache o resto com
   `okf search okf <termo>` ou `grep`.

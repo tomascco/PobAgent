@@ -19,8 +19,9 @@ resource: ~/trabalho/control-plane/.okf/pipeline/dev-pipeline.md
 - `10-tests`: o runner do `busted` rodado pelo `luajit`, **offline**. Respostas do trade2 gravadas como
   fixtures; sem OAuth nem rede.
 - `20-luacheck`: lint.
-- A [paridade com a GUI](parity-check.md) fica fora: depende dos números que o dono
-  lê na GUI.
+- A [paridade com a GUI](parity-check.md) entra nos testes: uma cópia de um build
+  salvo pela GUI (`agent/spec/fixtures/gui-build.xml`, protegida) traz os números
+  esperados. Antes ficava fora, porque dependia de o dono ditar os números.
 - `lua51-busted`, `luacheck` e `lua51-luautf8` vêm do pacman. O `lua51-busted` não
   instala o executável `busted`, só os módulos.
 

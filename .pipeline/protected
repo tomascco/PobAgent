@@ -7,6 +7,8 @@ okf/
 # The pinned PoB and its pin.
 pob
 .gitmodules
+# The build saved by the GUI: its stats are the expected values of the tests.
+agent/spec/fixtures/gui-build.xml
 # What the guardrails run and the config that decides their verdict.
 .busted
 .luacheckrc
