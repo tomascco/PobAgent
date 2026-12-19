@@ -19,6 +19,17 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 - O custo da CLI é refazer o boot do PoB a cada comando. Numa busca no trade, que
   leva dezenas de segundos pelo limite de requisições do site, isso pesa pouco.
 
+# Saída
+
+- O stdout traz um único documento JSON; o log do PoB vai para o stderr.
+- Erro: `{"error": {"code", "message"}}`. Saída 0 é sucesso, 1 erro e 2 uso
+  errado; a 3 fica para divergência no `--check`, ainda não implementado.
+- Códigos que o `stats` já usa: `usage`, `file_not_found`, `file_unreadable` (o caminho
+  existe mas não dá para ler, como uma pasta), `pob_missing` (submodule não baixado),
+  `pob_start_failed`, `build_load_failed` e `stats_failed`.
+- Números saem com precisão total; `"inf"`, `"-inf"` e `"nan"` são strings, porque o
+  JSON não tem esses valores.
+
 # Comandos da v1
 
 - `stats`: os stats de um build, os mesmos que a GUI grava no XML; com `--check`,

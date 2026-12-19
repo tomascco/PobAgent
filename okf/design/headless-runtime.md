@@ -19,8 +19,21 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
 - **Linha `#@`**: os arquivos de entrada do PoB (`HeadlessWrapper.lua`,
   `Launch.lua` e outros) começam com `#@`. O LuaJIT do sistema
   (2.1.1795877850) não pula essa linha e falha com `unexpected symbol near '#'`; o
-  `lua5.1` pula. O loader precisa remover a primeira linha ao carregar esses
-  arquivos.
+  `lua5.1` pula. O loader troca esses dois caracteres por `--` ao carregar o
+  arquivo, e os números de linha não mudam.
+- **Log e tecla de erro**: o `print` do PoB vai para o stderr, porque o stdout é só
+  do JSON. Se o PoB não inicia, o wrapper pede uma tecla; o loader faz o `io.read`
+  voltar na hora e devolve o erro.
+- **`Settings.xml`**: guarda o token da GUI e nunca é aberto. Há duas barreiras:
+  `LoadSettings`, `LoadSharedItems` e `SaveSettings` viram stubs assim que
+  `Modules/Main` é carregado, antes do `main:Init`
+  ([por que tão cedo](../pob/headless-wrapper.md)); e o `io.open` recusa qualquer
+  `Settings.xml` e qualquer modo de escrita.
+- **Linha de comando**: o PoB vê um `arg` vazio. Ele leria o primeiro argumento como
+  link de build para importar.
+
+Ficam para a busca no trade, ainda não implementados:
+
 - **`Inflate`/`Deflate`**: retornam `""` no stub. Implementar com zlib via FFI
   (`libz.so` existe no sistema).
 - **Rede**: `launch:DownloadPage` usa lcurl dentro de `LaunchSubScript`, que é
@@ -29,7 +42,9 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
   ([pipeline de trade](../pob/trade-pipeline.md)); o loader roda `OnFrame` até a
   corrotina terminar.
 - **Popups**: `main:OpenPopup`/`ClosePopup` chamados pelo gerador viram stubs.
-- **`LUA_PATH`** inclui `pob/runtime/lua/?.lua` (xml, base64, dkjson, sha1/sha2).
+
+O loader também põe `pob/runtime/lua/?.lua` no `package.path` (xml, base64, dkjson,
+sha1/sha2).
 
 # Dependências do sistema (pacman)
 

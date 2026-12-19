@@ -26,6 +26,15 @@ resource: pob/src/HeadlessWrapper.lua
 - `GetTime` retorna 0; `GetScriptPath`/`GetUserPath` e afins retornam `""`.
 - O `require` do wrapper devolve nil para `lcurl.safe`.
 
+# Onde ele procura o `Settings.xml`
+
+Em `/Settings.xml`, na raiz do sistema. Como `GetScriptPath()` e `GetRuntimePath()`
+devolvem o mesmo `""`, o `main:Init` se considera portable e usa
+`GetScriptPath().."/"` como pasta do usuário; `GetUserPath` nem é chamado, então
+trocá-lo não protege nada. A leitura acontece dentro do próprio `Init`
+(`ChangeUserPath` chama `LoadSettings` e `LoadSharedItems`): um stub posto depois do
+`OnInit` chega tarde.
+
 Como o PobAgent contorna cada uma: [runtime headless](../design/headless-runtime.md).
 
 # Nos testes do PoB
