@@ -10,14 +10,21 @@ resource: ~/trabalho/control-plane/.okf/pipeline/dev-pipeline.md
 # Decisão
 
 - Depois da sessão de grilling: `to-spec`, `to-tickets`, publicar no Forgejo e
-  rodar com `pipeline run`. Ainda não começou (o dono está mudando a esteira).
+  rodar com `pipeline run` ou `pipeline auto`. A primeira feature, `headless-stats`,
+  está em andamento desde 2026-12-19.
 - Preparação do projeto no molde do `kitnet_manager`: `AGENTS.md`, `docs/agents/`
   e `.pipeline/`.
 
 # Guardrails
 
-- `10-tests`: o runner do `busted` rodado pelo `luajit`, **offline**. Respostas do trade2 gravadas como
-  fixtures; sem OAuth nem rede.
+- `10-tests`: o runner do `busted` rodado pelo `luajit`, **offline**. Respostas do
+  trade2 gravadas como fixtures; sem OAuth nem rede. Dois cuidados no comando:
+  `--ignore-lua`, porque o `busted` não consegue se reabrir pelo `lua` do `.busted` a
+  partir de um `luajit -e`; e a pasta atual sai do `package.path`, senão um `busted/`
+  no repositório substitui o runner e o guardrail passa sem rodar nenhum teste.
+- Os guardrails vêm da `main`, mas rodam sobre os arquivos da branch do ticket, com o
+  `.busted` e o `.luacheckrc` dela. Corrigir um desses dois na `main` só chega a um
+  ticket em andamento depois de um rebase.
 - `20-luacheck`: lint.
 - A [paridade com a GUI](parity-check.md) entra nos testes: uma cópia de um build
   salvo pela GUI (`agent/spec/fixtures/gui-build.xml`, protegida) traz os números

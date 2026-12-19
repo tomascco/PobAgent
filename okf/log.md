@@ -9,3 +9,6 @@
   runner do `lua51-busted` no `luajit`.
 - A paridade com a GUI passa a ser automática e entra nos testes da esteira: a GUI
   grava os próprios stats no XML. Boot medido e armadilha do XML inválido registrada.
+- Aprendido na entrega do `pob-agent stats`: onde o PoB procura o `Settings.xml` em
+  headless, de onde ler os stats com precisão total, os códigos de erro da CLI e por
+  que o `10-tests` ignora um `busted` do repositório.

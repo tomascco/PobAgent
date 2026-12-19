@@ -18,6 +18,13 @@ resource: pob/src/Modules/Build.lua
 - `CalcsTab:BuildOutput` roda `calcs.buildOutput(build, "MAIN")`;
   `build.calcsTab.mainOutput` é `mainEnv.player.output` (Life, TotalDPS, FullDPS,
   TotalEHP, resistências...).
+- `build:Save(node)` preenche `node` com os stats que a GUI grava (`PlayerStat`,
+  `MinionStat`, `FullDPSSkill`). Os valores passam por `tostring`, que corta em 14
+  dígitos significativos. Para a precisão total, use o `Save` só para saber quais
+  stats entram e leia o número em `mainOutput` (`mainOutput.Minion` para o minion,
+  `mainOutput.SkillDPS` para o Full DPS, com `dps * count`).
+- O nome de um `PlayerStat` é `stat` seguido de `childStat`, de `build.displayStats`;
+  os demais vêm de `build.extraSaveStats`.
 - Recalcular: `build.buildFlag = true` e `runCallback("OnFrame")`. Para simular sem alterar o build, use a [calculadora de what-if](misc-calculator.md).
 
 # Editar (fora da v1, mas já mapeado)
