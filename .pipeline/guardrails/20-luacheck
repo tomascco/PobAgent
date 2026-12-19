@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Lint of the project's own Lua; pob/ is upstream code and stays out.
+set -euo pipefail
+luacheck agent

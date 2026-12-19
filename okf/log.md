@@ -1,0 +1,5 @@
+# 2026-12-19
+
+- Bundle criado a partir da sessão de grilling que definiu a v1 (busca no trade com
+  what-if, CLI em LuaJIT nativo, PoB como submodule fixado em `v0.26.0`). Fatos do
+  PoB levantados no clone de upstream em `dev` `2e216b11f`.

@@ -1,0 +1,9 @@
+return {
+  _all = {
+    lua = "luajit",
+  },
+  default = {
+    ROOT = { "agent/spec" },
+    pattern = "_spec",
+  },
+}

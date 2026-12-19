@@ -1,0 +1,12 @@
+# Paths the pipeline agent may not touch (git pathspecs); .pipeline/ always is.
+# Instructions and knowledge for the agents.
+AGENTS.md
+CLAUDE.md
+docs/agents/
+okf/
+# The pinned PoB and its pin.
+pob
+.gitmodules
+# What the guardrails run and the config that decides their verdict.
+.busted
+.luacheckrc

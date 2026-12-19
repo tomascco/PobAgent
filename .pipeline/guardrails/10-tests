@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The busted suite under agent/spec, offline: trade2 answers come from fixtures.
+# lua51-busted ships no `busted` on PATH, only the modules: run its runner on LuaJIT.
+set -euo pipefail
+exec luajit -e 'require("busted.runner")({ standalone = false })'

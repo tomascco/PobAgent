@@ -1,0 +1,67 @@
+---
+type: Reference
+title: Pipeline de trade do PoB
+description: Como o "Trade for these items" calcula os pesos, monta a query, conversa com o trade2 e avalia os anúncios, e o que um chamador headless precisa fornecer.
+tags: [pob, trade]
+timestamp: 2026-12-19T00:00:00Z
+resource: pob/src/Classes/TradeQueryGenerator.lua
+---
+
+# Pesos
+
+- Entrada pela GUI: botão "Find best" em `Classes/TradeQuery.lua`, que chama
+  `tradeQueryGenerator:RequestQuery(...)`.
+- Pesos padrão: FullDPS ×1 e TotalEHP ×0,5; qualquer stat de `data.powerStatList`
+  pode entrar com `weightMult`.
+- `GenerateModWeights`: para cada mod que pode aparecer na categoria do item, monta
+  um item de teste com o valor médio do mod, calcula com a
+  [calculadora de what-if](misc-calculator.md) (`repSlotName`/`repItem`) contra um
+  item raro em branco da mesma base, e tira o peso como ganho ponderado por unidade
+  do mod (`WeightedRatioOutputs`).
+
+# Query
+
+- `FinishQuery` monta: um grupo `weight` com mínimo de metade do score do item
+  atual, um grupo `and` (mods obrigatórios), um grupo `not` (bloqueados), filtros de
+  tipo, raridade, preço, nível, sockets de runa, mirrored e tipo de venda. Limite de
+  complexidade de 200.
+- O POST vai com `sort = {["statgroup.0"] = "desc"}`.
+
+# Acoplamento com a UI
+
+- `RequestQuery` é só popup e controles. O núcleo é
+  `StartQuery(slot, options)`, que aceita argumentos simples
+  ([contrato](../design/trade-search-defaults.md)).
+- Ainda chama `main:OpenPopup`/`ClosePopup` e lê `self.tradeTypeIndex`; o
+  construtor precisa de `queryTab.itemsTab`.
+- Roda como corrotina que cede a cada 50 ms e é retomada por `main.onFrameFuncs`.
+
+# Rede e autenticação
+
+- Tudo por `launch:DownloadPage` (lcurl em `LaunchSubScript`), User-Agent
+  `Path of Building/<versão>`.
+- Endpoints: `POST api/trade2/search/[realm/]<liga>`,
+  `GET api/trade2/fetch/<ids>?query=<id>` (lotes de 10; o PoB busca só 10),
+  `api/trade2/data/leagues`, `api/trade2/data/static` e
+  `web.poecdn.com/api/currency-exchange` para cotações.
+- **Só OAuth Bearer**, escopo `account:trade` (`Classes/PoEAPI.lua`, PKCE, client
+  id `pob`). Sem token, o PoB só monta um link (que precisa de `Deflate`).
+- Limite de requisições: `TradeQueryRateLimiter.lua` lê `X-Rate-Limit-*` e
+  `Retry-After`; em 429 faz backoff de `max(min(2^n, 60), retryAfter)`. A fila é
+  processada em `onFrameFuncs`.
+- `SearchWithQueryWeightAdjusted` refaz a busca subindo ou baixando o mínimo do peso
+  quando vem resultado demais (10k) ou de menos (< 10).
+
+# Avaliação dos anúncios
+
+- O JSON do fetch vira texto de item do PoB (`TradeQueryRequests.lua`), depois
+  `FilterToSafeItems`, `NormaliseQuality` e cópia ou remoção de augment/anoint.
+- `GetResultEvaluation` calcula cada um com `calcFunc({repSlotName, repItem})` e
+  devolve o ganho ponderado e o % por stat.
+- Ordenações: StatValue, StatValue − 0,1·log10(preço em divine), preço, peso.
+
+# Dados
+
+- `Data/QueryMods.lua` e `Data/TradeSiteStats.lua` são gerados e versionados; se
+  faltarem, `InitMods` os regenera baixando `api/trade2/data/stats` (precisa de
+  `curl` síncrono, que não existe no headless).
