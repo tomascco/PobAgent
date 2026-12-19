@@ -56,10 +56,17 @@ function support.copy(source_path, target_path)
 	support.write(target_path, support.read(source_path))
 end
 
-function support.temp_dir()
+-- A new temporary folder. Pass busted's `finally` to have it removed when
+-- the test ends, whether it passes or fails.
+function support.temp_dir(finally)
 	local dir = os.tmpname()
 	os.remove(dir)
 	assert(os.execute("mkdir -p " .. support.quote(dir)) == 0)
+	if finally then
+		finally(function()
+			support.remove(dir)
+		end)
+	end
 	return dir
 end
 

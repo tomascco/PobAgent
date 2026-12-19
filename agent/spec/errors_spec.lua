@@ -33,10 +33,7 @@ describe("pob-agent errors", function()
 	end)
 
 	it("exits 1 without calling it missing when the build cannot be read", function()
-		local dir = support.temp_dir()
-		finally(function()
-			support.remove(dir)
-		end)
+		local dir = support.temp_dir(finally)
 		local folder = dir .. "/folder.xml"
 		assert(os.execute("mkdir " .. support.quote(folder)) == 0)
 
@@ -48,10 +45,7 @@ describe("pob-agent errors", function()
 	end)
 
 	it("says to fetch the submodule when PoB's sources are missing", function()
-		local dir = support.temp_dir()
-		finally(function()
-			support.remove(dir)
-		end)
+		local dir = support.temp_dir(finally)
 		local exe = support.fake_root(dir)
 
 		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = exe })
@@ -62,10 +56,7 @@ describe("pob-agent errors", function()
 	end)
 
 	it("reports a PoB start failure without waiting for a key", function()
-		local dir = support.temp_dir()
-		finally(function()
-			support.remove(dir)
-		end)
+		local dir = support.temp_dir(finally)
 		local exe = support.fake_root(dir)
 		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/src/Modules") .. " "
 			.. support.quote(dir .. "/pob/runtime/lua")) == 0)

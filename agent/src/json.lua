@@ -22,9 +22,9 @@ local function encode_string(value)
 end
 
 -- The shortest text that reads back as the same double: full precision
--- without the noise %.17g adds to values like 0.1.
+-- without the noise %.17g adds to values like 0.1. 17 digits always do.
 local function encode_number(value)
-	for digits = 15, 17 do
+	for digits = 15, 16 do
 		local text = string.format("%." .. digits .. "g", value)
 		if tonumber(text) == value then
 			return text

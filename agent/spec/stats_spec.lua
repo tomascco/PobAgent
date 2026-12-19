@@ -19,13 +19,6 @@ for stat, value in fixture_xml:gmatch('<PlayerStat stat="([^"]*)" value="([^"]*)
 	saved[stat] = value
 end
 
-local function temp_dir()
-	local dir = support.temp_dir()
-	finally(function()
-	end)
-	return dir
-end
-
 local cached
 local function main_run()
 	if not cached then
@@ -121,7 +114,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("computes the stats itself instead of copying the saved ones", function()
-		local dir = temp_dir()
+		local dir = support.temp_dir(finally)
 		local path = dir .. "/stripped build.xml"
 		support.write(path, fixture_xml:gsub("%s*<PlayerStat[^>]*/>", ""))
 
@@ -134,7 +127,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("adds fullDpsSkills only when PoB counts a skill in Full DPS", function()
-		local dir = temp_dir()
+		local dir = support.temp_dir(finally)
 		local path = dir .. "/full dps.xml"
 		local changed, count = fixture_xml:gsub(
 			'(<Skill [^>]-includeInFullDPS=")false("[^>]*>%s*<Gem[^>]-SkillGemEssenceDrain)',
@@ -154,7 +147,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("adds minionStats only when the main skill has a minion", function()
-		local dir = temp_dir()
+		local dir = support.temp_dir(finally)
 		local path = dir .. "/minion.xml"
 		support.write(path, with_minion())
 
@@ -168,7 +161,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("writes infinite stats as the string inf", function()
-		local dir = temp_dir()
+		local dir = support.temp_dir(finally)
 		local path = dir .. "/immortal.xml"
 		support.write(path, with_custom_mod("100% reduced Damage taken"))
 
@@ -180,7 +173,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("works when PoB's source folder is a symbolic link outside the repository", function()
-		local dir = temp_dir() .. "/linked"
+		local dir = support.temp_dir(finally) .. "/linked"
 		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/runtime")) == 0)
 		local exe = support.fake_root(dir)
 		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/src")
@@ -194,7 +187,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("works through a symbolic link on the PATH", function()
-		local bin = temp_dir()
+		local bin = support.temp_dir(finally)
 		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(bin .. "/pob-agent")) == 0)
 
 		local result = support.run({ "stats", support.fixture }, {
@@ -207,7 +200,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("does not read a Settings.xml where PoB looks for one, nor write in PoB's folder", function()
-		local dir = temp_dir() .. "/settings"
+		local dir = support.temp_dir(finally) .. "/settings"
 		local src = dir .. "/pob/src"
 		assert(os.execute("mkdir -p " .. support.quote(src) .. " " .. support.quote(dir .. "/pob/runtime")) == 0)
 		local exe = support.fake_root(dir)
@@ -239,7 +232,7 @@ describe("pob-agent stats", function()
 	end)
 
 	it("works from another directory with a relative path containing spaces", function()
-		local base = temp_dir()
+		local base = support.temp_dir(finally)
 		local dir = base .. "/with space"
 		assert(os.execute("mkdir -p " .. support.quote(dir)) == 0)
 		local name = "my build.xml"
