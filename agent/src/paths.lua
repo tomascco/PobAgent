@@ -26,14 +26,6 @@ function paths.absolute(path)
 	return cwd .. "/" .. path
 end
 
-function paths.dirname(path)
-	local dir = path:match("^(.*)/[^/]*$")
-	if not dir or dir == "" then
-		return "."
-	end
-	return dir
-end
-
 function paths.basename(path)
 	return path:match("([^/]*)$")
 end

@@ -1,24 +1,12 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
 -- headless: the working directory it needs, its `#@` first line, its log and
 -- its start-up prompt. Everything else talks to the handle returned by boot().
--- luacheck: globals main launch build loadBuildFromXML runCallback
+-- luacheck: globals main launch build loadBuildFromXML runCallback GetUserPath
 -- luacheck: push ignore 121 122
+local files = require("files")
 local paths = require("paths")
 
 local loader = {}
-
-local function read_file(path)
-	local file, err = io.open(path, "rb")
-	if not file then
-		return nil, err
-	end
-	local text = file:read("*a")
-	file:close()
-	if not text then
-		return nil, "could not read the file"
-	end
-	return text
-end
 
 local function clean_prompt(message)
 	if not message then
@@ -31,6 +19,51 @@ end
 -- those two bytes with a comment so line numbers do not move.
 local function neutralized(text)
 	return (text:gsub("^#@", "--", 1))
+end
+
+local function is_settings(path)
+	return type(path) == "string" and path:match("Settings%.xml$") ~= nil
+end
+
+-- The GUI keeps its login token in Settings.xml, so the tool must never open
+-- it. It must also never open any file for writing.
+local function guard_io()
+	local real_open = io.open
+	io.open = function(path, mode, ...)
+		if is_settings(path) then
+			return nil, "No such file or directory"
+		end
+		mode = mode or "r"
+		if mode:find("[wa+]") then
+			return nil, "read-only: the tool never opens a file for writing"
+		end
+		return real_open(path, mode, ...)
+	end
+end
+
+-- Main exists only after launch:OnInit(), so stub it there. GetUserPath is
+-- overridden before OnInit, so the user path PoB sees has no real Settings.xml.
+local function protect_main(src)
+	if not main then
+		return
+	end
+	main.userPath = src .. "/.pob-agent-user/"
+	main.LoadSettings = function()
+		return true
+	end
+	main.SaveSettings = function() end
+	main.LoadSharedItems = function()
+		return true
+	end
+end
+
+local function take_prompt()
+	if not launch then
+		return nil
+	end
+	local message = launch.promptMsg
+	launch.promptMsg = nil
+	return message
 end
 
 function loader.boot(root)
@@ -69,7 +102,7 @@ function loader.boot(root)
 	end
 
 	local function load_neutralized(path)
-		local text, err = read_file(path)
+		local text, err = files.read(path)
 		if not text then
 			error("cannot open '" .. path .. "': " .. tostring(err))
 		end
@@ -89,26 +122,31 @@ function loader.boot(root)
 		return result
 	end
 
+	guard_io()
+
 	local ok, err = pcall(function()
 		if not paths.chdir(src) then
 			error("cannot change directory to " .. src)
 		end
-		-- Load the host stubs and Launch before the wrapper so Main exists and
-		-- its settings files can be stubbed before OnInit reads them.
+		-- Load the host stubs and Launch before the wrapper. GetUserPath must be
+		-- overridden before OnInit, and launch:OnInit is wrapped so Main can be
+		-- stubbed as soon as it exists.
 		dofile("_SimpleGraphic.def.lua")
-		dofile("Launch.lua")
-		if main then
-			main.LoadSettings = function()
-				return true
-			end
-			main.SaveSettings = function() end
-			main.LoadSharedItems = function()
-				return true
-			end
+		GetUserPath = function()
+			return src .. "/.pob-agent-user"
 		end
+		dofile("Launch.lua")
 		if launch then
 			launch.CheckForUpdate = function() end
+			local on_init = launch.OnInit
+			function launch:OnInit(...)
+				on_init(self, ...)
+				protect_main(src)
+			end
 		end
+		-- PoB must not see the tool's command line; an argument would be read
+		-- as a build import link.
+		arg = {}
 		dofile(wrapper)
 	end)
 
@@ -122,20 +160,26 @@ function loader.boot(root)
 			message = "PoB failed to start: " .. tostring(err),
 		}
 	end
+	local prompt = take_prompt()
+	if prompt then
+		return nil, { code = "pob_start_failed", message = clean_prompt(prompt) }
+	end
 	if not launch or not main then
 		return nil, { code = "pob_start_failed", message = "PoB failed to start: no main object" }
-	end
-	if launch.promptMsg then
-		return nil, { code = "pob_start_failed", message = clean_prompt(launch.promptMsg) }
 	end
 
 	local handle = {}
 
 	function handle.load(xml, name)
+		launch.promptMsg = nil
 		local loaded_ok, loaded_err = pcall(function()
 			loadBuildFromXML(xml, name)
 		end)
 		if not loaded_ok then
+			local message = take_prompt()
+			if message then
+				return nil, { code = "build_load_failed", message = clean_prompt(message) }
+			end
 			return nil, {
 				code = "build_load_failed",
 				message = "PoB could not load the build: " .. tostring(loaded_err),
@@ -145,13 +189,18 @@ function loader.boot(root)
 			runCallback("OnFrame")
 		end)
 		if not frame_ok then
+			local message = take_prompt()
+			if message then
+				return nil, { code = "build_load_failed", message = clean_prompt(message) }
+			end
 			return nil, {
 				code = "build_load_failed",
 				message = "PoB could not calculate the build: " .. tostring(frame_err),
 			}
 		end
-		if launch.promptMsg then
-			return nil, { code = "build_load_failed", message = clean_prompt(launch.promptMsg) }
+		local message = take_prompt()
+		if message then
+			return nil, { code = "build_load_failed", message = clean_prompt(message) }
 		end
 		if not build then
 			return nil, { code = "build_load_failed", message = "PoB returned no build" }

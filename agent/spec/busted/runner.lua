@@ -22,8 +22,10 @@ return function(options)
 	-- Only when started with `luajit -e`: a real script path can be re-executed
 	-- by busted itself, so leave the directive alone in that case.
 	if not arg or not arg[0] then
+		-- luacheck: push ignore 121 122
 		arg = arg or {}
 		arg[#arg + 1] = "--ignore-lua"
+		-- luacheck: pop
 	end
 	return runner(options)
 end

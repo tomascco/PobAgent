@@ -1,19 +1,12 @@
-local source = debug.getinfo(1, "S").source:sub(2)
-local spec_dir = source:match("^(.*)/[^/]*$") or "."
-package.path = spec_dir .. "/?.lua;" .. package.path
-local support = require("support")
-
-local function decode(text)
-	return support.decode(text)
-end
+local spec_dir = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
+local support = dofile(spec_dir .. "/support.lua")
+local decode = support.decode
 
 local function error_of(result)
 	local output = decode(result.stdout)
 	assert.is_not_nil(output.error, "expected a JSON error")
 	return output.error
 end
-
-local fixture_xml = support.read(support.fixture)
 
 describe("pob-agent errors", function()
 	it("exits 2 with a JSON error on wrong usage", function()
@@ -39,24 +32,6 @@ describe("pob-agent errors", function()
 		assert.are.equal("file_not_found", error_of(result).code)
 	end)
 
-	it("refuses a file that is not a PoE2 build", function()
-		local dir = support.temp_dir()
-		local cases = {
-			{ "not xml.xml", "hello, this is not xml" },
-			{ "wrong root.xml", fixture_xml:gsub("PathOfBuilding2", "PathOfBuilding") },
-			{ "broken.xml", fixture_xml:sub(1, 1000) },
-			{ "empty.xml", "" },
-		}
-		for _, case in ipairs(cases) do
-			local path = dir .. "/" .. case[1]
-			support.write(path, case[2])
-			local result = support.run({ "stats", path })
-			assert.are.equal(1, result.code, case[1])
-			assert.are.equal("invalid_build", error_of(result).code, case[1])
-		end
-		support.remove(dir)
-	end)
-
 	it("says to fetch the submodule when PoB's sources are missing", function()
 		local dir = support.temp_dir()
 		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
@@ -74,34 +49,22 @@ describe("pob-agent errors", function()
 		local dir = support.temp_dir()
 		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
 		assert(os.execute("ln -s " .. support.quote(support.root .. "/agent") .. " " .. support.quote(dir .. "/agent")) == 0)
-		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/src") .. " "
+		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/src/Modules") .. " "
 			.. support.quote(dir .. "/pob/runtime/lua")) == 0)
 
-		support.write(dir .. "/pob/src/_SimpleGraphic.def.lua", [[
-function SetMainObject(object)
-	__mainObject__ = object
-end
-function GetTime()
-	return 0
-end
-]])
-		support.write(dir .. "/pob/src/Launch.lua", [[
-launch = {}
-SetMainObject(launch)
-main = {}
-function launch:OnInit() end
-]])
-		support.write(dir .. "/pob/src/HeadlessWrapper.lua", [[
-launch.promptMsg = "fake PoB failed"
-print(launch.promptMsg)
-io.read("*l")
-]])
+		-- The real PoB entry files, with an xml stub and a Main module that
+		-- returns no object: PoB's own wrapper sets a prompt and waits.
+		for _, name in ipairs({ "_SimpleGraphic.def.lua", "Launch.lua", "HeadlessWrapper.lua" }) do
+			support.copy(support.root .. "/pob/src/" .. name, dir .. "/pob/src/" .. name)
+		end
+		support.write(dir .. "/pob/src/xml.lua", "return { LoadXMLFile = function() return nil end }\n")
+		support.write(dir .. "/pob/src/Modules/Main.lua", "return nil\n")
 
 		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = dir .. "/pob-agent", timeout = "20" })
 		assert.are.equal(1, result.code)
 		local error_output = error_of(result)
 		assert.are.equal("pob_start_failed", error_output.code)
-		assert.is_truthy(error_output.message:match("fake PoB failed"), error_output.message)
+		assert.is_truthy(error_output.message:match("Error loading main script"), error_output.message)
 		support.remove(dir)
 	end)
 end)

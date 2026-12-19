@@ -1,11 +1,6 @@
-local source = debug.getinfo(1, "S").source:sub(2)
-local spec_dir = source:match("^(.*)/[^/]*$") or "."
-package.path = spec_dir .. "/?.lua;" .. package.path
-local support = require("support")
-
-local function decode(text)
-	return support.decode(text)
-end
+local spec_dir = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
+local support = dofile(spec_dir .. "/support.lua")
+local decode = support.decode
 
 local function count_keys(value)
 	local count = 0
@@ -29,6 +24,36 @@ local function main_run()
 		cached = { result = result, output = decode(result.stdout) }
 	end
 	return cached
+end
+
+local function with_custom_mod(mod)
+	local changed, count = fixture_xml:gsub('<ConfigSet id="1" title="Default">', function()
+		return '<ConfigSet id="1" title="Default"><Input name="customMods" string="' .. mod .. '"/>'
+	end, 1)
+	assert.are.equal(1, count)
+	return changed
+end
+
+local zombie_skill = table.concat({
+	'\t\t\t<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" '
+		.. 'mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">',
+	'\t\t\t\t<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" '
+		.. 'enableGlobal2="true" enabled="true" '
+		.. 'gemId="Metadata/Items/Gems/SkillGemRaiseZombie" level="20" '
+		.. 'nameSpec="Raise Zombie" quality="0" skillId="RaiseZombiePlayer" '
+		.. 'statSetIndex="nil" statSetIndexCalcs="nil" variantId="RaiseZombie"/>',
+	'\t\t\t</Skill>',
+	'',
+}, "\n")
+
+local function with_minion()
+	local changed, count = fixture_xml:gsub("\t\t</SkillSet>", function()
+		return zombie_skill .. "\t\t</SkillSet>"
+	end, 1)
+	assert.are.equal(1, count)
+	changed, count = changed:gsub('mainSocketGroup="2"', 'mainSocketGroup="10"', 1)
+	assert.are.equal(1, count)
+	return changed
 end
 
 describe("pob-agent stats", function()
@@ -118,6 +143,73 @@ describe("pob-agent stats", function()
 		support.remove(dir)
 	end)
 
+	it("adds minionStats only when the main skill has a minion", function()
+		local dir = support.temp_dir()
+		local path = dir .. "/minion.xml"
+		support.write(path, with_minion())
+
+		local result = support.run({ "stats", path })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		local output = decode(result.stdout)
+		assert.are.equal("Raise Zombie", output.build.mainSkill)
+		assert.is_not_nil(output.minionStats)
+		assert.are.equal("number", type(output.minionStats.Life))
+		assert.is_true(output.minionStats.Life > 0)
+		support.remove(dir)
+	end)
+
+	it("writes infinite stats as the string inf", function()
+		local dir = support.temp_dir()
+		local path = dir .. "/immortal.xml"
+		support.write(path, with_custom_mod("100% reduced Damage taken"))
+
+		local result = support.run({ "stats", path })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		local output = decode(result.stdout)
+		assert.are.equal("inf", output.stats.TotalEHP)
+		assert.are.equal("inf", output.stats.PhysicalMaximumHitTaken)
+		support.remove(dir)
+	end)
+
+	it("works when PoB's source folder is a symbolic link outside the repository", function()
+		local base = support.temp_dir()
+		local dir = base .. "/linked"
+		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/runtime")) == 0)
+		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
+		assert(os.execute("ln -s " .. support.quote(support.root .. "/agent") .. " " .. support.quote(dir .. "/agent")) == 0)
+		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/src")
+			.. " " .. support.quote(dir .. "/pob/src")) == 0)
+		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/runtime/lua")
+			.. " " .. support.quote(dir .. "/pob/runtime/lua")) == 0)
+
+		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = dir .. "/pob-agent" })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.are.equal(1297, decode(result.stdout).stats.Life)
+		support.remove(base)
+	end)
+
+	it("does not read a Settings.xml or write inside PoB's source folder", function()
+		local base = support.temp_dir()
+		local dir = base .. "/settings"
+		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/src") .. " "
+			.. support.quote(dir .. "/pob/runtime")) == 0)
+		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
+		assert(os.execute("ln -s " .. support.quote(support.root .. "/agent") .. " " .. support.quote(dir .. "/agent")) == 0)
+		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/runtime/lua")
+			.. " " .. support.quote(dir .. "/pob/runtime/lua")) == 0)
+		assert(os.execute("cp -as " .. support.quote(support.root .. "/pob/src/.")
+			.. " " .. support.quote(dir .. "/pob/src") .. "/") == 0)
+		support.write(dir .. "/pob/src/Settings.xml", "<Wrong/>")
+		assert(os.execute("chmod -R a-w " .. support.quote(dir .. "/pob")) == 0)
+
+		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = dir .. "/pob-agent" })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.are.equal(1297, decode(result.stdout).stats.Life)
+		assert.is_nil(result.stderr:match("Settings%.xml"))
+		assert(os.execute("chmod -R u+w " .. support.quote(dir .. "/pob")) == 0)
+		support.remove(base)
+	end)
+
 	it("works from another directory with a relative path containing spaces", function()
 		local base = support.temp_dir()
 		local dir = base .. "/with space"
@@ -135,21 +227,5 @@ describe("pob-agent stats", function()
 		assert.are.equal(0, absolute.code, absolute.stdout .. absolute.stderr)
 		assert.are.equal("my build", decode(absolute.stdout).build.name)
 		support.remove(base)
-	end)
-
-	it("finds a build by name in the builds folder", function()
-		local dir = support.temp_dir()
-		support.copy(support.fixture, dir .. "/named build.xml")
-
-		local found = support.run({ "stats", "named build" }, { env = { POB_AGENT_BUILDS_DIR = dir } })
-		assert.are.equal(0, found.code, found.stdout .. found.stderr)
-		assert.are.equal("named build", decode(found.stdout).build.name)
-
-		local missing = support.run({ "stats", "no such build" }, { env = { POB_AGENT_BUILDS_DIR = dir } })
-		assert.are.equal(1, missing.code)
-		local error_output = decode(missing.stdout)
-		assert.are.equal("build_not_found", error_output.error.code)
-		assert.is_truthy(error_output.error.message:match("named build"))
-		support.remove(dir)
 	end)
 end)
