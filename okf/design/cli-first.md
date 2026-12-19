@@ -21,8 +21,8 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 
 # Comandos da v1
 
-- `stats`: os stats principais de um build, para a
-  [paridade](../workflow/parity-check.md).
+- `stats`: os stats de um build, os mesmos que a GUI grava no XML; com `--check`,
+  confere a [paridade](../workflow/parity-check.md).
 - `mods <texto>`: acha o id de trade de um mod, para mods obrigatórios ou
   bloqueados.
 - `trade`: a busca ([padrões](trade-search-defaults.md),
