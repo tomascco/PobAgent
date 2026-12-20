@@ -81,7 +81,7 @@ function build_input.check(input)
 	end
 	for _, child in ipairs(root) do
 		if child.elem == "Build" then
-			return true
+			return true, document
 		end
 	end
 	return failure("not_a_poe2_build", "not a PoE2 build: it has no 'Build' element: " .. input.path)
