@@ -1,6 +1,8 @@
 -- Shared helpers for the process-level specs. A test runs the `pob-agent`
 -- executable and looks only at standard output, standard error and the exit
 -- code; it never reaches into the loader or PoB's objects.
+local dkjson = require("dkjson")
+
 local support = {}
 
 local function pwd()
@@ -84,12 +86,8 @@ function support.fake_root(dir)
 	return dir .. "/pob-agent"
 end
 
--- Decodes one JSON document, rejecting anything after it. dkjson comes from
--- PoB's runtime, which the main tests need anyway.
+-- Decodes one JSON document, rejecting anything after it.
 function support.decode(text)
-	local runtime = support.root .. "/pob/runtime/lua"
-	package.path = runtime .. "/?.lua;" .. runtime .. "/?/init.lua;" .. package.path
-	local dkjson = require("dkjson")
 	local value, position, err = dkjson.decode(text, 1, nil)
 	if err then
 		error("invalid JSON: " .. tostring(err), 2)

@@ -24,7 +24,10 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
   PATH, então o guardrail chama o runner pelo LuaJIT).
 - Lint: `luacheck agent`
 - Dependências do sistema (pacman): `luajit`, `lua51-luautf8` (não o
-  `lua-luautf8`, que é Lua 5.4), `lua51-busted` (não o `busted`), `luacheck`.
+  `lua-luautf8`, que é Lua 5.4), `lua51-dkjson`, `lua51-filesystem`,
+  `lua51-busted` (não o `busted`), `luacheck`.
+- Antes de escrever um parser, encoder ou binding de sistema, use a biblioteca que
+  já existe: `dkjson` para JSON, `lfs` para pastas, o `xml` do PoB para XML.
 - Submodule num clone novo: `git submodule update --init`.
 
 ## Esteira

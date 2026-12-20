@@ -30,6 +30,16 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 - Números saem com precisão total; `"inf"`, `"-inf"` e `"nan"` são strings, porque o
   JSON não tem esses valores.
 
+# Bibliotecas
+
+- **JSON**: `dkjson` do pacman (`lua51-dkjson`), não o que vem em `pob/runtime/lua`:
+  o erro `pob_missing` precisa sair em JSON mesmo sem o submodule. O `json.lua` é só
+  um adaptador, porque sozinho o `dkjson` escreve números com 14 dígitos e troca
+  infinito e nan por `null`.
+- **Pastas**: `lfs` (`lua51-filesystem`), em vez de declarar a libc pelo `ffi`.
+- **XML**: o `xml` que o PoB traz. É o parser que vai ler o build de qualquer jeito,
+  então a ferramenta e o PoB concordam sobre o que é um arquivo válido.
+
 # Comandos da v1
 
 - `stats`: os stats de um build, os mesmos que a GUI grava no XML; com `--check`,

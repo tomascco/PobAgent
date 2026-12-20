@@ -3,8 +3,8 @@
 -- its start-up prompt. Everything else talks to the handle returned by boot().
 -- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
 -- luacheck: push ignore 121 122
+local lfs = require("lfs")
 local files = require("files")
-local paths = require("paths")
 
 local loader = {}
 
@@ -123,7 +123,7 @@ function loader.boot(root)
 	guard_io()
 
 	local ok, err = pcall(function()
-		if not paths.chdir(src) then
+		if not lfs.chdir(src) then
 			error("cannot change directory to " .. src)
 		end
 		-- Load the host stubs and Launch before the wrapper; dofile runs each

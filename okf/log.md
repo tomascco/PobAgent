@@ -1,3 +1,9 @@
+# 2026-12-20
+
+- A CLI passa a usar `dkjson` e `lfs` do pacman no lugar do encoder de JSON e dos
+  bindings de libc escritos à mão; o porquê de cada biblioteca está em
+  [CLI primeiro](design/cli-first.md).
+
 # 2026-12-19
 
 - Bundle criado a partir da sessão de grilling que definiu a v1 (busca no trade com
