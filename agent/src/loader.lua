@@ -3,8 +3,8 @@
 -- its start-up prompt. Everything else talks to the handle returned by boot().
 -- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
 -- luacheck: push ignore 121 122
-local files = require("files")
-local paths = require("paths")
+local lfs = require("lfs")
+local file = require("pl.file")
 
 local loader = {}
 
@@ -100,7 +100,7 @@ function loader.boot(root)
 	end
 
 	local function load_neutralized(path)
-		local text, err = files.read(path)
+		local text, err = file.read(path)
 		if not text then
 			error("cannot open '" .. path .. "': " .. tostring(err))
 		end
@@ -123,7 +123,7 @@ function loader.boot(root)
 	guard_io()
 
 	local ok, err = pcall(function()
-		if not paths.chdir(src) then
+		if not lfs.chdir(src) then
 			error("cannot change directory to " .. src)
 		end
 		-- Load the host stubs and Launch before the wrapper; dofile runs each
@@ -182,19 +182,6 @@ function loader.boot(root)
 			return nil, {
 				code = "build_load_failed",
 				message = "PoB could not load the build: " .. tostring(loaded_err),
-			}
-		end
-		local frame_ok, frame_err = pcall(function()
-			runCallback("OnFrame")
-		end)
-		if not frame_ok then
-			local message = take_prompt()
-			if message then
-				return nil, { code = "build_load_failed", message = clean_prompt(message) }
-			end
-			return nil, {
-				code = "build_load_failed",
-				message = "PoB could not calculate the build: " .. tostring(frame_err),
 			}
 		end
 		local message = take_prompt()

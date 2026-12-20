@@ -20,8 +20,9 @@ timestamp: 2026-12-19T00:00:00Z
 # Cuidado
 
 O PoB carrega qualquer texto sem dar erro: lixo, arquivo vazio ou build de PoE1 viram
-um personagem vazio de nível 1, com stats plausíveis. A ferramenta precisa validar o
-XML (raiz `PathOfBuilding2`) antes de carregar.
+um personagem vazio de nível 1, com stats plausíveis. A ferramenta valida o
+XML antes de carregar: raiz `PathOfBuilding2` com um elemento `Build` dentro. O parser
+é o do próprio PoB, por isso a validação vem depois do boot.
 
 Se o portable e o submodule `pob/` estiverem em versões diferentes, os números podem
 não bater com a GUI ([layout do repositório](repository-layout.md)).

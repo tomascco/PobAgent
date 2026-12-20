@@ -34,8 +34,8 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
 
 Ficam para a busca no trade, ainda não implementados:
 
-- **`Inflate`/`Deflate`**: retornam `""` no stub. Implementar com zlib via FFI
-  (`libz.so` existe no sistema).
+- **`Inflate`/`Deflate`**: retornam `""` no stub. Implementar com o `lua51-zlib` do
+  pacman, não com zlib via FFI.
 - **Rede**: `launch:DownloadPage` usa lcurl dentro de `LaunchSubScript`, que é
   no-op. Trocar por `curl` como subprocesso.
 - **Corrotinas**: o gerador de query do trade avança em `main.onFrameFuncs`
@@ -52,6 +52,8 @@ sha1/sha2).
   que é para Lua 5.4 e não carrega no LuaJIT. A imagem de testes do PoB usa a
   0.1.6; o pacote é 0.3.0 — a [paridade](../workflow/parity-check.md) pega
   diferenças.
+- `lua51-dkjson`, `lua51-filesystem` e `lua51-penlight`, usados pela CLI
+  ([por quê](cli-first.md)). Já vêm como dependências do `lua51-busted`.
 - `busted` e `luacheck`, para os [guardrails](../workflow/esteira.md).
 
 # Custo

@@ -186,6 +186,15 @@ describe("pob-agent stats", function()
 		assert.are.equal(1297, decode(result.stdout).stats.Life)
 	end)
 
+	it("does not load Lua modules from the folder it runs in", function()
+		local dir = support.temp_dir(finally)
+		support.write(dir .. "/dkjson.lua", "error('loaded from the current folder')\n")
+		support.write(dir .. "/lfs.lua", "error('loaded from the current folder')\n")
+
+		local result = support.run({ "stats", support.fixture }, { cwd = dir })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+	end)
+
 	it("works through a symbolic link on the PATH", function()
 		local bin = support.temp_dir(finally)
 		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(bin .. "/pob-agent")) == 0)

@@ -1,3 +1,12 @@
+# 2026-12-20
+
+- A CLI passa a usar `dkjson`, `lfs` e Penlight do pacman no lugar do encoder de JSON,
+  dos bindings de libc e dos helpers de caminho escritos à mão, e o plano do
+  `Inflate`/`Deflate` troca a FFI pelo `lua51-zlib`; o porquê de cada biblioteca está em
+  [CLI primeiro](design/cli-first.md).
+- `stats` acha o build por nome e recusa o que não é build de PoE2
+  ([entrada do build](design/build-input.md)).
+
 # 2026-12-19
 
 - Bundle criado a partir da sessão de grilling que definiu a v1 (busca no trade com
