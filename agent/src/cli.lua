@@ -67,14 +67,17 @@ function cli.main(argv, root)
 		return fail(boot_err.code, boot_err.message, 1)
 	end
 
-	local valid, document = build_input.check(input)
-	if not valid then
-		return fail(document.code, document.message, 1)
+	local build_element, check_err = build_input.check(input)
+	if not build_element then
+		return fail(check_err.code, check_err.message, 1)
 	end
 
 	local saved
 	if check then
-		saved = stats.saved(document)
+		saved, check_err = stats.saved(build_element)
+		if not saved then
+			return fail(check_err.code, check_err.message .. ": " .. input.path, 1)
+		end
 		if saved.count == 0 then
 			return fail("no_saved_stats", "the build file has no saved stats; save the build in the GUI first: "
 				.. input.path, 1)

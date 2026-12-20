@@ -34,6 +34,40 @@ function support.copy(source_path, target_path)
 	support.write(target_path, support.read(source_path))
 end
 
+support.fixture_xml = support.read(support.fixture)
+
+-- Replaces the first literal occurrence, failing when the text is not there.
+function support.replace(text, old, new)
+	local first, last = text:find(old, 1, true)
+	assert(first, "not in the fixture: " .. old)
+	return text:sub(1, first - 1) .. new .. text:sub(last + 1)
+end
+
+-- A copy of the fixture with one custom modifier in its configuration.
+function support.with_custom_mod(mod)
+	local changed, count = support.fixture_xml:gsub('<ConfigSet id="1" title="Default">', function()
+		return '<ConfigSet id="1" title="Default"><Input name="customMods" string="' .. mod .. '"/>'
+	end, 1)
+	assert(count == 1, "no Default ConfigSet in the fixture")
+	return changed
+end
+
+-- A copy of the fixture with the given skills counted in Full DPS.
+function support.with_full_dps(gems)
+	gems = gems or { "SkillGemEssenceDrain" }
+	local changed = support.fixture_xml
+	for _, gem in ipairs(gems) do
+		local count
+		changed, count = changed:gsub(
+			'(<Skill [^>]-includeInFullDPS=")false("[^>]*>%s*<Gem[^>]-' .. gem .. ')',
+			"%1true%2",
+			1
+		)
+		assert(count == 1, "no " .. gem .. " skill in the fixture")
+	end
+	return changed
+end
+
 -- A new temporary folder. Pass busted's `finally` to have it removed when
 -- the test ends, whether it passes or fails.
 function support.temp_dir(finally)

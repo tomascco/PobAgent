@@ -15,12 +15,6 @@ local function stats(argument, builds, options)
 	return support.decode(result.stdout), result
 end
 
-local function replace(text, old, new)
-	local first, last = text:find(old, 1, true)
-	assert(first, "not in the fixture: " .. old)
-	return text:sub(1, first - 1) .. new .. text:sub(last + 1)
-end
-
 describe("pob-agent stats build lookup", function()
 	local builds
 
@@ -118,7 +112,7 @@ describe("pob-agent stats build lookup", function()
 	end)
 
 	it("refuses a build PoB fails to load", function()
-		local broken = replace(fixture_xml, "<Sockets/>", '<Sockets><Socket itemId="1"/></Sockets>')
+		local broken = support.replace(fixture_xml, "<Sockets/>", '<Sockets><Socket itemId="1"/></Sockets>')
 		assert_refused("build_load_failed", broken)
 	end)
 

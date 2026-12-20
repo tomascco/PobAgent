@@ -21,14 +21,6 @@ local function main_run()
 	return cached
 end
 
-local function with_custom_mod(mod)
-	local changed, count = fixture_xml:gsub('<ConfigSet id="1" title="Default">', function()
-		return '<ConfigSet id="1" title="Default"><Input name="customMods" string="' .. mod .. '"/>'
-	end, 1)
-	assert.are.equal(1, count)
-	return changed
-end
-
 local zombie_skill = table.concat({
 	'\t\t\t<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" '
 		.. 'mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">',
@@ -121,13 +113,7 @@ describe("pob-agent stats", function()
 	it("adds fullDpsSkills only when PoB counts a skill in Full DPS", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/full dps.xml"
-		local changed, count = fixture_xml:gsub(
-			'(<Skill [^>]-includeInFullDPS=")false("[^>]*>%s*<Gem[^>]-SkillGemEssenceDrain)',
-			"%1true%2",
-			1
-		)
-		assert.are.equal(1, count)
-		support.write(path, changed)
+		support.write(path, support.with_full_dps())
 
 		local result = support.run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
@@ -155,7 +141,7 @@ describe("pob-agent stats", function()
 	it("writes infinite stats as the string inf", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/immortal.xml"
-		support.write(path, with_custom_mod("100% reduced Damage taken"))
+		support.write(path, support.with_custom_mod("100% reduced Damage taken"))
 
 		local result = support.run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)

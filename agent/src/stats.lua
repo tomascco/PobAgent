@@ -108,27 +108,32 @@ function stats.from_build(build, name)
 	return data
 end
 
--- The stats the GUI saved in the build file, read from the document the build
--- input already validated. `count` is every saved entry, of all three kinds.
-function stats.saved(document)
+-- The stats the GUI saved in the build file, read from the Build element that
+-- build input already found. `count` is every saved entry, of all three kinds;
+-- it only tells an unsaved build apart from a saved one.
+function stats.saved(build_element)
 	local saved = { player = {}, minion = {}, fullDps = {}, count = 0 }
-	local build_element
-	for _, child in ipairs(document[1]) do
-		if type(child) == "table" and child.elem == "Build" then
-			build_element = child
-			break
-		end
-	end
-	for _, child in ipairs(build_element or {}) do
+	for _, child in ipairs(build_element) do
 		if type(child) == "table" then
 			local attrib = child.attrib or {}
-			if child.elem == "PlayerStat" then
-				saved.player[attrib.stat] = attrib.value
-				saved.count = saved.count + 1
-			elseif child.elem == "MinionStat" then
-				saved.minion[attrib.stat] = attrib.value
+			if child.elem == "PlayerStat" or child.elem == "MinionStat" then
+				if not attrib.stat or not attrib.value then
+					return nil, {
+						code = "invalid_saved_stats",
+						message = "the build file has a " .. child.elem
+							.. " without a 'stat' or 'value' attribute",
+					}
+				end
+				local target = child.elem == "PlayerStat" and saved.player or saved.minion
+				target[attrib.stat] = attrib.value
 				saved.count = saved.count + 1
 			elseif child.elem == "FullDPSSkill" then
+				if not attrib.stat or not attrib.value then
+					return nil, {
+						code = "invalid_saved_stats",
+						message = "the build file has a FullDPSSkill without a 'stat' or 'value' attribute",
+					}
+				end
 				saved.fullDps[#saved.fullDps + 1] = attrib
 				saved.count = saved.count + 1
 			end
@@ -137,20 +142,10 @@ function stats.saved(document)
 	return saved
 end
 
-local function numeric(value)
-	if type(value) == "number" then
-		return value
-	end
-	if type(value) == "string" then
-		return tonumber(value)
-	end
-	return nil
-end
-
 -- A number matches when the relative difference is at most 1e-6. Infinity
 -- matches only infinity of the same sign; nan matches nan.
 local function matches(gui, ours)
-	local left, right = numeric(gui), numeric(ours)
+	local left, right = tonumber(gui), tonumber(ours)
 	if left == nil or right == nil then
 		return gui == ours
 	end
@@ -190,34 +185,61 @@ local function compare_map(mismatches, kind, gui_stats, our_stats)
 			}
 		end
 	end
+	return #ordered
 end
 
--- Save writes one FullDPSSkill per SkillDPS item, in order, so the entries
--- correspond by position.
+-- Save names each FullDPSSkill after the skill, so the entries are matched by
+-- that name; entries with the same name are paired in order. A skill present
+-- on only one side is a mismatch.
 local function compare_full_dps(mismatches, gui_entries, our_entries)
-	for index = 1, math.max(#gui_entries, #our_entries) do
-		local gui_entry, our_entry = gui_entries[index], our_entries[index]
-		local gui = gui_entry and saved_value(gui_entry.value)
-		local ours = our_entry and our_entry.dps
-		if not gui_entry or not our_entry or not matches(gui, ours) then
-			mismatches[#mismatches + 1] = {
-				kind = "fullDps",
-				stat = (gui_entry and gui_entry.stat) or (our_entry and our_entry.name),
-				gui = gui,
-				ours = ours,
-			}
+	local gui_by_name, our_by_name, names = {}, {}, {}
+	for _, entry in ipairs(gui_entries) do
+		local list = gui_by_name[entry.stat] or {}
+		gui_by_name[entry.stat] = list
+		list[#list + 1] = entry
+		names[entry.stat] = true
+	end
+	for _, entry in ipairs(our_entries) do
+		if entry.name then
+			local list = our_by_name[entry.name] or {}
+			our_by_name[entry.name] = list
+			list[#list + 1] = entry
+			names[entry.name] = true
 		end
 	end
+	local ordered = {}
+	for name in pairs(names) do
+		ordered[#ordered + 1] = name
+	end
+	table.sort(ordered)
+	for _, name in ipairs(ordered) do
+		local gui_list, our_list = gui_by_name[name] or {}, our_by_name[name] or {}
+		for index = 1, math.max(#gui_list, #our_list) do
+			local gui_entry, our_entry = gui_list[index], our_list[index]
+			local gui = gui_entry and saved_value(gui_entry.value)
+			local ours = our_entry and our_entry.dps
+			if not gui_entry or not our_entry or not matches(gui, ours) then
+				mismatches[#mismatches + 1] = {
+					kind = "fullDps",
+					stat = name,
+					gui = gui,
+					ours = ours,
+				}
+			end
+		end
+	end
+	return #ordered
 end
 
 -- Compares what we computed with what the GUI saved. A stat present on only
--- one side is a mismatch, with the missing value left out.
+-- one side is a mismatch, with the missing value left out. `compared` counts
+-- the distinct stats compared, not the tags the file happens to hold.
 function stats.check(data, saved)
 	local mismatches = {}
-	compare_map(mismatches, "player", saved.player, data.stats or {})
-	compare_map(mismatches, "minion", saved.minion, data.minionStats or {})
-	compare_full_dps(mismatches, saved.fullDps, data.fullDpsSkills or {})
-	return { compared = saved.count, mismatches = mismatches }
+	local compared = compare_map(mismatches, "player", saved.player, data.stats or {})
+	compared = compared + compare_map(mismatches, "minion", saved.minion, data.minionStats or {})
+	compared = compared + compare_full_dps(mismatches, saved.fullDps, data.fullDpsSkills or {})
+	return { compared = compared, mismatches = mismatches }
 end
 
 return stats

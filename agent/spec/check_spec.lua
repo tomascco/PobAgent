@@ -6,12 +6,6 @@ local decode = support.decode
 -- folder, never from the fixture itself.
 local fixture_xml = support.read(support.fixture)
 
-local function replace(text, old, new)
-	local first, last = text:find(old, 1, true)
-	assert(first, "not in the fixture: " .. old)
-	return text:sub(1, first - 1) .. new .. text:sub(last + 1)
-end
-
 local function set_stat(text, stat, value)
 	local changed, count = text:gsub(
 		'(<PlayerStat stat="' .. stat .. '" value=")[^"]*(")',
@@ -36,14 +30,6 @@ end
 local function check(path)
 	local result = support.run({ "stats", path, "--check" })
 	return result, decode(result.stdout)
-end
-
-local function with_custom_mod(mod)
-	local changed, count = fixture_xml:gsub('<ConfigSet id="1" title="Default">', function()
-		return '<ConfigSet id="1" title="Default"><Input name="customMods" string="' .. mod .. '"/>'
-	end, 1)
-	assert.are.equal(1, count)
-	return changed
 end
 
 describe("pob-agent stats --check", function()
@@ -88,7 +74,7 @@ describe("pob-agent stats --check", function()
 	it("reports a saved stat that our result does not have", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/extra.xml"
-		support.write(path, replace(fixture_xml, '<PlayerStat stat="AverageHit"',
+		support.write(path, support.replace(fixture_xml, '<PlayerStat stat="AverageHit"',
 			'<PlayerStat stat="MadeUp" value="1"/>\r\n\t\t<PlayerStat stat="AverageHit"'))
 
 		local result, output = check(path)
@@ -109,7 +95,7 @@ describe("pob-agent stats --check", function()
 
 		local result, output = check(path)
 		assert.are.equal(3, result.code, result.stdout .. result.stderr)
-		assert.are.equal(116, output.check.compared)
+		assert.are.equal(117, output.check.compared)
 		local mismatch = mismatch_named(output.check.mismatches, "Life")
 		assert.is_nil(mismatch.gui)
 		assert.are.equal(1297, mismatch.ours)
@@ -133,7 +119,7 @@ describe("pob-agent stats --check", function()
 
 	it("matches infinities with the same sign and refuses the other sign", function()
 		local dir = support.temp_dir(finally)
-		local immortal = with_custom_mod("100% reduced Damage taken")
+		local immortal = support.with_custom_mod("100% reduced Damage taken")
 		local source = dir .. "/immortal.xml"
 		support.write(source, immortal)
 
@@ -191,6 +177,111 @@ describe("pob-agent stats --check", function()
 		assert.are.equal("fullDps", full_dps.kind)
 		assert.are.equal(7, full_dps.gui)
 		assert.is_nil(full_dps.ours)
+	end)
+
+	it("counts distinct stats, not duplicate saved tags", function()
+		local dir = support.temp_dir(finally)
+		local path = dir .. "/duplicate.xml"
+		support.write(path, support.replace(fixture_xml, '<PlayerStat stat="AverageHit"',
+			'<PlayerStat stat="Life" value="1297"/>\r\n\t\t<PlayerStat stat="AverageHit"'))
+
+		local result, output = check(path)
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.are.equal(117, output.check.compared)
+		assert.are.same({}, output.check.mismatches)
+	end)
+
+	it("matches FullDPSSkill entries by skill name, not by position", function()
+		local dir = support.temp_dir(finally)
+		local source = dir .. "/full dps.xml"
+		support.write(source, support.with_full_dps())
+
+		local computed_result = support.run({ "stats", source })
+		assert.are.equal(0, computed_result.code, computed_result.stdout .. computed_result.stderr)
+		local computed = decode(computed_result.stdout)
+		assert.are.equal(1, #computed.fullDpsSkills)
+		assert.are.equal("Essence Drain", computed.fullDpsSkills[1].name)
+		local dps = computed.fullDpsSkills[1].dps
+
+		-- Same DPS under another name: pairing by position would call it a match.
+		local renamed = support.replace(support.with_full_dps(), "\t</Build>", table.concat({
+			string.format('\t\t<FullDPSSkill stat="Another Skill" value="%s" skillPart="" source=""/>',
+				tostring(dps)),
+			"\t</Build>",
+		}, "\r\n"))
+		local path = dir .. "/renamed.xml"
+		support.write(path, renamed)
+
+		local result, output = check(path)
+		assert.are.equal(3, result.code, result.stdout .. result.stderr)
+		local saved_mismatch = mismatch_named(output.check.mismatches, "Another Skill")
+		assert.are.equal("fullDps", saved_mismatch.kind)
+		assert.are.equal(dps, saved_mismatch.gui)
+		assert.is_nil(saved_mismatch.ours)
+		local our_mismatch = mismatch_named(output.check.mismatches, "Essence Drain")
+		assert.are.equal("fullDps", our_mismatch.kind)
+		assert.is_nil(our_mismatch.gui)
+		assert.are.equal(dps, our_mismatch.ours)
+	end)
+
+	it("does not mispair FullDPSSkill entries when the list is shifted", function()
+		local dir = support.temp_dir(finally)
+		local gems = { "SkillGemEssenceDrain", "SkillGemContagion" }
+		local source = dir .. "/two skills.xml"
+		support.write(source, support.with_full_dps(gems))
+
+		local computed_result = support.run({ "stats", source })
+		assert.are.equal(0, computed_result.code, computed_result.stdout .. computed_result.stderr)
+		local computed = decode(computed_result.stdout)
+		assert.are.equal(2, #computed.fullDpsSkills)
+		assert.are_not.equal(computed.fullDpsSkills[1].name, computed.fullDpsSkills[2].name)
+		assert.are_not.equal(computed.fullDpsSkills[1].dps, computed.fullDpsSkills[2].dps)
+
+		-- Keep the values in order but swap the names: pairing by position would
+		-- call every value a match.
+		local entries = {}
+		for index, entry in ipairs(computed.fullDpsSkills) do
+			local name = computed.fullDpsSkills[#computed.fullDpsSkills - index + 1].name
+			entries[#entries + 1] = string.format(
+				'\t\t<FullDPSSkill stat="%s" value="%s" skillPart="" source=""/>',
+				name,
+				tostring(entry.dps)
+			)
+		end
+		entries[#entries + 1] = "\t</Build>"
+		local path = dir .. "/shifted.xml"
+		support.write(path, support.replace(support.with_full_dps(gems), "\t</Build>",
+			table.concat(entries, "\r\n")))
+
+		local result, output = check(path)
+		assert.are.equal(3, result.code, result.stdout .. result.stderr)
+		for _, entry in ipairs(computed.fullDpsSkills) do
+			local mismatch = mismatch_named(output.check.mismatches, entry.name)
+			assert.are.equal("fullDps", mismatch.kind)
+			assert.is_not_nil(mismatch.gui)
+			assert.is_not_nil(mismatch.ours)
+		end
+	end)
+
+	it("reports malformed saved stats as a JSON error", function()
+		local dir = support.temp_dir(finally)
+		local cases = {
+			{ "missing stat", '<PlayerStat value="1"/>' },
+			{ "missing value", '<MinionStat stat="Life"/>' },
+			{ "missing full dps stat", '<FullDPSSkill value="1"/>' },
+		}
+		for _, case in ipairs(cases) do
+			local path = dir .. "/" .. case[1] .. ".xml"
+			support.write(path, support.replace(fixture_xml, '<PlayerStat stat="AverageHit"',
+				case[2] .. '\r\n\t\t<PlayerStat stat="AverageHit"'))
+
+			local result = support.run({ "stats", path, "--check" })
+			assert.are.equal(1, result.code, result.stdout .. result.stderr)
+			local output = decode(result.stdout)
+			assert.are.equal("invalid_saved_stats", output.error.code)
+			assert.is_truthy(output.error.message:match("stat"), output.error.message)
+			assert.is_nil(result.stderr:match("stack traceback"), result.stderr)
+		end
 	end)
 
 	it("refuses to check a file with no saved stats", function()
