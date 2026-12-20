@@ -1,14 +1,6 @@
-local spec_dir = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
-local support = dofile(spec_dir .. "/support.lua")
+local support = require("support")
+local tablex = require("pl.tablex")
 local decode = support.decode
-
-local function count_keys(value)
-	local count = 0
-	for _ in pairs(value) do
-		count = count + 1
-	end
-	return count
-end
 
 -- The GUI saves each stat as Lua's tostring of the value (14 significant
 -- digits); the tool prints full precision, so a value matches the saved one
@@ -83,7 +75,7 @@ describe("pob-agent stats", function()
 
 	it("prints exactly the set of stats PoB saves for the build", function()
 		local stats = main_run().output.stats
-		assert.are.equal(117, count_keys(stats))
+		assert.are.equal(117, tablex.size(stats))
 		for stat, value in pairs(saved) do
 			assert.are.equal(value, tostring(stats[stat]), stat)
 		end
@@ -122,7 +114,7 @@ describe("pob-agent stats", function()
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.are.equal("stripped build", output.build.name)
-		assert.are.equal(117, count_keys(output.stats))
+		assert.are.equal(117, tablex.size(output.stats))
 		assert.are.equal(1297, output.stats.Life)
 	end)
 
@@ -174,12 +166,10 @@ describe("pob-agent stats", function()
 
 	it("works when PoB's source folder is a symbolic link outside the repository", function()
 		local dir = support.temp_dir(finally) .. "/linked"
-		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/runtime")) == 0)
+		assert(support.mkdir(dir .. "/pob/runtime"))
 		local exe = support.fake_root(dir)
-		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/src")
-			.. " " .. support.quote(dir .. "/pob/src")) == 0)
-		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/runtime/lua")
-			.. " " .. support.quote(dir .. "/pob/runtime/lua")) == 0)
+		support.shell("ln", "-s", support.root .. "/pob/src", dir .. "/pob/src")
+		support.shell("ln", "-s", support.root .. "/pob/runtime/lua", dir .. "/pob/runtime/lua")
 
 		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = exe })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
@@ -197,7 +187,7 @@ describe("pob-agent stats", function()
 
 	it("works through a symbolic link on the PATH", function()
 		local bin = support.temp_dir(finally)
-		assert(os.execute("ln -s " .. support.quote(support.exe) .. " " .. support.quote(bin .. "/pob-agent")) == 0)
+		support.shell("ln", "-s", support.exe, bin .. "/pob-agent")
 
 		local result = support.run({ "stats", support.fixture }, {
 			cwd = bin,
@@ -211,11 +201,11 @@ describe("pob-agent stats", function()
 	it("does not read a Settings.xml where PoB looks for one, nor write in PoB's folder", function()
 		local dir = support.temp_dir(finally) .. "/settings"
 		local src = dir .. "/pob/src"
-		assert(os.execute("mkdir -p " .. support.quote(src) .. " " .. support.quote(dir .. "/pob/runtime")) == 0)
+		assert(support.mkdir(src))
+		assert(support.mkdir(dir .. "/pob/runtime"))
 		local exe = support.fake_root(dir)
-		assert(os.execute("ln -s " .. support.quote(support.root .. "/pob/runtime/lua")
-			.. " " .. support.quote(dir .. "/pob/runtime/lua")) == 0)
-		assert(os.execute("cp -as " .. support.quote(support.root .. "/pob/src/.") .. " " .. support.quote(src) .. "/") == 0)
+		support.shell("ln", "-s", support.root .. "/pob/runtime/lua", dir .. "/pob/runtime/lua")
+		support.shell("cp", "-as", support.root .. "/pob/src/.", src .. "/")
 
 		-- Headless, PoB's host stubs give an empty script path, so PoB would
 		-- look for its settings at /Settings.xml. Make them answer like the
@@ -232,7 +222,7 @@ describe("pob-agent stats", function()
 		-- Read, this Settings.xml would stop PoB with "'PathOfBuilding2' root
 		-- element missing".
 		support.write(src .. "/Settings.xml", "<Wrong/>")
-		assert(os.execute("chmod -R a-w " .. support.quote(dir .. "/pob")) == 0)
+		support.shell("chmod", "-R", "a-w", dir .. "/pob")
 
 		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = exe })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
@@ -243,7 +233,7 @@ describe("pob-agent stats", function()
 	it("works from another directory with a relative path containing spaces", function()
 		local base = support.temp_dir(finally)
 		local dir = base .. "/with space"
-		assert(os.execute("mkdir -p " .. support.quote(dir)) == 0)
+		assert(support.mkdir(dir))
 		local name = "my build.xml"
 		support.copy(support.fixture, dir .. "/" .. name)
 

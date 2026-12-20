@@ -28,7 +28,9 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
   `LoadSettings`, `LoadSharedItems` e `SaveSettings` viram stubs assim que
   `Modules/Main` é carregado, antes do `main:Init`
   ([por que tão cedo](../pob/headless-wrapper.md)); e o `io.open` recusa qualquer
-  `Settings.xml` e qualquer modo de escrita.
+  `Settings.xml` e qualquer modo de escrita. Esta segunda fica em `guard.lua`, não no
+  loader, e vale desde o início do processo: o build da linha de comando é lido antes
+  do boot, e também poderia ser um `Settings.xml`.
 - **Linha de comando**: o PoB vê um `arg` vazio. Ele leria o primeiro argumento como
   link de build para importar.
 

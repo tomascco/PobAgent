@@ -21,26 +21,6 @@ local function neutralized(text)
 	return (text:gsub("^#@", "--", 1))
 end
 
-local function is_settings(path)
-	return type(path) == "string" and path:match("Settings%.xml$") ~= nil
-end
-
--- The GUI keeps its login token in Settings.xml, so the tool must never open
--- it. It must also never open any file for writing.
-local function guard_io()
-	local real_open = io.open
-	io.open = function(path, mode, ...)
-		if is_settings(path) then
-			return nil, "No such file or directory"
-		end
-		mode = mode or "r"
-		if mode:find("[wa+]") then
-			return nil, "read-only: the tool never opens a file for writing"
-		end
-		return real_open(path, mode, ...)
-	end
-end
-
 -- PoB's Main reads Settings.xml (where the GUI keeps its login token) from
 -- inside main:Init and saves it on the way out. Stub those methods on the Main
 -- object before launch:OnInit runs Init, so the settings are neither loaded
@@ -120,8 +100,6 @@ function loader.boot(root)
 		return result
 	end
 
-	guard_io()
-
 	local ok, err = pcall(function()
 		if not lfs.chdir(src) then
 			error("cannot change directory to " .. src)
@@ -174,19 +152,15 @@ function loader.boot(root)
 		local loaded_ok, loaded_err = pcall(function()
 			loadBuildFromXML(xml, name)
 		end)
+		local message = take_prompt()
+		if message then
+			return nil, { code = "build_load_failed", message = clean_prompt(message) }
+		end
 		if not loaded_ok then
-			local message = take_prompt()
-			if message then
-				return nil, { code = "build_load_failed", message = clean_prompt(message) }
-			end
 			return nil, {
 				code = "build_load_failed",
 				message = "PoB could not load the build: " .. tostring(loaded_err),
 			}
-		end
-		local message = take_prompt()
-		if message then
-			return nil, { code = "build_load_failed", message = clean_prompt(message) }
 		end
 		if not build then
 			return nil, { code = "build_load_failed", message = "PoB returned no build" }

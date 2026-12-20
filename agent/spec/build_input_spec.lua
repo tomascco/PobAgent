@@ -1,11 +1,10 @@
-local spec_dir = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
-local support = dofile(spec_dir .. "/support.lua")
+local support = require("support")
 local lfs = require("lfs")
 
 local fixture_xml = support.read(support.fixture)
 
 local function mkdir(path)
-	assert(os.execute("mkdir -p " .. support.quote(path)) == 0)
+	assert(support.mkdir(path))
 	return path
 end
 
@@ -80,6 +79,27 @@ describe("pob-agent stats build lookup", function()
 		mkdir(builds .. "/folder.xml")
 		local message = assert_error("build_not_found", stats("unknown", builds))
 		assert.is_truthy(message:find("builds: another, contagion infernalista$"), message)
+	end)
+
+	it("lists the builds when the name is that of a folder", function()
+		mkdir(builds .. "/folder.xml")
+		local message = assert_error("build_not_found", stats("folder", builds))
+		assert.is_truthy(message:find("builds: contagion infernalista$"), message)
+	end)
+
+	it("never opens a Settings.xml, even one that is a valid build", function()
+		support.copy(support.fixture, builds .. "/Settings.xml")
+		support.copy(support.fixture, builds .. "/settings.xml")
+		for _, argument in ipairs({ "Settings", builds .. "/Settings.xml", builds .. "/settings.xml" }) do
+			local message = assert_error("file_unreadable", stats(argument, builds))
+			assert.is_truthy(message:find("login token", 1, true), message)
+		end
+	end)
+
+	it("reads a build whose name only ends in Settings", function()
+		support.copy(support.fixture, builds .. "/MySettings.xml")
+		local _, result = stats("MySettings", builds)
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 	end)
 
 	it("names the builds folder and its variable when the folder does not exist", function()

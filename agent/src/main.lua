@@ -4,5 +4,8 @@ local root = assert(os.getenv("POB_AGENT_ROOT"), "POB_AGENT_ROOT is not set; run
 package.path = root .. "/agent/src/?.lua;" .. package.path:gsub("^%./%?%.lua;", "")
 package.cpath = package.cpath:gsub("^%./%?%.so;", "")
 
+-- Before anything opens a file: the build named on the command line counts too.
+require("guard").install()
+
 local cli = require("cli")
 os.exit(cli.main(arg, root))

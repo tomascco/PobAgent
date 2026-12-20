@@ -6,6 +6,9 @@
   [CLI primeiro](design/cli-first.md).
 - `stats` acha o build por nome e recusa o que não é build de PoE2
   ([entrada do build](design/build-input.md)).
+- A recusa de abrir `Settings.xml` passa a valer antes do boot do PoB, depois de um
+  review do `agy` mostrar que o build da linha de comando escapava dela
+  ([runtime](design/headless-runtime.md)).
 
 # 2026-12-19
 
