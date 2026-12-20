@@ -2,56 +2,26 @@
 -- executable and looks only at standard output, standard error and the exit
 -- code; it never reaches into the loader or PoB's objects.
 local dkjson = require("dkjson")
+local dir = require("pl.dir")
+local file = require("pl.file")
+local path = require("pl.path")
+local utils = require("pl.utils")
 
 local support = {}
 
-local function pwd()
-	local pipe = assert(io.popen("pwd"))
-	local dir = pipe:read("*l")
-	pipe:close()
-	return dir
-end
-
-local function absolute(path)
-	if path:sub(1, 1) == "/" then
-		return path
-	end
-	return pwd() .. "/" .. path
-end
-
-local source = debug.getinfo(1, "S").source
-if source:sub(1, 1) == "@" then
-	source = source:sub(2)
-end
-local spec_dir = source:match("^(.*)/[^/]*$") or "."
-local root = spec_dir:match("^(.*)/agent/spec$")
-if not root then
-	if spec_dir == "agent/spec" then
-		root = "."
-	else
-		root = spec_dir
-	end
-end
-
-support.root = absolute(root)
+local spec_dir = path.dirname(path.abspath(debug.getinfo(1, "S").source:sub(2)))
+support.root = path.dirname(path.dirname(spec_dir))
 support.exe = support.root .. "/pob-agent"
 support.fixture = support.root .. "/agent/spec/fixtures/gui-build.xml"
 
-function support.quote(value)
-	return "'" .. value:gsub("'", "'\\''") .. "'"
+support.quote = utils.quote_arg
+
+function support.read(source)
+	return assert(file.read(source))
 end
 
-function support.read(path)
-	local file = assert(io.open(path, "rb"))
-	local text = file:read("*a")
-	file:close()
-	return text
-end
-
-function support.write(path, text)
-	local file = assert(io.open(path, "wb"))
-	file:write(text)
-	file:close()
+function support.write(target, text)
+	assert(file.write(target, text))
 end
 
 function support.copy(source_path, target_path)
@@ -61,29 +31,31 @@ end
 -- A new temporary folder. Pass busted's `finally` to have it removed when
 -- the test ends, whether it passes or fails.
 function support.temp_dir(finally)
-	local dir = os.tmpname()
-	os.remove(dir)
-	assert(os.execute("mkdir -p " .. support.quote(dir)) == 0)
+	local temp = path.tmpname()
+	os.remove(temp)
+	assert(dir.makepath(temp))
 	if finally then
 		finally(function()
-			support.remove(dir)
+			support.remove(temp)
 		end)
 	end
-	return dir
+	return temp
 end
 
 -- Removes a temporary folder, including the parts a test made read-only.
-function support.remove(path)
-	os.execute("chmod -R u+w " .. support.quote(path) .. " 2>/dev/null; rm -rf " .. support.quote(path))
+function support.remove(folder)
+	os.execute("chmod -R u+w " .. support.quote(folder) .. " 2>/dev/null; rm -rf " .. support.quote(folder))
 end
 
--- A copy of the repository's layout in dir: the pob-agent executable (copied,
+-- A copy of the repository's layout in a folder: the pob-agent executable (copied,
 -- since the executable finds its root by resolving symbolic links) and a link
 -- to agent/. The test decides what pob/ holds.
-function support.fake_root(dir)
-	assert(os.execute("cp " .. support.quote(support.exe) .. " " .. support.quote(dir .. "/pob-agent")) == 0)
-	assert(os.execute("ln -s " .. support.quote(support.root .. "/agent") .. " " .. support.quote(dir .. "/agent")) == 0)
-	return dir .. "/pob-agent"
+function support.fake_root(folder)
+	local exe = folder .. "/pob-agent"
+	assert(os.execute("cp " .. support.quote(support.exe) .. " " .. support.quote(exe)) == 0)
+	local agent = support.root .. "/agent"
+	assert(os.execute("ln -s " .. support.quote(agent) .. " " .. support.quote(folder .. "/agent")) == 0)
+	return exe
 end
 
 -- Decodes one JSON document, rejecting anything after it.
@@ -103,48 +75,29 @@ end
 -- standard input is a pipe that never ends, so a read from it blocks.
 function support.run(args, options)
 	options = options or {}
-	local cwd = options.cwd or support.root
-	local stdout_path = os.tmpname()
-	local stderr_path = os.tmpname()
-	local status_path = os.tmpname()
-	local fifo_path
-	if options.stdin_open then
-		fifo_path = os.tmpname()
-		os.remove(fifo_path)
-		assert(os.execute("mkfifo " .. support.quote(fifo_path)) == 0)
-	end
-
-	local command = { "cd", support.quote(cwd), "&&" }
+	local command = { "cd", support.quote(options.cwd or support.root), "&&", "env" }
 	for key, value in pairs(options.env or {}) do
-		command[#command + 1] = key .. "=" .. support.quote(value)
+		command[#command + 1] = support.quote(key .. "=" .. value)
 	end
-	command[#command + 1] = "timeout"
-	command[#command + 1] = options.timeout or "60"
+	command[#command + 1] = "timeout " .. (options.timeout or "60")
 	command[#command + 1] = support.quote(options.exe or support.exe)
 	for _, arg in ipairs(args) do
 		command[#command + 1] = support.quote(arg)
 	end
-	if fifo_path then
+	local fifo
+	if options.stdin_open then
+		fifo = path.tmpname()
+		os.remove(fifo)
+		assert(utils.execute("mkfifo " .. support.quote(fifo)))
 		-- Opened for reading and writing: the process itself keeps a writer.
-		command[#command + 1] = "0<>" .. support.quote(fifo_path)
+		command[#command + 1] = "0<>" .. support.quote(fifo)
 	end
-	command[#command + 1] = ">" .. support.quote(stdout_path)
-	command[#command + 1] = "2>" .. support.quote(stderr_path)
-	command[#command + 1] = "; echo $? >" .. support.quote(status_path)
 
-	os.execute(table.concat(command, " "))
-	local result = {
-		code = tonumber(support.read(status_path)) or -1,
-		stdout = support.read(stdout_path),
-		stderr = support.read(stderr_path),
-	}
-	os.remove(stdout_path)
-	os.remove(stderr_path)
-	os.remove(status_path)
-	if fifo_path then
-		os.remove(fifo_path)
+	local _, code, stdout, stderr = utils.executeex(table.concat(command, " "))
+	if fifo then
+		os.remove(fifo)
 	end
-	return result
+	return { code = code, stdout = stdout, stderr = stderr }
 end
 
 return support

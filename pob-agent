@@ -5,12 +5,5 @@
 # link to a read-only cache outside the repository.
 set -euo pipefail
 
-script=$0
-case $script in
-	*/*) ;;
-	*) script=$(command -v -- "$script") ;;
-esac
-script=$(readlink -f -- "$script")
-root=$(dirname -- "$script")
-
+root=$(dirname -- "$(readlink -f -- "$0")")
 POB_AGENT_ROOT=$root exec luajit "$root/agent/src/main.lua" "$@"

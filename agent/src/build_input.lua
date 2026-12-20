@@ -1,8 +1,8 @@
 -- Turns the argument of `stats` into XML text. The argument is the name of a
 -- build in the builds folder or the path of a file saved by the GUI.
 local lfs = require("lfs")
-local files = require("files")
-local paths = require("paths")
+local file = require("pl.file")
+local path = require("pl.path")
 
 local build_input = {}
 
@@ -15,7 +15,7 @@ end
 local function builds_folder()
 	local configured = os.getenv("POB_AGENT_BUILDS_DIR")
 	if configured and configured ~= "" then
-		return paths.absolute(configured)
+		return path.abspath(configured)
 	end
 	return (os.getenv("HOME") or "") .. default_folder
 end
@@ -41,21 +41,21 @@ end
 function build_input.load(argument)
 	local is_path = argument:find("/", 1, true) or argument:match("%.xml$")
 	local folder = not is_path and builds_folder()
-	local path = is_path and paths.absolute(argument) or folder .. "/" .. argument .. ".xml"
-	local text, err, missing = files.read(path)
+	local source = is_path and path.abspath(argument) or path.join(folder, argument .. ".xml")
+	local text, err = file.read(source)
 	if not text then
-		if not missing then
-			return failure("file_unreadable", "cannot read the build file: " .. tostring(err))
+		if path.exists(source) then
+			return failure("file_unreadable", "cannot read the build file: " .. err)
 		elseif is_path then
-			return failure("file_not_found", "build file not found: " .. path)
+			return failure("file_not_found", "build file not found: " .. err)
 		end
 		return unknown_name(argument, folder)
 	end
 	return {
 		-- PoB's XML parser does not know the UTF-8 byte order mark.
 		xml = text:gsub("^\239\187\191", ""),
-		name = is_path and paths.basename(argument):gsub("%.xml$", "") or argument,
-		path = path,
+		name = is_path and path.basename(argument):gsub("%.xml$", "") or argument,
+		path = source,
 	}
 end
 
