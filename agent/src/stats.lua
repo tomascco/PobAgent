@@ -188,52 +188,70 @@ local function compare_map(mismatches, kind, gui_stats, our_stats)
 	return #ordered
 end
 
--- Save names each FullDPSSkill after the skill, so the entries are matched by
--- that name; entries with the same name are paired in order. A skill present
--- on only one side is a mismatch.
+-- Save writes one FullDPSSkill per skill counted in Full DPS: its name (with
+-- the count in front when it is not 1), the skill part and the source. The
+-- three together identify an entry; entries identical in all three are paired
+-- in the order Save wrote them. Each pair is one stat compared, and an entry
+-- present on only one side is a mismatch, so there are never more mismatches
+-- than stats compared.
+local function full_dps_key(name, skill_part, source)
+	return table.concat({ name, skill_part or "", source or "" }, "\0")
+end
+
+local function full_dps_mismatch(entry, gui, ours)
+	return {
+		kind = "fullDps",
+		stat = entry.name,
+		skillPart = entry.skillPart or "",
+		source = entry.source or "",
+		gui = gui,
+		ours = ours,
+	}
+end
+
 local function compare_full_dps(mismatches, gui_entries, our_entries)
-	local gui_by_name, our_by_name, names = {}, {}, {}
-	for _, entry in ipairs(gui_entries) do
-		local list = gui_by_name[entry.stat] or {}
-		gui_by_name[entry.stat] = list
-		list[#list + 1] = entry
-		names[entry.stat] = true
+	local groups, keys = {}, {}
+	local function group(key, entry)
+		if not groups[key] then
+			groups[key] = { entry = entry, gui = {}, ours = {} }
+			keys[#keys + 1] = key
+		end
+		return groups[key]
+	end
+	local compared = 0
+	for _, attrib in ipairs(gui_entries) do
+		local entry = { name = attrib.stat, skillPart = attrib.skillPart, source = attrib.source }
+		local list = group(full_dps_key(attrib.stat, attrib.skillPart, attrib.source), entry).gui
+		list[#list + 1] = saved_value(attrib.value)
 	end
 	for _, entry in ipairs(our_entries) do
-		if entry.name then
-			local list = our_by_name[entry.name] or {}
-			our_by_name[entry.name] = list
-			list[#list + 1] = entry
-			names[entry.name] = true
+		if entry.name == nil then
+			-- Nothing in the file can name it, so it can only be one-sided.
+			compared = compared + 1
+			mismatches[#mismatches + 1] = full_dps_mismatch(entry, nil, entry.dps)
+		else
+			local list = group(full_dps_key(entry.name, entry.skillPart, entry.source), entry).ours
+			list[#list + 1] = entry.dps
 		end
 	end
-	local ordered = {}
-	for name in pairs(names) do
-		ordered[#ordered + 1] = name
-	end
-	table.sort(ordered)
-	for _, name in ipairs(ordered) do
-		local gui_list, our_list = gui_by_name[name] or {}, our_by_name[name] or {}
-		for index = 1, math.max(#gui_list, #our_list) do
-			local gui_entry, our_entry = gui_list[index], our_list[index]
-			local gui = gui_entry and saved_value(gui_entry.value)
-			local ours = our_entry and our_entry.dps
-			if not gui_entry or not our_entry or not matches(gui, ours) then
-				mismatches[#mismatches + 1] = {
-					kind = "fullDps",
-					stat = name,
-					gui = gui,
-					ours = ours,
-				}
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local current = groups[key]
+		for index = 1, math.max(#current.gui, #current.ours) do
+			local gui, ours = current.gui[index], current.ours[index]
+			compared = compared + 1
+			if gui == nil or ours == nil or not matches(gui, ours) then
+				mismatches[#mismatches + 1] = full_dps_mismatch(current.entry, gui, ours)
 			end
 		end
 	end
-	return #ordered
+	return compared
 end
 
 -- Compares what we computed with what the GUI saved. A stat present on only
 -- one side is a mismatch, with the missing value left out. `compared` counts
--- the distinct stats compared, not the tags the file happens to hold.
+-- the distinct player and minion stats and the Full DPS entries paired, not
+-- the tags the file happens to hold; each mismatch is one of them.
 function stats.check(data, saved)
 	local mismatches = {}
 	local compared = compare_map(mismatches, "player", saved.player, data.stats or {})

@@ -5,11 +5,8 @@ local decode = support.decode
 -- The GUI saves each stat as Lua's tostring of the value (14 significant
 -- digits); the tool prints full precision, so a value matches the saved one
 -- when it gives the same text.
-local fixture_xml = support.read(support.fixture)
-local saved = {}
-for stat, value in fixture_xml:gmatch('<PlayerStat stat="([^"]*)" value="([^"]*)"') do
-	saved[stat] = value
-end
+local fixture_xml = support.fixture_xml
+local saved = support.fixture_stats
 
 local cached
 local function main_run()
@@ -19,28 +16,6 @@ local function main_run()
 		cached = { result = result, output = decode(result.stdout) }
 	end
 	return cached
-end
-
-local zombie_skill = table.concat({
-	'\t\t\t<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" '
-		.. 'mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">',
-	'\t\t\t\t<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" '
-		.. 'enableGlobal2="true" enabled="true" '
-		.. 'gemId="Metadata/Items/Gems/SkillGemRaiseZombie" level="20" '
-		.. 'nameSpec="Raise Zombie" quality="0" skillId="RaiseZombiePlayer" '
-		.. 'statSetIndex="nil" statSetIndexCalcs="nil" variantId="RaiseZombie"/>',
-	'\t\t\t</Skill>',
-	'',
-}, "\n")
-
-local function with_minion()
-	local changed, count = fixture_xml:gsub("\t\t</SkillSet>", function()
-		return zombie_skill .. "\t\t</SkillSet>"
-	end, 1)
-	assert.are.equal(1, count)
-	changed, count = changed:gsub('mainSocketGroup="2"', 'mainSocketGroup="10"', 1)
-	assert.are.equal(1, count)
-	return changed
 end
 
 describe("pob-agent stats", function()
@@ -67,7 +42,7 @@ describe("pob-agent stats", function()
 
 	it("prints exactly the set of stats PoB saves for the build", function()
 		local stats = main_run().output.stats
-		assert.are.equal(117, tablex.size(stats))
+		assert.are.equal(support.fixture_stat_count, tablex.size(stats))
 		for stat, value in pairs(saved) do
 			assert.are.equal(value, tostring(stats[stat]), stat)
 		end
@@ -106,7 +81,7 @@ describe("pob-agent stats", function()
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.are.equal("stripped build", output.build.name)
-		assert.are.equal(117, tablex.size(output.stats))
+		assert.are.equal(support.fixture_stat_count, tablex.size(output.stats))
 		assert.are.equal(1297, output.stats.Life)
 	end)
 
@@ -127,7 +102,7 @@ describe("pob-agent stats", function()
 	it("adds minionStats only when the main skill has a minion", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/minion.xml"
-		support.write(path, with_minion())
+		support.write(path, support.with_minion())
 
 		local result = support.run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)

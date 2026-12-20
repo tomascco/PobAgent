@@ -1,7 +1,7 @@
 local support = require("support")
 local lfs = require("lfs")
 
-local fixture_xml = support.read(support.fixture)
+local fixture_xml = support.fixture_xml
 
 local function mkdir(path)
 	assert(support.mkdir(path))
