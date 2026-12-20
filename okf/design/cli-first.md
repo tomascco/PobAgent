@@ -23,10 +23,11 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 
 - O stdout traz um único documento JSON; o log do PoB vai para o stderr.
 - Erro: `{"error": {"code", "message"}}`. Saída 0 é sucesso, 1 erro e 2 uso
-  errado; a 3 fica para divergência no `--check`, ainda não implementado.
+  errado; a 3 é divergência no `--check`, e o resto da saída continua sendo impresso.
 - Códigos que o `stats` já usa: `usage`, `file_not_found`, `file_unreadable` (o caminho
   existe mas não dá para ler, como uma pasta, ou é um `Settings.xml`), `pob_missing` (submodule não baixado),
-  `pob_start_failed`, `build_load_failed` e `stats_failed`. Da
+  `pob_start_failed`, `build_load_failed` e `stats_failed`. Do `--check`:
+  `no_saved_stats` (salvar na GUI antes) e `invalid_saved_stats`. Da
   [entrada do build](build-input.md): `build_not_found` (a mensagem lista os builds),
   `builds_dir_unavailable`, `empty_build`, `invalid_xml` e `not_a_poe2_build`.
 - Números saem com precisão total; `"inf"`, `"-inf"` e `"nan"` são strings, porque o

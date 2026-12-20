@@ -9,7 +9,7 @@ timestamp: 2026-12-19T00:00:00Z
 # Decisão
 
 - O dono roda o PoB portable pelo Wine, a partir de
-  `~/Downloads/PathOfBuildingCommunity-PoE2-Portable (2)/` (versão 0.26.0). No modo
+  `~/Downloads/PathOfBuildingCommunity-PoE2-Portable (2)/` (versão 0.27.0). No modo
   portable os builds ficam em `Builds/` ao lado do executável.
 - A ferramenta lê `<pasta de builds>/<nome>.xml`. A pasta é configurável pela
   variável `POB_AGENT_BUILDS_DIR`, com esse caminho como padrão. Não há arquivo de

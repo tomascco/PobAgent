@@ -9,6 +9,9 @@
 - A recusa de abrir `Settings.xml` passa a valer antes do boot do PoB, depois de um
   review do `agy` mostrar que o build da linha de comando escapava dela
   ([runtime](design/headless-runtime.md)).
+- `stats --check` implementado. O PoB passa para `v0.27.0`, que levou as recompensas de
+  quest do Config para a árvore; o efeito nos builds antigos está na
+  [paridade](workflow/parity-check.md).
 
 # 2026-12-19
 
