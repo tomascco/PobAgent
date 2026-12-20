@@ -4,6 +4,7 @@ return {
   },
   default = {
     ROOT = { "agent/spec" },
+    lpath = "agent/spec/?.lua",
     pattern = "_spec",
   },
 }

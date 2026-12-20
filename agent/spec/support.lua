@@ -15,6 +15,12 @@ support.exe = support.root .. "/pob-agent"
 support.fixture = support.root .. "/agent/spec/fixtures/gui-build.xml"
 
 support.quote = utils.quote_arg
+support.mkdir = dir.makepath
+
+-- Runs one command, such as ln or chmod, that must succeed.
+function support.shell(...)
+	assert(utils.execute(utils.quote_arg({ ... })))
+end
 
 function support.read(source)
 	return assert(file.read(source))
@@ -52,9 +58,8 @@ end
 -- to agent/. The test decides what pob/ holds.
 function support.fake_root(folder)
 	local exe = folder .. "/pob-agent"
-	assert(os.execute("cp " .. support.quote(support.exe) .. " " .. support.quote(exe)) == 0)
-	local agent = support.root .. "/agent"
-	assert(os.execute("ln -s " .. support.quote(agent) .. " " .. support.quote(folder .. "/agent")) == 0)
+	support.shell("cp", support.exe, exe)
+	support.shell("ln", "-s", support.root .. "/agent", folder .. "/agent")
 	return exe
 end
 
@@ -88,7 +93,7 @@ function support.run(args, options)
 	if options.stdin_open then
 		fifo = path.tmpname()
 		os.remove(fifo)
-		assert(utils.execute("mkfifo " .. support.quote(fifo)))
+		support.shell("mkfifo", fifo)
 		-- Opened for reading and writing: the process itself keeps a writer.
 		command[#command + 1] = "0<>" .. support.quote(fifo)
 	end

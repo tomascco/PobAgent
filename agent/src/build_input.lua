@@ -29,7 +29,7 @@ local function unknown_name(name, folder)
 	local names = {}
 	for entry in iterator, state do
 		local found = entry:match("^(.+)%.xml$")
-		if found and lfs.attributes(folder .. "/" .. entry, "mode") == "file" then
+		if found and path.isfile(path.join(folder, entry)) then
 			names[#names + 1] = found
 		end
 	end
@@ -44,7 +44,7 @@ function build_input.load(argument)
 	local source = is_path and path.abspath(argument) or path.join(folder, argument .. ".xml")
 	local text, err = file.read(source)
 	if not text then
-		if path.exists(source) then
+		if path.isfile(source) or (is_path and path.exists(source)) then
 			return failure("file_unreadable", "cannot read the build file: " .. err)
 		elseif is_path then
 			return failure("file_not_found", "build file not found: " .. err)

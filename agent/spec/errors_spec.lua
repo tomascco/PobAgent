@@ -1,5 +1,4 @@
-local spec_dir = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
-local support = dofile(spec_dir .. "/support.lua")
+local support = require("support")
 local decode = support.decode
 
 local function error_of(result)
@@ -35,7 +34,7 @@ describe("pob-agent errors", function()
 	it("exits 1 without calling it missing when the build cannot be read", function()
 		local dir = support.temp_dir(finally)
 		local folder = dir .. "/folder.xml"
-		assert(os.execute("mkdir " .. support.quote(folder)) == 0)
+		assert(support.mkdir(folder))
 
 		local result = support.run({ "stats", folder })
 		assert.are.equal(1, result.code)
@@ -58,8 +57,8 @@ describe("pob-agent errors", function()
 	it("reports a PoB start failure without waiting for a key", function()
 		local dir = support.temp_dir(finally)
 		local exe = support.fake_root(dir)
-		assert(os.execute("mkdir -p " .. support.quote(dir .. "/pob/src/Modules") .. " "
-			.. support.quote(dir .. "/pob/runtime/lua")) == 0)
+		assert(support.mkdir(dir .. "/pob/src/Modules"))
+		assert(support.mkdir(dir .. "/pob/runtime/lua"))
 
 		-- The real PoB entry files, with an xml stub and a Main module that
 		-- returns no object: PoB's own wrapper prints a prompt and reads a key.

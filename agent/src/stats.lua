@@ -41,14 +41,6 @@ local function player_value(output, source)
 	return nil
 end
 
-local function count_keys(tbl)
-	local count = 0
-	for _ in pairs(tbl) do
-		count = count + 1
-	end
-	return count
-end
-
 function stats.from_build(build, name)
 	local node = { elem = "Build" }
 	build:Save(node)
@@ -107,7 +99,7 @@ function stats.from_build(build, name)
 		end
 	end
 
-	if count_keys(minion_stats) > 0 then
+	if next(minion_stats) then
 		data.minionStats = minion_stats
 	end
 	if #full_dps_skills > 0 then
