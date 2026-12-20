@@ -5,11 +5,8 @@ local decode = support.decode
 -- The GUI saves each stat as Lua's tostring of the value (14 significant
 -- digits); the tool prints full precision, so a value matches the saved one
 -- when it gives the same text.
-local fixture_xml = support.read(support.fixture)
-local saved = {}
-for stat, value in fixture_xml:gmatch('<PlayerStat stat="([^"]*)" value="([^"]*)"') do
-	saved[stat] = value
-end
+local fixture_xml = support.fixture_xml
+local saved = support.fixture_stats
 
 local cached
 local function main_run()
@@ -19,36 +16,6 @@ local function main_run()
 		cached = { result = result, output = decode(result.stdout) }
 	end
 	return cached
-end
-
-local function with_custom_mod(mod)
-	local changed, count = fixture_xml:gsub('<ConfigSet id="1" title="Default">', function()
-		return '<ConfigSet id="1" title="Default"><Input name="customMods" string="' .. mod .. '"/>'
-	end, 1)
-	assert.are.equal(1, count)
-	return changed
-end
-
-local zombie_skill = table.concat({
-	'\t\t\t<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" '
-		.. 'mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">',
-	'\t\t\t\t<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" '
-		.. 'enableGlobal2="true" enabled="true" '
-		.. 'gemId="Metadata/Items/Gems/SkillGemRaiseZombie" level="20" '
-		.. 'nameSpec="Raise Zombie" quality="0" skillId="RaiseZombiePlayer" '
-		.. 'statSetIndex="nil" statSetIndexCalcs="nil" variantId="RaiseZombie"/>',
-	'\t\t\t</Skill>',
-	'',
-}, "\n")
-
-local function with_minion()
-	local changed, count = fixture_xml:gsub("\t\t</SkillSet>", function()
-		return zombie_skill .. "\t\t</SkillSet>"
-	end, 1)
-	assert.are.equal(1, count)
-	changed, count = changed:gsub('mainSocketGroup="2"', 'mainSocketGroup="10"', 1)
-	assert.are.equal(1, count)
-	return changed
 end
 
 describe("pob-agent stats", function()
@@ -75,7 +42,7 @@ describe("pob-agent stats", function()
 
 	it("prints exactly the set of stats PoB saves for the build", function()
 		local stats = main_run().output.stats
-		assert.are.equal(117, tablex.size(stats))
+		assert.are.equal(support.fixture_stat_count, tablex.size(stats))
 		for stat, value in pairs(saved) do
 			assert.are.equal(value, tostring(stats[stat]), stat)
 		end
@@ -114,20 +81,14 @@ describe("pob-agent stats", function()
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.are.equal("stripped build", output.build.name)
-		assert.are.equal(117, tablex.size(output.stats))
+		assert.are.equal(support.fixture_stat_count, tablex.size(output.stats))
 		assert.are.equal(1297, output.stats.Life)
 	end)
 
 	it("adds fullDpsSkills only when PoB counts a skill in Full DPS", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/full dps.xml"
-		local changed, count = fixture_xml:gsub(
-			'(<Skill [^>]-includeInFullDPS=")false("[^>]*>%s*<Gem[^>]-SkillGemEssenceDrain)',
-			"%1true%2",
-			1
-		)
-		assert.are.equal(1, count)
-		support.write(path, changed)
+		support.write(path, support.with_full_dps())
 
 		local result = support.run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
@@ -141,7 +102,7 @@ describe("pob-agent stats", function()
 	it("adds minionStats only when the main skill has a minion", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/minion.xml"
-		support.write(path, with_minion())
+		support.write(path, support.with_minion())
 
 		local result = support.run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
@@ -155,7 +116,7 @@ describe("pob-agent stats", function()
 	it("writes infinite stats as the string inf", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/immortal.xml"
-		support.write(path, with_custom_mod("100% reduced Damage taken"))
+		support.write(path, support.with_custom_mod("100% reduced Damage taken"))
 
 		local result = support.run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)

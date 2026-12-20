@@ -61,7 +61,8 @@ end
 
 -- PoB takes any text as a build and falls back to an empty level 1 character,
 -- so what is not a PoE2 build is refused here. The parser is PoB's own, the one
--- that reads the build next: call this after the loader has booted PoB.
+-- that reads the build next: call this after the loader has booted PoB. Returns
+-- the parsed Build element, the part of the document the rest of the tool reads.
 function build_input.check(input)
 	if not input.xml:find("%S") then
 		return failure("empty_build", "the build file is empty: " .. input.path)
@@ -81,7 +82,7 @@ function build_input.check(input)
 	end
 	for _, child in ipairs(root) do
 		if child.elem == "Build" then
-			return true
+			return child
 		end
 	end
 	return failure("not_a_poe2_build", "not a PoE2 build: it has no 'Build' element: " .. input.path)

@@ -13,8 +13,10 @@ describe("pob-agent errors", function()
 			{ {}, "missing command" },
 			{ { "unknown" }, "unknown command" },
 			{ { "stats" }, "missing build" },
-			{ { "stats", "--check" }, "unknown option" },
+			{ { "stats", "--check" }, "missing build" },
+			{ { "stats", "a.xml", "--nope" }, "unknown option" },
 			{ { "stats", "a.xml", "extra" }, "unexpected argument" },
+			{ { "stats", "a.xml", "--check", "extra" }, "unexpected argument" },
 		}
 		for _, case in ipairs(cases) do
 			local result = support.run(case[1])

@@ -34,6 +34,75 @@ function support.copy(source_path, target_path)
 	support.write(target_path, support.read(source_path))
 end
 
+support.fixture_xml = support.read(support.fixture)
+
+-- The PlayerStat entries the GUI saved in the fixture, stat name to the saved
+-- text. These are the expected values: they come from the GUI, not from us.
+support.fixture_stats = {}
+for stat, value in support.fixture_xml:gmatch('<PlayerStat stat="([^"]*)" value="([^"]*)"') do
+	support.fixture_stats[stat] = value
+end
+support.fixture_stat_count = 0
+for _ in pairs(support.fixture_stats) do
+	support.fixture_stat_count = support.fixture_stat_count + 1
+end
+
+-- Replaces the first literal occurrence, failing when the text is not there.
+function support.replace(text, old, new)
+	local first, last = text:find(old, 1, true)
+	assert(first, "not in the fixture: " .. old)
+	return text:sub(1, first - 1) .. new .. text:sub(last + 1)
+end
+
+-- A copy of the fixture with one custom modifier in its configuration.
+function support.with_custom_mod(mod)
+	local changed, count = support.fixture_xml:gsub('<ConfigSet id="1" title="Default">', function()
+		return '<ConfigSet id="1" title="Default"><Input name="customMods" string="' .. mod .. '"/>'
+	end, 1)
+	assert(count == 1, "no Default ConfigSet in the fixture")
+	return changed
+end
+
+-- A copy of the fixture (or of the given text) with the given skills counted
+-- in Full DPS.
+function support.with_full_dps(gems, text)
+	gems = gems or { "SkillGemEssenceDrain" }
+	local changed = text or support.fixture_xml
+	for _, gem in ipairs(gems) do
+		local count
+		changed, count = changed:gsub(
+			'(<Skill [^>]-includeInFullDPS=")false("[^>]*>%s*<Gem[^>]-' .. gem .. ')',
+			"%1true%2",
+			1
+		)
+		assert(count == 1, "no " .. gem .. " skill in the fixture")
+	end
+	return changed
+end
+
+local zombie_skill = table.concat({
+	'\t\t\t<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" '
+		.. 'mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">',
+	'\t\t\t\t<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" '
+		.. 'enableGlobal2="true" enabled="true" '
+		.. 'gemId="Metadata/Items/Gems/SkillGemRaiseZombie" level="20" '
+		.. 'nameSpec="Raise Zombie" quality="0" skillId="RaiseZombiePlayer" '
+		.. 'statSetIndex="nil" statSetIndexCalcs="nil" variantId="RaiseZombie"/>',
+	'\t\t\t</Skill>',
+	'',
+}, "\n")
+
+-- A copy of the fixture whose main skill raises a minion.
+function support.with_minion()
+	local changed, count = support.fixture_xml:gsub("\t\t</SkillSet>", function()
+		return zombie_skill .. "\t\t</SkillSet>"
+	end, 1)
+	assert(count == 1, "no SkillSet in the fixture")
+	changed, count = changed:gsub('mainSocketGroup="2"', 'mainSocketGroup="10"', 1)
+	assert(count == 1, "no main socket group 2 in the fixture")
+	return changed
+end
+
 -- A new temporary folder. Pass busted's `finally` to have it removed when
 -- the test ends, whether it passes or fails.
 function support.temp_dir(finally)

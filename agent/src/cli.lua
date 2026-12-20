@@ -7,7 +7,7 @@ local stats = require("stats")
 
 local cli = {}
 
-local usage = "usage: pob-agent stats <build>"
+local usage = "usage: pob-agent stats <build> [--check]"
 
 local function write_json(value)
 	io.write(json.encode(value), "\n")
@@ -19,6 +19,30 @@ local function fail(code, message, status)
 	return status
 end
 
+-- One build argument and the optional --check flag, in any order.
+local function parse_args(argv)
+	local target
+	local check = false
+	for index = 2, #argv do
+		local argument = argv[index]
+		if argument == "--check" then
+			check = true
+		elseif argument:sub(1, 1) == "-" then
+			return nil, nil, "unknown option '" .. argument .. "'"
+		elseif target then
+			return nil, nil, "unexpected argument '" .. argument .. "'"
+		elseif argument == "" then
+			return nil, nil, "missing build"
+		else
+			target = argument
+		end
+	end
+	if not target then
+		return nil, nil, "missing build"
+	end
+	return target, check
+end
+
 function cli.main(argv, root)
 	local command = argv[1]
 	if not command then
@@ -28,15 +52,9 @@ function cli.main(argv, root)
 		return fail("usage", "unknown command '" .. command .. "'; " .. usage, 2)
 	end
 
-	local target = argv[2]
-	if not target or target == "" then
-		return fail("usage", "missing build; " .. usage, 2)
-	end
-	if target:sub(1, 1) == "-" then
-		return fail("usage", "unknown option '" .. target .. "'; " .. usage, 2)
-	end
-	if argv[3] then
-		return fail("usage", "unexpected argument '" .. argv[3] .. "'; " .. usage, 2)
+	local target, check, usage_error = parse_args(argv)
+	if not target then
+		return fail("usage", usage_error .. "; " .. usage, 2)
 	end
 
 	local input, input_err = build_input.load(target)
@@ -49,9 +67,21 @@ function cli.main(argv, root)
 		return fail(boot_err.code, boot_err.message, 1)
 	end
 
-	local valid, invalid_err = build_input.check(input)
-	if not valid then
-		return fail(invalid_err.code, invalid_err.message, 1)
+	local build_element, check_err = build_input.check(input)
+	if not build_element then
+		return fail(check_err.code, check_err.message, 1)
+	end
+
+	local saved
+	if check then
+		saved, check_err = stats.saved(build_element)
+		if not saved then
+			return fail(check_err.code, check_err.message .. ": " .. input.path, 1)
+		end
+		if saved.count == 0 then
+			return fail("no_saved_stats", "the build file has no saved stats; save the build in the GUI first: "
+				.. input.path, 1)
+		end
 	end
 
 	local build, load_err = pob.load(input.xml, input.name)
@@ -64,8 +94,16 @@ function cli.main(argv, root)
 		return fail("stats_failed", "could not read the build's stats: " .. tostring(data), 1)
 	end
 
+	local status = 0
+	if check then
+		data.check = stats.check(data, saved)
+		if #data.check.mismatches > 0 then
+			status = 3
+		end
+	end
+
 	write_json(data)
-	return 0
+	return status
 end
 
 return cli
