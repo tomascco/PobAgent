@@ -49,6 +49,11 @@ function cli.main(argv, root)
 		return fail(boot_err.code, boot_err.message, 1)
 	end
 
+	local valid, invalid_err = build_input.check(input)
+	if not valid then
+		return fail(invalid_err.code, invalid_err.message, 1)
+	end
+
 	local build, load_err = pob.load(input.xml, input.name)
 	if not build then
 		return fail(load_err.code, load_err.message, 1)
