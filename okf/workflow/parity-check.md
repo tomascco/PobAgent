@@ -3,7 +3,7 @@ type: Playbook
 title: Paridade com a GUI
 description: Antes de ligar o trade, a ferramenta precisa calcular Life, EHP e DPS iguais aos da GUI para o mesmo build.
 tags: [verification, workflow]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-20T00:00:00Z
 ---
 
 # Por quê
@@ -33,3 +33,20 @@ essa cópia precisa ser salva de novo pela GUI da versão nova.
 Em 2026-12-19, num protótipo com o PoB `v0.26.0` e uma cópia do
 `contagion infernalista.xml`: os 117 `PlayerStat` saíram idênticos. Esse build não
 tem `MinionStat` nem `FullDPSSkill`; a paridade desses dois ainda não foi provada.
+
+Em 2026-12-20, ao mover o submodule para o `v0.27.0` (o código do portable atualizado é
+idêntico ao da tag), um build salvo pela GUI 0.26 passou a divergir em 31 dos 117
+stats. As duas causas são mudanças do PoB, não do runtime headless:
+
+- As **recompensas de quest** saíram do Config e viraram nós da árvore passiva, sem
+  migração: um build antigo perde os bônus (Spirit, resistências, vida) até os nós
+  serem alocados na GUI. Com os nós equivalentes alocados numa cópia, todos os stats
+  de defesa e recurso voltaram a bater; só os `Spec:*`, que somam o que está na
+  árvore, mudam porque as quests agora contam ali.
+- O PoB passou a aplicar o "Enemies you Curse have -3% to Chaos Resistance" do
+  nó Void: cerca de 2% a mais de DPS no Soulrend.
+
+Por isso um build salvo por uma versão anterior não serve para conferir paridade:
+salve de novo na GUI da versão fixada antes de rodar o `--check`.
+
+Com a fixture salva de novo pela GUI 0.27, já com os nós de quest, os 117 stats batem.

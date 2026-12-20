@@ -35,6 +35,11 @@ local function saved_text(value)
 	return tostring(value)
 end
 
+-- What a computed number becomes once saved: tostring keeps 14 digits.
+local function as_saved(value)
+	return tonumber(saved_text(value))
+end
+
 -- The XML tags the GUI would save for a computed output.
 local function saved_tags(computed)
 	local tags = {}
@@ -267,7 +272,7 @@ describe("pob-agent stats --check", function()
 			assert.are.equal(ours.name, mismatch.stat)
 			by_part[mismatch.skillPart] = mismatch
 		end
-		assert.are.equal(ours.dps, by_part["Another Part"].gui)
+		assert.are.equal(as_saved(ours.dps), by_part["Another Part"].gui)
 		assert.is_nil(by_part["Another Part"].ours)
 		assert.is_nil(by_part[ours.skillPart or ""].gui)
 		assert.are.equal(ours.dps, by_part[ours.skillPart or ""].ours)
@@ -299,7 +304,7 @@ describe("pob-agent stats --check", function()
 		assert.are.equal(1, #output.check.mismatches)
 		local mismatch = output.check.mismatches[1]
 		assert.are.equal(computed.fullDpsSkills[1].name, mismatch.stat)
-		assert.are.equal(computed.fullDpsSkills[1].dps, mismatch.gui)
+		assert.are.equal(as_saved(computed.fullDpsSkills[1].dps), mismatch.gui)
 		assert.is_nil(mismatch.ours)
 	end)
 
@@ -340,7 +345,7 @@ describe("pob-agent stats --check", function()
 		assert.are.equal(3, result.code, result.stdout .. result.stderr)
 		local saved_mismatch = mismatch_named(output.check.mismatches, "Another Skill")
 		assert.are.equal("fullDps", saved_mismatch.kind)
-		assert.are.equal(dps, saved_mismatch.gui)
+		assert.are.equal(as_saved(dps), saved_mismatch.gui)
 		assert.is_nil(saved_mismatch.ours)
 		local our_mismatch = mismatch_named(output.check.mismatches, "Essence Drain")
 		assert.are.equal("fullDps", our_mismatch.kind)
