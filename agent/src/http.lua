@@ -5,11 +5,12 @@
 require("socket")
 local utils = require("pl.utils")
 local guard = require("guard")
+local shell = require("shell")
 
 local http = {}
 
--- The one site PoB sends its login and its token to. Every request here has a secret in
--- it, so none goes anywhere else.
+-- The only site the tool sends the login and the token to, which PoB sends them to as
+-- well. Every request here has a secret in it, so none goes anywhere else.
 local site = "https://www.pathofexile.com/"
 
 local curl_failures = {
@@ -82,27 +83,33 @@ local function run_through(fifo, config)
 	return input and printed, input_err
 end
 
--- Runs curl with the configuration on its standard input. Returns its exit code and
--- what it printed, or nil, nil and why it could not run. The configuration goes through a
--- named pipe, and so never to the disk.
+-- Makes a folder with a named pipe, `config`, in it. Prints the folder.
+local make_pipe = [[
+	folder=$(mktemp -d) || exit 1
+	mkfifo -m 600 "$folder/config" || { rmdir "$folder"; exit 1; }
+	printf %s "$folder"
+]]
+
+-- Runs curl with the configuration on its standard input. Returns its `exit_code` and
+-- its `output`, or nil and why it could not run. The configuration goes through a named
+-- pipe, and so never to the disk.
 local function run_curl(config)
-	local ok, _, folder, folder_err = utils.executeex(
-		'folder=$(mktemp -d) && mkfifo -m 600 "$folder/config" && printf %s "$folder"')
-	if not ok then
-		return nil, nil, folder_err
+	local folder, folder_err = shell.run(make_pipe)
+	if not folder then
+		return nil, folder_err
 	end
 	local fifo = folder .. "/config"
 	local printed, err = run_through(fifo, config)
 	os.remove(fifo)
 	os.remove(folder)
 	if not printed then
-		return nil, nil, err
+		return nil, err
 	end
 	local output, exit_code = printed:match("^(.*)\n(%d+)\n$")
 	if not exit_code then
-		return nil, nil, "its shell ended before it"
+		return nil, "its shell ended before it"
 	end
-	return tonumber(exit_code), output
+	return { exit_code = tonumber(exit_code), output = output }
 end
 
 local function no_response(message)
@@ -110,22 +117,22 @@ local function no_response(message)
 end
 
 -- Returns a function that sends a POST. It takes and answers what PoB's
--- launch:DownloadPage does: `params` has the `body`. Returns the response (`header`,
--- `body` and the HTTP `status`, nil when there was no answer) and, when it failed, PoB's
--- message for it.
+-- launch:DownloadPage does, but of `params` it knows only `body`, which it needs. Returns
+-- the response (`header`, `body` and the HTTP `status`, nil when there was no answer)
+-- and, when it failed, PoB's message for it.
 function http.downloader(user_agent)
 	return function(url, params)
 		if url:sub(1, #site) ~= site then
-			return no_response("refused to send the request: not a host of the trade site's login")
+			return no_response("refused to send the request: not an address of the trade site")
 		end
-		local exit_code, output, run_err = run_curl(configuration(user_agent, url, params.body))
-		if not exit_code then
+		local run, run_err = run_curl(configuration(user_agent, url, params.body))
+		if not run then
 			return no_response("cannot run curl: " .. run_err)
-		elseif exit_code ~= 0 then
-			return no_response("curl failed with exit code " .. exit_code .. ": "
-				.. (curl_failures[exit_code] or "see the exit codes in `man curl`"))
+		elseif run.exit_code ~= 0 then
+			return no_response("curl failed with exit code " .. run.exit_code .. ": "
+				.. (curl_failures[run.exit_code] or "see the exit codes in `man curl`"))
 		end
-		local response = split(output)
+		local response = split(run.output)
 		if response.status ~= 200 then
 			return response, "Response code: " .. (response.status or 0)
 		elseif response.body == "" then

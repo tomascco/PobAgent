@@ -3,10 +3,10 @@
 local mime = require("mime")
 local file = require("pl.file")
 local url = require("pl.url")
-local utils = require("pl.utils")
 local callback = require("callback")
 local guard = require("guard")
 local json = require("json")
+local shell = require("shell")
 
 local session = {}
 
@@ -57,8 +57,8 @@ end
 local function create_token_file(folder)
 	-- mktemp creates the file with mode 600.
 	local script = 'umask 077; mkdir -p -- "$1" && chmod 700 -- "$1" && mktemp -- "$1/token.XXXXXX"'
-	local ok, _, created, err = utils.executeex(utils.quote_arg({ "sh", "-c", script, "sh", folder }))
-	if not ok then
+	local created, err = shell.run(script, folder)
+	if not created then
 		return not_stored(folder, err)
 	end
 	return (created:gsub("\n$", ""))
@@ -158,8 +158,8 @@ local function base64url(bytes)
 	return (mime.b64(bytes):gsub("[+/=]", { ["+"] = "-", ["/"] = "_", ["="] = "" }))
 end
 
--- Two texts nobody can guess, for the verifier and the state.
-local function random_texts()
+-- The verifier and the state of one login, which nobody can guess.
+local function login_secrets()
 	local source, err = io.open("/dev/urandom", "rb")
 	local bytes
 	if source then
@@ -170,7 +170,7 @@ local function random_texts()
 		return failure("no_random_source", "cannot read the system's random source: "
 			.. (err or "/dev/urandom gave too little"))
 	end
-	return { base64url(bytes:sub(1, 32)), base64url(bytes:sub(33)) }
+	return { verifier = base64url(bytes:sub(1, 32)), state = base64url(bytes:sub(33)) }
 end
 
 -- Signs in with the owner's account and describes the new session. `options` has:
@@ -181,11 +181,11 @@ function session.login(options)
 	if not folder then
 		return nil, folder_err
 	end
-	local texts, random_err = random_texts()
-	if not texts then
-		return nil, random_err
+	local secrets, secrets_err = login_secrets()
+	if not secrets then
+		return nil, secrets_err
 	end
-	local verifier, state = texts[1], texts[2]
+	local verifier, state = secrets.verifier, secrets.state
 	local challenge = base64url(options.sha2.hex_to_bin(options.sha2.sha256(verifier)))
 
 	local listener, listen_err = callback.listen()

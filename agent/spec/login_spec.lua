@@ -91,10 +91,10 @@ local function login_script(seconds)
 	]]
 end
 
--- Starts the login, or the given run of it, and waits for the address it prints.
--- Returns the run, the address and its parameters.
-local function start_login(box, args, options)
-	local running = support.start(args or { "login" }, options or { env = box.env, exe = box.exe })
+-- Starts a run of the login, given as to support.run, and waits for the address it
+-- prints. Returns the run, the address and its parameters.
+local function start_run(args, options)
+	local running = support.start(args, options)
 	local give_up = socket.gettime() + 20
 	repeat
 		local address = running.stderr():match("(https://%S+)\n")
@@ -105,6 +105,10 @@ local function start_login(box, args, options)
 	until running.ended() or socket.gettime() > give_up
 	local result = running.wait()
 	error("no address on standard error: " .. result.stdout .. result.stderr)
+end
+
+local function start_login(box)
+	return start_run({ "login" }, { env = box.env, exe = box.exe })
 end
 
 -- Plays the browser: asks for a path of the redirect address and returns the answer.
@@ -285,7 +289,7 @@ describe("pob-agent login", function()
 	end)
 
 	it("keeps to the time limit when a connection sends its request slowly", function()
-		local running, _, asked = start_login(nil, script_run(sandbox(), login_script(2)))
+		local running, _, asked = start_run(script_run(sandbox(), login_script(2)))
 		local started = socket.gettime()
 		-- Near the end, so that the time given to one connection goes past the limit.
 		socket.sleep(1.5)
@@ -567,7 +571,7 @@ describe("the token for the search", function()
 end)
 
 describe("the transport", function()
-	it("sends nothing to a host PoB does not send its tokens to", function()
+	it("sends nothing to another site", function()
 		for _, address in ipairs({
 			"https://example.com/oauth/token",
 			"https://www.pathofexile.com.example.com/oauth/token",
@@ -575,26 +579,53 @@ describe("the transport", function()
 			"http://www.pathofexile.com/oauth/token",
 		}) do
 			local box = sandbox({ token_answer(access_token, refresh_token) })
-			local err = run_script(box, 'reply(select(2, require("http").downloader("test")("' .. address
-				.. '", { body = "refresh_token=secret" })))').value
-			assert.is_truthy(err and err:find("not a host of the trade site's login", 1, true), err)
+			local err = run_script(box, 'reply(nil, (select(2, require("http").downloader("test")("' .. address
+				.. '", { body = "refresh_token=secret" }))))').error
+			assert.is_truthy(err and err:find("not an address of the trade site", 1, true), err)
 			assert.are.same({}, box.curl.requests())
 		end
 	end)
 
-	it("reports a pipe it cannot write to and leaves nothing behind", function()
-		local box = sandbox()
-		box.env.TMPDIR = box.home .. "/tmp"
-		support.mkdir(box.env.TMPDIR)
-		local err = run_script(box, [[
-			require("guard").open_for_writing = function()
-				return nil, "Too many open files"
+	-- Asks for a page after a script that breaks something. Returns the error.
+	local function ask_after(box, lines)
+		return run_script(box, lines .. [[
+			local download = require("http").downloader("test")
+			reply(nil, (select(2, download("https://www.pathofexile.com/oauth/token", { body = "" }))))
+		]]).error
+	end
+
+	it("reports a pipe it cannot make or write to and leaves nothing behind", function()
+		local cases = {
+			{ "Too many open files", [[
+				require("guard").open_for_writing = function()
+					return nil, "Too many open files"
+				end
+			]] },
+			{ "no pipes here", "", "#!/bin/sh\necho 'no pipes here' >&2\nexit 1\n" },
+		}
+		for _, case in ipairs(cases) do
+			local box = sandbox()
+			box.env.TMPDIR = box.home .. "/tmp"
+			support.mkdir(box.env.TMPDIR)
+			if case[3] then
+				support.mkdir(box.home .. "/bin")
+				support.write(box.home .. "/bin/mkfifo", case[3])
+				support.shell("chmod", "+x", box.home .. "/bin/mkfifo")
+				box.env.PATH = box.home .. "/bin:" .. box.env.PATH
 			end
-			reply(select(2, require("http").downloader("test")("https://www.pathofexile.com/oauth/token", { body = "" })))
-		]]).value
-		assert.are.equal("cannot run curl: Too many open files", err)
-		-- Fails when the folder is not empty.
-		assert.is_true(os.remove(box.env.TMPDIR))
+			assert.are.equal("cannot run curl: " .. case[1], ask_after(box, case[2]))
+			-- Fails when the folder is not empty.
+			assert.is_true(os.remove(box.env.TMPDIR))
+		end
+	end)
+
+	it("reports that there is no room for temporary files", function()
+		local err = ask_after(sandbox(), [[
+			os.tmpname = function()
+				error("unable to generate a unique filename")
+			end
+		]])
+		assert.is_truthy(err:find("cannot run curl: .*unable to generate a unique filename"), err)
 	end)
 end)
 
@@ -603,7 +634,7 @@ describe("the guard", function()
 		local box = sandbox()
 		local settings = box.home .. "/Settings.xml"
 		support.write(settings, "kept")
-		local err = run_script(box, 'reply(select(2, require("guard").open_for_writing("' .. settings .. '")))').value
+		local err = run_script(box, 'reply(nil, (select(2, require("guard").open_for_writing("' .. settings .. '"))))').error
 		assert.is_truthy(err and err:find("refused", 1, true), err)
 		assert.are.equal("kept", support.read(settings))
 	end)
