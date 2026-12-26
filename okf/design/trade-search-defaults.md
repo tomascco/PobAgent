@@ -41,9 +41,11 @@ timestamp: 2026-12-26T00:00:00Z
 
 - 10 anúncios por padrão, até ~50 por parâmetro, respeitando o limite de
   requisições. O PoB busca só 10.
-- Para cada anúncio: preço convertido em divine, ganho ponderado, ganho por divine
-  e o delta de **cada stat que mudou** (DPS, EHP, vida, resistências etc., como o
-  tooltip de comparação do PoB). Não basta devolver os pesos: o dono quer os
-  resultados para escolher.
+- Para cada anúncio: preço convertido em exalted, chaos e divine, ganho ponderado,
+  ganho por orb em cada uma das três e o delta de **cada stat que mudou** (DPS, EHP,
+  vida, resistências etc., como o tooltip de comparação do PoB). Não basta devolver
+  os pesos: o dono quer os resultados para escolher.
+- As três moedas, e não só divine como no PoB, são decisão do dono: com poucos chaos
+  na mão, custo-benefício em divine não diz nada. Outras moedas podem vir depois.
 - Ordenado pelo ganho ponderado. A recomendação final é do Claude, com o contexto da
   conversa.

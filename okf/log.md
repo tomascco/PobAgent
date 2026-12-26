@@ -16,6 +16,8 @@
   ([runtime](design/headless-runtime.md)). Ainda não foi testado contra o site real.
 - Os padrões de corrompidos, mirrored e Runic Ward entram no código, com
   `includeRunicWard` no pedido ([padrões](design/trade-search-defaults.md)).
+- O dono pediu preço e ganho por orb em exalted, chaos e divine, não só em divine
+  ([saída da busca](design/trade-search-defaults.md)). Ainda não está no código.
 
 # 2026-12-20
 
