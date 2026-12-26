@@ -29,7 +29,9 @@ local id_prefixes = {
 }
 
 -- The item category of each type of base, or of a type and subtype when they
--- differ. The other types, such as fishing rods, are in no category.
+-- differ, as in tradeCategoryNames of PoB's TradeQueryGenerator. The other types,
+-- such as fishing rods, are in no category; `false` says so for a subtype whose
+-- type has one.
 local category_of_type = {
 	Amulet = "Amulet",
 	Belt = "Belt",
@@ -72,8 +74,8 @@ local category_of_type = {
 
 local shields = { "Buckler", "CrestShield", "Targe", "TowerShield" }
 
--- The categories that contain others.
-local groups = {
+-- The categories that contain others, with the ones they contain.
+local members_of_category = {
 	["1HWeapon"] = { "1HAxe", "1HMace", "1HSword", "Claw", "Dagger", "Flail", "Sceptre", "Spear", "Wand" },
 	["2HWeapon"] = { "2HAxe", "2HMace", "2HSword", "Bow", "Crossbow", "Quarterstaff", "Staff", "Talisman", "Trap" },
 	Shield = shields,
@@ -271,10 +273,10 @@ local function index(data)
 
 	local all_categories = {}
 	for _, mod in pairs(by_id) do
-		for group, members in pairs(groups) do
+		for category, members in pairs(members_of_category) do
 			for _, member in ipairs(members) do
 				if mod.categories[member] then
-					mod.categories[group] = true
+					mod.categories[category] = true
 				end
 			end
 		end
