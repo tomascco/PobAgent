@@ -68,7 +68,7 @@ end
 -- Fails unless the changes are the differences between two maps of stats, and only those.
 local function assert_changes(before, after, changes)
 	for stat in pairs(tablex.merge(before, after, true)) do
-		if near(before[stat], after[stat]) then
+		if before[stat] == after[stat] then
 			assert.is_nil(changes[stat], stat .. " did not change")
 		else
 			assert.is_truthy(changes[stat], stat .. " is missing")

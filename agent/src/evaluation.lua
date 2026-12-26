@@ -125,7 +125,8 @@ local function judge_listings(build, listings, request, weights)
 	local calculator = build.calcsTab:GetMiscCalculator()
 	local before, output_before = read_stats(build, calculator)
 	-- The score needs calculations of its own only to leave Runic Ward out.
-	local score_calculator, score_base
+	local score_base = output_before
+	local score_calculator
 	if not request.includeRunicWard then
 		score_calculator, score_base = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
 	end
@@ -140,8 +141,8 @@ local function judge_listings(build, listings, request, weights)
 		if item then
 			local override = { repSlotName = request.slot, repItem = item }
 			local after, output_after = read_stats(build, calculator, override)
-			local details = pane:ComputeStatDetails(score_base or output_before,
-				score_calculator and score_calculator(override) or output_after)
+			local score_after = score_calculator and score_calculator(override) or output_after
+			local details = pane:ComputeStatDetails(score_base, score_after)
 			judged[#judged + 1] = {
 				position = position,
 				listing = tablex.merge(listing, {
