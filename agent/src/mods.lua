@@ -44,17 +44,6 @@ local function sorted_keys(set)
 	return keys
 end
 
--- The text of each mod by trade id, as the trade site writes it.
-local function site_texts(data)
-	local texts = {}
-	for _, section in ipairs(data.TradeSiteStats) do
-		for _, entry in ipairs(section.entries) do
-			texts[entry.id] = texts[entry.id] or entry.text
-		end
-	end
-	return texts
-end
-
 -- One entry per trade id, with its categories as a set, and the set of all
 -- the categories in the data.
 local function index(data)
@@ -71,7 +60,7 @@ local function index(data)
 		end
 	end
 
-	local texts = site_texts(data)
+	local texts = mod_sources.site_texts(data.TradeSiteStats)
 	-- Two mods can share a line, such as a local and a global one. The hash that
 	-- does not exist in this kind has no id on the site.
 	local function add(kind, hash, category)

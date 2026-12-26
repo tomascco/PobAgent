@@ -18,22 +18,22 @@ end
 
 -- The outputs of cases that must succeed, without the name of the build. Several
 -- tests look at the same case, so each one runs only once.
-local known = {}
+local output_of_case = {}
 local function generate_all(cases)
 	local function key(case)
 		return case[1] .. (case[2] or "")
 	end
-	local new = tablex.filter(cases, function(case)
-		return known[key(case)] == nil
+	local pending = tablex.filter(cases, function(case)
+		return output_of_case[key(case)] == nil
 	end)
-	for index, result in ipairs(run_all(new)) do
-		assert.are.equal(0, result.code, new[index][1] .. ": " .. result.stdout .. result.stderr)
+	for index, result in ipairs(run_all(pending)) do
+		assert.are.equal(0, result.code, pending[index][1] .. ": " .. result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		output.build = nil
-		known[key(new[index])] = output
+		output_of_case[key(pending[index])] = output
 	end
 	return tablex.imap(function(case)
-		return known[key(case)]
+		return output_of_case[key(case)]
 	end, cases)
 end
 

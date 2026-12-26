@@ -2,7 +2,6 @@
 -- the query with the weight of each mod. Nothing here reaches the network.
 -- luacheck: globals data new LoadModule
 local mod_sources = require("mod_sources")
-local trade_request = require("trade_request")
 
 local trade_query = {}
 
@@ -16,6 +15,10 @@ local groups = {
 
 local function failure(code, message)
 	return nil, { code = code, message = message }
+end
+
+local function invalid(message)
+	return failure("invalid_request", message)
 end
 
 -- The slots PoB's trade pane offers for the build and its generator can search,
@@ -46,7 +49,7 @@ local function resolve_weights(requested)
 	for position, weight in ipairs(requested) do
 		local entry = known[weight.stat]
 		if not entry then
-			return trade_request.failure("unknown stat '" .. weight.stat .. "' in 'statWeights[" .. position - 1
+			return invalid("unknown stat '" .. weight.stat .. "' in 'statWeights[" .. position - 1
 				.. "].stat'; stats: " .. table.concat(names, ", "))
 		end
 		weights[position] = {
@@ -57,16 +60,6 @@ local function resolve_weights(requested)
 		}
 	end
 	return weights
-end
-
-local function site_texts(helpers)
-	local texts = {}
-	for _, section in ipairs(helpers.getTradeStats()) do
-		for _, entry in ipairs(section.entries) do
-			texts[entry.id] = entry.text
-		end
-	end
-	return texts
 end
 
 local function unknown_mod(request, texts)
@@ -161,6 +154,34 @@ local function generate(generator, slot, options)
 	return query, message
 end
 
+-- The query with what the reader needs to understand it: its mods, with their text
+-- and what PoB found each to add to the build, and the stats they were weighed by.
+local function describe(generator, query, slot, weights, texts)
+	local contributions = {}
+	for _, weight in ipairs(generator.modWeights) do
+		contributions[weight.tradeModId] = weight.meanStatDiff
+	end
+	local mods = {}
+	for index, filter in ipairs(query.stats[1].filters) do
+		mods[index] = {
+			tradeId = filter.id,
+			text = texts[filter.id],
+			weight = filter.value.weight,
+			contribution = contributions[filter.id],
+		}
+	end
+
+	local result = { slot = slot, query = query, mods = mods, statWeights = {} }
+	for index, weight in ipairs(weights) do
+		result.statWeights[index] = { stat = weight.stat, weightMult = weight.weightMult }
+		if weight.stat == "FullDPS" then
+			-- With no skill counted in Full DPS, PoB weighs the main skill's damage instead.
+			result.fullDpsSource = generator.calcContext.baseOutput.FullDPS and "fullDps" or "mainSkill"
+		end
+	end
+	return result
+end
+
 -- The query for the request, as the trade site takes it, and its weighted mods.
 -- `mod_files` holds PoB's data files named in mod_sources.files.
 function trade_query.build(build, request, mod_files)
@@ -169,17 +190,17 @@ function trade_query.build(build, request, mod_files)
 	local slot_names, categories = searchable_slots(items_tab, helpers)
 	local category = categories[request.slot]
 	if not category then
-		return trade_request.failure("unknown or unsupported 'slot' '" .. request.slot .. "'; slots: "
+		return invalid("unknown or unsupported 'slot' '" .. request.slot .. "'; slots: "
 			.. table.concat(slot_names, ", "))
 	end
 	local weights, weights_err = resolve_weights(request.statWeights)
 	if not weights then
 		return nil, weights_err
 	end
-	local texts = site_texts(helpers)
+	local texts = mod_sources.site_texts(helpers.getTradeStats())
 	local mod_message = unknown_mod(request, texts)
 	if mod_message then
-		return trade_request.failure(mod_message)
+		return invalid(mod_message)
 	end
 
 	local generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = items_tab })
@@ -206,34 +227,12 @@ function trade_query.build(build, request, mod_files)
 		return failure("no_weighted_mods", "no mod on '" .. request.slot
 			.. "' improves the stats in 'statWeights' in this build")
 	elseif #query.stats[1].filters == 0 then
-		return trade_request.failure("'requiredMods' and 'blockedMods' leave no room in the query for weighted mods")
+		return invalid("'requiredMods' and 'blockedMods' leave no room in the query for weighted mods")
 	elseif message then
 		return failure("query_failed", "PoB failed to generate the query: " .. message)
 	end
 
-	local contributions = {}
-	for _, weight in ipairs(generator.modWeights) do
-		contributions[weight.tradeModId] = weight.meanStatDiff
-	end
-	local mods = {}
-	for index, filter in ipairs(query.stats[1].filters) do
-		mods[index] = {
-			tradeId = filter.id,
-			text = texts[filter.id],
-			weight = filter.value.weight,
-			contribution = contributions[filter.id],
-		}
-	end
-
-	local result = { slot = request.slot, query = query, mods = mods, statWeights = {} }
-	for index, weight in ipairs(weights) do
-		result.statWeights[index] = { stat = weight.stat, weightMult = weight.weightMult }
-		if weight.stat == "FullDPS" then
-			-- With no skill counted in Full DPS, PoB weighs the main skill's damage instead.
-			result.fullDpsSource = generator.calcContext.baseOutput.FullDPS and "fullDps" or "mainSkill"
-		end
-	end
-	return result
+	return describe(generator, query, request.slot, weights, texts)
 end
 
 return trade_query

@@ -139,7 +139,7 @@ local request_fields = {
 	league = text,
 }
 
-function trade_request.failure(message)
+local function invalid(message)
 	return nil, { code = "invalid_request", message = message }
 end
 
@@ -156,15 +156,15 @@ function trade_request.load(source)
 	end
 	local request, json_err = json.decode(content)
 	if json_err then
-		return trade_request.failure("the request is not valid JSON: " .. json_err)
+		return invalid("the request is not valid JSON: " .. json_err)
 	elseif not json.is_object(request) then
-		return trade_request.failure("the request must be a JSON object")
+		return invalid("the request must be a JSON object")
 	end
 	local message = check_fields(request, request_fields, { "slot" }, "")
 	if message then
-		return trade_request.failure(message)
+		return invalid(message)
 	elseif request.maxPriceType and not request.maxPrice then
-		return trade_request.failure("'maxPriceType' needs 'maxPrice'")
+		return invalid("'maxPriceType' needs 'maxPrice'")
 	end
 	request.statWeights = request.statWeights or default_weights()
 	request.limit = request.limit or 10

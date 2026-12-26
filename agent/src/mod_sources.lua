@@ -202,4 +202,16 @@ function mod_sources.each(data, add)
 	each_rune(data, add)
 end
 
+-- The text of each mod by trade id, as the trade site writes it, from the content
+-- of PoB's TradeSiteStats file.
+function mod_sources.site_texts(sections)
+	local texts = {}
+	for _, section in ipairs(sections) do
+		for _, entry in ipairs(section.entries) do
+			texts[entry.id] = texts[entry.id] or entry.text
+		end
+	end
+	return texts
+end
+
 return mod_sources
