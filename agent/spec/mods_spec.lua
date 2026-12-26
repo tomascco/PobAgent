@@ -8,14 +8,7 @@ local function search(...)
 	return decode(result.stdout).mods
 end
 
-local function by_id(mods)
-	local found = {}
-	for _, mod in ipairs(mods) do
-		assert.is_nil(found[mod.tradeId], "listed twice: " .. mod.tradeId)
-		found[mod.tradeId] = mod
-	end
-	return found
-end
+local by_id = support.by_id
 
 -- An executable whose PoB has only its data files, some of them replaced: a
 -- replacement gets the text of the real file and returns the new one.

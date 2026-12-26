@@ -30,6 +30,10 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `no_saved_stats` (salvar na GUI antes) e `invalid_saved_stats`. Da
   [entrada do build](build-input.md): `build_not_found` (a mensagem lista os builds),
   `builds_dir_unavailable`, `empty_build`, `invalid_xml` e `not_a_poe2_build`.
+- Códigos do `trade`: `invalid_request` (a mensagem nomeia o campo do pedido),
+  `request_unreadable`, `no_weighted_mods` (nenhum mod do slot melhora os stats
+  pedidos), `query_failed` (erro dentro do gerador do PoB) e `search_unavailable`
+  (sem `--query-only`, enquanto a busca não existe).
 - Códigos do `mods`: `usage`, `pob_missing`, `unknown_category` (a mensagem lista as
   categorias) e `pob_data_failed` (um arquivo de dados do PoB não pôde ser lido).
 - Números saem com precisão total; `"inf"`, `"-inf"` e `"nan"` são strings, porque o
@@ -46,7 +50,8 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   remontar caminhos à mão.
 - **Argumentos**: `lua51-argparse`. A ajuda dele fica desligada, porque é texto puro
   e o stdout só leva JSON. O `stats` recusa `-` e `--`; o `mods` aceita os dois, para
-  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`).
+  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade` aceita `-`
+  só no `--request`, para ler o pedido da entrada padrão.
 - **XML**: o `xml` que o PoB traz. É o parser que vai ler o build de qualquer jeito,
   então a ferramenta e o PoB concordam sobre o que é um arquivo válido.
 
@@ -63,6 +68,12 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   [lacunas da tabela dele](../pob/trade-pipeline.md). Ficam de fora os anoints
   ("Allocates X"); mods que só uma essência corrompida põe no item aparecem sem essa
   categoria.
-- `trade`: a busca ([padrões](trade-search-defaults.md),
-  [restrições](defense-constraints.md)).
+- `trade <build> --request <arquivo|->`: a busca ([padrões](trade-search-defaults.md),
+  [restrições](defense-constraints.md)). Com `--query-only`, o único modo por enquanto,
+  imprime a query sem usar a rede: `{"build", "slot", "query", "mods", "statWeights",
+  "fullDpsSource"}`. Cada item de `mods` tem `tradeId`, `text`, `weight` e
+  `contribution`, em ordem de contribuição, e só entram os que couberam na query.
+  `fullDpsSource` (`fullDps` ou `mainSkill`) aparece quando o FullDPS entra nos pesos:
+  sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `constraints`,
+  `limit` e `league` são validados, mas não têm efeito aqui.
 - `login`: o fluxo OAuth ([login](trade-auth.md)).

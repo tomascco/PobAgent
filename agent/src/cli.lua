@@ -6,6 +6,8 @@ local json = require("json")
 local loader = require("loader")
 local mods = require("mods")
 local stats = require("stats")
+local trade_query = require("trade_query")
+local trade_request = require("trade_request")
 
 local cli = {}
 
@@ -22,10 +24,12 @@ end
 local usage = {
 	stats = "pob-agent stats <build> [--check]",
 	mods = "pob-agent mods <text> [--category <category>]",
+	trade = "pob-agent trade <build> --request <file> --query-only",
 }
 
 local function usage_error(message, command)
-	return fail("usage", message .. "; usage: " .. (usage[command] or usage.stats .. " | " .. usage.mods), 2)
+	local all = table.concat({ usage.stats, usage.mods, usage.trade }, " | ")
+	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
 end
 
 -- A command that takes exactly one argument. argparse answers to a second one
@@ -50,18 +54,22 @@ local function build_parser()
 	local parser = argparse("pob-agent"):add_help(false):require_command(false):command_target("command")
 	add_command(parser, "stats", "build"):flag("--check")
 	add_command(parser, "mods", "text"):option("--category"):overwrite(false)
+	local trade = add_command(parser, "trade", "build")
+	trade:option("--request"):count(1):overwrite(false)
+	trade:flag("--query-only")
 	return parser
 end
 
 -- argparse takes "--" as the end of the options and "-" as a plain argument.
--- Neither can stand for the command or be given to `stats`; `mods` takes both,
--- to search for a text that starts with a dash.
+-- Neither can stand for the command or for a build; `mods` takes both, to search
+-- for a text that starts with a dash, and `trade` takes "-" as the request.
 local function refused_dash(argv)
 	if argv[1] == "--" then
 		return "unknown command '--'"
-	elseif argv[1] == "stats" then
-		for _, argument in ipairs(argv) do
-			if argument == "-" or argument == "--" then
+	elseif argv[1] == "stats" or argv[1] == "trade" then
+		for position, argument in ipairs(argv) do
+			local is_request = argument == "-" and argv[position - 1] == "--request"
+			if (argument == "-" or argument == "--") and not is_request then
 				return "unknown option '" .. argument .. "'"
 			end
 		end
@@ -99,25 +107,34 @@ local function run_mods(args, root)
 	return 0
 end
 
-local function run_stats(args, root)
-	local input, input_err = build_input.load(args.build)
+-- Boots PoB for the build named on the command line. Returns PoB's handle (`pob`),
+-- the build's file (`input`) and its parsed Build element (`element`).
+local function open_build(argument, root)
+	local input, input_err = build_input.load(argument)
 	if not input then
-		return fail(input_err.code, input_err.message, 1)
+		return nil, input_err
 	end
-
 	local pob, boot_err = loader.boot(root)
 	if not pob then
-		return fail(boot_err.code, boot_err.message, 1)
+		return nil, boot_err
 	end
-
 	local build_element, check_err = build_input.check(input)
 	if not build_element then
-		return fail(check_err.code, check_err.message, 1)
+		return nil, check_err
 	end
+	return { pob = pob, input = input, element = build_element }
+end
 
-	local saved
+local function run_stats(args, root)
+	local opened, open_err = open_build(args.build, root)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
+	end
+	local input = opened.input
+
+	local saved, check_err
 	if args.check then
-		saved, check_err = stats.saved(build_element)
+		saved, check_err = stats.saved(opened.element)
 		if not saved then
 			return fail(check_err.code, check_err.message .. ": " .. input.path, 1)
 		end
@@ -127,7 +144,7 @@ local function run_stats(args, root)
 		end
 	end
 
-	local build, load_err = pob.load(input.xml, input.name)
+	local build, load_err = opened.pob.load(input.xml, input.name)
 	if not build then
 		return fail(load_err.code, load_err.message, 1)
 	end
@@ -149,7 +166,37 @@ local function run_stats(args, root)
 	return status
 end
 
-local commands = { stats = run_stats, mods = run_mods }
+local function run_trade(args, root)
+	if not args.query_only then
+		return fail("search_unavailable", "the search is not available yet; add --query-only to print its query", 1)
+	end
+	local request, request_err = trade_request.load(args.request)
+	if not request then
+		return fail(request_err.code, request_err.message, 1)
+	end
+	local opened, open_err = open_build(args.build, root)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
+	end
+	local input = opened.input
+	local mod_files, files_err = loader.data(root, trade_query.files)
+	if not mod_files then
+		return fail(files_err.code, files_err.message, 1)
+	end
+	local build, load_err = opened.pob.load(input.xml, input.name)
+	if not build then
+		return fail(load_err.code, load_err.message, 1)
+	end
+	local result, query_err = trade_query.build(build, request, mod_files)
+	if not result then
+		return fail(query_err.code, query_err.message, 1)
+	end
+	result.build = { name = input.name }
+	write_json(result)
+	return 0
+end
+
+local commands = { stats = run_stats, mods = run_mods, trade = run_trade }
 
 function cli.main(argv, root)
 	local refused = refused_dash(argv)
