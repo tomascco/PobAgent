@@ -12,6 +12,10 @@ local ports = { 49082, 49083, 49084 }
 -- connections they never use.
 local request_timeout = 2
 
+-- The longest wait for a connection without going back to Lua, in seconds. Ctrl-C has no
+-- effect before that, because the socket library goes on waiting after a signal.
+local longest_wait = 0.5
+
 local function failure(code, message)
 	return nil, { code = code, message = message }
 end
@@ -102,7 +106,7 @@ function callback.listen()
 	function listener.wait_for_code(state, seconds)
 		local deadline = socket.gettime() + seconds
 		repeat
-			server:settimeout(math.max(0, deadline - socket.gettime()))
+			server:settimeout(math.min(longest_wait, math.max(0, deadline - socket.gettime())))
 			local client = server:accept()
 			if client then
 				local code, err = decide(client, state, deadline)

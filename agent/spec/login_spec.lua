@@ -149,6 +149,21 @@ local function mode_of(target)
 	return lfs.attributes(target, "permissions")
 end
 
+local function names_in(folder)
+	local names = {}
+	for name in lfs.dir(folder) do
+		if name ~= "." and name ~= ".." then
+			names[#names + 1] = name
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+-- For the fake curl: what Ctrl-C in a terminal does while curl runs. It reaches the
+-- tool, the shell in between and curl itself.
+local interrupt = "kill -INT $(cut -d ' ' -f 4 /proc/$PPID/stat) $PPID; exit 130"
+
 describe("pob-agent login", function()
 	it("signs in through the browser and says when the token expires", function()
 		local box = sandbox({ token_answer(access_token, refresh_token) })
@@ -306,6 +321,38 @@ describe("pob-agent login", function()
 		assert.are.equal("login_timeout", decode(running.wait().stdout).error.code)
 	end)
 
+	it("stops at the first Ctrl-C while it waits for the browser", function()
+		local box = sandbox()
+		local pid_file = box.home .. "/pid"
+		local running = start_run({ "-c", 'echo $$ >"$0"; exec "$@"', pid_file, support.exe, "login" },
+			{ exe = "sh", env = box.env })
+		-- Time to reach the wait.
+		socket.sleep(0.3)
+		local interrupted = socket.gettime()
+		support.shell("kill", "-INT", (support.read(pid_file):gsub("%s", "")))
+		repeat
+			socket.sleep(0.05)
+		until running.ended() or socket.gettime() > interrupted + 5
+		local took = socket.gettime() - interrupted
+		if not running.ended() then
+			support.shell("kill", "-KILL", (support.read(pid_file):gsub("%s", "")))
+		end
+		assert.are_not.equal(0, running.wait().code)
+		assert.is_true(took < 3, took)
+	end)
+
+	it("leaves nothing behind when it is interrupted while curl runs", function()
+		local box = sandbox({ { before = interrupt } })
+		box.env.TMPDIR = box.home .. "/tmp"
+		support.mkdir(box.env.TMPDIR)
+		local result = login(box)
+		assert.are_not.equal(0, result.code)
+		assert.is_truthy(result.stderr:find("interrupted", 1, true), result.stderr)
+		assert.are.equal(1, #box.curl.requests())
+		assert.are.same({ "lock" }, names_in(box.config))
+		assert.are.same({}, names_in(box.env.TMPDIR))
+	end)
+
 	it("keeps what PoB's library prints out of standard output", function()
 		local box = sandbox({ token_answer(access_token, refresh_token) })
 		local root = support.temp_dir(on_cleanup)
@@ -392,12 +439,8 @@ describe("pob-agent login", function()
 		assert.are.equal("rw-------", mode_of(box.config .. "/token.json"))
 		assert.is_truthy(support.read(box.config .. "/token.json"):find("second-access", 1, true))
 
-		local names = {}
-		for name in lfs.dir(box.config) do
-			names[#names + 1] = name
-		end
-		table.sort(names)
-		assert.are.same({ ".", "..", "token.json" }, names)
+		assert.are.same({ "lock", "token.json" }, names_in(box.config))
+		assert.are.equal("rw-------", mode_of(box.config .. "/lock"))
 	end)
 
 	it("reports a folder it cannot store the token in before asking for one", function()
@@ -428,8 +471,7 @@ describe("pob-agent login", function()
 			assert.are.equal("token_request_failed", err.code)
 			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
 			assert_hidden({ access_token, refresh_token, "code123" }, result, box.curl.requests())
-			-- Nor is anything left in the folder.
-			assert.is_true(os.remove(box.config))
+			assert.are.same({ "lock" }, names_in(box.config))
 		end
 	end)
 
@@ -500,8 +542,10 @@ end)
 
 -- No command searches yet, so this talks to the module the search will use.
 describe("the token for the search", function()
+	local ask_script = 'reply(require("session").token(require("http").downloader("Path of Building/test")))'
+
 	local function ask(box)
-		local answer = run_script(box, 'reply(require("session").token(require("http").downloader("Path of Building/test")))')
+		local answer = run_script(box, ask_script)
 		return { token = answer.value, error = answer.error }
 	end
 
@@ -548,17 +592,61 @@ describe("the token for the search", function()
 		assert.is_truthy(refused.message:find("pob-agent login", 1, true), refused.message)
 	end)
 
-	it("is the one another process has just renewed when this renewal is refused", function()
-		local box = sandbox()
-		sign_in(box, 3600)
-		os.rename(box.config .. "/token.json", box.home .. "/renewed")
-		box.curl.answer_with({ {
-			before = "mv " .. support.quote(box.home .. "/renewed") .. " " .. support.quote(box.config .. "/token.json"),
-			response = http_response(400, '{"error":"invalid_grant"}'),
-		} })
+	it("is the one another process is renewing at the same time", function()
+		-- The site takes a refresh token only once.
+		local slow = token_answer("second-access", "second-refresh")
+		slow.before = "sleep 1"
+		local box = sandbox({ slow, { response = http_response(400, '{"error":"invalid_grant"}') } })
 		sign_in(box, -10)
-		assert.are.same({ token = access_token }, ask(box))
+		local first = support.start(script_run(box, ask_script))
+		local give_up = socket.gettime() + 20
+		repeat
+			socket.sleep(0.02)
+		until #box.curl.requests() > 0 or socket.gettime() > give_up
+
+		assert.are.same({ token = "second-access" }, ask(box))
+		assert.are.equal("second-access", decode(first.wait().stdout).value)
 		assert.are.equal(1, #box.curl.requests())
+	end)
+
+	it("is not waited for without end when the folder stays locked", function()
+		local box = sandbox()
+		sign_in(box, -10)
+		local err = run_script(box, [[
+			local socket = require("socket")
+			local now = 0
+			socket.gettime = function()
+				return now
+			end
+			socket.sleep = function(seconds)
+				now = now + seconds
+			end
+			require("lfs").lock = function()
+				return nil, "Resource temporarily unavailable"
+			end
+		]] .. ask_script).error
+		assert.are.equal("token_not_stored", err.code)
+		assert.is_truthy(err.message:find("Resource temporarily unavailable", 1, true), err.message)
+		assert.are.same({}, box.curl.requests())
+	end)
+
+	it("keeps the old session when there is no room for a new one", function()
+		local box = sandbox({ token_answer("second-access", "second-refresh") })
+		sign_in(box, -10)
+		local before = support.read(box.config .. "/token.json")
+		local err = run_script(box, [[
+			local guard = require("guard")
+			local open = guard.open_for_writing
+			guard.open_for_writing = function(path, ...)
+				return open(path:find("/token%.") and "/dev/full" or path, ...)
+			end
+		]] .. ask_script).error
+		assert.are.equal("token_not_stored", err.code)
+		assert.is_truthy(err.message:find("No space left on device", 1, true), err.message)
+		-- Asking the site would have ended the old one.
+		assert.are.same({}, box.curl.requests())
+		assert.are.equal(before, support.read(box.config .. "/token.json"))
+		assert.are.same({ "lock", "token.json" }, names_in(box.config))
 	end)
 
 	it("does not ask for a login when the site cannot be reached", function()
@@ -571,7 +659,50 @@ describe("the token for the search", function()
 end)
 
 describe("the transport", function()
-	it("sends nothing to another site", function()
+	-- Sends one request. `params` is Lua text.
+	local function download(box, address, params)
+		return run_script(box, 'local response, err = require("http").downloader("test")("' .. address .. '", '
+			.. params .. ')\nreply(response, err)')
+	end
+
+	it("gets a page with the headers it is given", function()
+		local box = sandbox({ { response = http_response(200, '{"result":[]}') } })
+		local answer = download(box, "https://www.pathofexile.com/api/trade2/fetch/1",
+			'{ header = "Content-Type: application/json\\nAuthorization: Bearer ' .. access_token .. '" }')
+		assert.is_nil(answer.error)
+		assert.are.equal('{"result":[]}', answer.value.body)
+		assert.are.equal(http_response(200, ""), answer.value.header)
+		local request = box.curl.requests()[1]
+		assert.is_truthy(request.configuration:find('header = "Content-Type: application/json"\n', 1, true))
+		assert.is_truthy(request.configuration:find('header = "Authorization: Bearer ' .. access_token .. '"\n', 1, true))
+		assert.is_nil(request.options["data-raw"])
+		assert.is_nil(request.arguments:find(access_token, 1, true))
+	end)
+
+	it("posts a body with the headers it is given", function()
+		local box = sandbox({ { response = http_response(200, "{}") } })
+		local answer = download(box, "https://www.pathofexile.com/api/trade2/search/poe2/League",
+			[[{ header = "Content-Type: application/json", body = '{"query":{}}' }]])
+		assert.is_nil(answer.error)
+		local options = box.curl.requests()[1].options
+		assert.are.equal("Content-Type: application/json", options.header)
+		assert.are.equal('{"query":{}}', options["data-raw"])
+	end)
+
+	it("gets a page of another site only when it sends nothing of the session", function()
+		local address = "https://web.poecdn.com/api/currency-exchange"
+		for _, params in ipairs({ "nil", "{}" }) do
+			local box = sandbox({ { response = http_response(200, "{}") } })
+			assert.are.equal("{}", download(box, address, params).value.body)
+			assert.are.equal(address, box.curl.requests()[1].options.url)
+		end
+		local box = sandbox({ { response = http_response(200, "{}") } })
+		local err = download(box, address, '{ header = "Authorization: Bearer secret" }').error
+		assert.is_truthy(err and err:find("not an address of the trade site", 1, true), err)
+		assert.are.same({}, box.curl.requests())
+	end)
+
+	it("sends no body to another site", function()
 		for _, address in ipairs({
 			"https://example.com/oauth/token",
 			"https://www.pathofexile.com.example.com/oauth/token",
@@ -602,6 +733,7 @@ describe("the transport", function()
 				end
 			]] },
 			{ "no pipes here", "", "#!/bin/sh\necho 'no pipes here' >&2\nexit 1\n" },
+			{ "it ended with status 1 and no message", "", "#!/bin/sh\nexit 1\n" },
 		}
 		for _, case in ipairs(cases) do
 			local box = sandbox()

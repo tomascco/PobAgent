@@ -1,9 +1,12 @@
 -- The session on the trade API: the login, the token's file and its renewal. Nothing
 -- else reads that file, and no message from here holds a token.
+local lfs = require("lfs")
 local mime = require("mime")
+local socket = require("socket")
 local file = require("pl.file")
 local url = require("pl.url")
 local callback = require("callback")
+local finally = require("finally")
 local guard = require("guard")
 local json = require("json")
 local shell = require("shell")
@@ -19,6 +22,14 @@ local scopes = { "account:profile", "account:leagues", "account:characters", "ac
 -- A token this close to its end, in seconds, counts as expired, so that it lasts for
 -- the search that asks for it.
 local expiry_margin = 60
+
+-- How long to wait for another pob-agent to store its tokens, in seconds. It is longer
+-- than a request to the site may take.
+local lock_timeout = 90
+
+-- The room taken on the disk for the tokens before asking for them, in bytes: many times
+-- what they need.
+local reserved_size = 4096
 
 local function failure(code, message)
 	return nil, { code = code, message = message }
@@ -52,20 +63,50 @@ local function not_stored(folder, err)
 	return failure("token_not_stored", "cannot store the token in " .. folder .. ": " .. tostring(err))
 end
 
+-- Calls the action while no other pob-agent is asking for tokens: a renewal ends the
+-- refresh token that the other one would use. Creates the folder when there is none.
+local function with_lock(folder, action)
+	local path = folder .. "/lock"
+	local made, make_err = shell.run(
+		'umask 077; mkdir -p -- "$1" && chmod 700 -- "$1" && : >>"$2"', folder, path)
+	if not made then
+		return not_stored(folder, make_err)
+	end
+	local lock, open_err = guard.open_for_writing(path)
+	if not lock then
+		return not_stored(folder, open_err)
+	end
+	-- The system lets go of the lock when the file is closed, however the process ends.
+	return finally(function()
+		local give_up = socket.gettime() + lock_timeout
+		while true do
+			local locked, lock_err = lfs.lock(lock, "w")
+			if locked then
+				return action()
+			elseif socket.gettime() >= give_up then
+				return not_stored(folder, "cannot lock it: " .. lock_err)
+			end
+			socket.sleep(0.1)
+		end
+	end, function()
+		lock:close()
+	end)
+end
+
 -- Creates the file that will replace the token's, readable only by the owner. Returns
 -- its path.
 local function create_token_file(folder)
 	-- mktemp creates the file with mode 600.
-	local script = 'umask 077; mkdir -p -- "$1" && chmod 700 -- "$1" && mktemp -- "$1/token.XXXXXX"'
-	local created, err = shell.run(script, folder)
+	local created, err = shell.run('umask 077; mktemp -- "$1/token.XXXXXX"', folder)
 	if not created then
 		return not_stored(folder, err)
 	end
 	return (created:gsub("\n$", ""))
 end
 
-local function write_file(path, text)
-	local output, err = guard.open_for_writing(path)
+-- Writes over the start of a file, whose other bytes stay as they are.
+local function write_over(path, text)
+	local output, err = guard.open_for_writing(path, "r+")
 	if not output then
 		return nil, err
 	end
@@ -74,10 +115,20 @@ local function write_file(path, text)
 	return written and closed, write_err or close_err
 end
 
--- Writes the tokens to the file from create_token_file() and puts it in place of the
--- token's in one step, so that there is never a half-written one.
+-- Takes the room for the tokens in the file from create_token_file(). The blanks that
+-- the tokens do not cover may follow a JSON document.
+local function reserve(folder, created)
+	local ok, err = write_over(created, (" "):rep(reserved_size))
+	if not ok then
+		return not_stored(folder, err)
+	end
+	return true
+end
+
+-- Writes the tokens to the reserved file and puts it in place of the token's in one step,
+-- so that there is never a half-written one.
 local function store_tokens(folder, created, tokens)
-	local ok, err = write_file(created, json.encode(tokens) .. "\n")
+	local ok, err = write_over(created, json.encode(tokens) .. "\n")
 	if ok then
 		ok, err = os.rename(created, token_path(folder))
 	end
@@ -134,24 +185,32 @@ local function fetch_tokens(download, fields)
 	}
 end
 
--- Asks the site for tokens and stores them. The file is created first: the answer to a
--- renewal ends the previous tokens, so a folder that cannot be written to must show
--- before it.
+-- Asks the site for tokens and stores them, inside with_lock(). The file is created, with
+-- its room on the disk, first: the answer to a renewal ends the previous tokens, so a
+-- folder that cannot be written to or a full disk must show before it.
 local function fetch_and_store_tokens(folder, download, fields)
 	local created, create_err = create_token_file(folder)
 	if not created then
 		return nil, create_err
 	end
-	local tokens, err = fetch_tokens(download, fields)
-	if tokens then
-		local stored
-		stored, err = store_tokens(folder, created, tokens)
-		if stored then
-			return tokens
+	return finally(function()
+		local reserved, reserve_err = reserve(folder, created)
+		if not reserved then
+			return nil, reserve_err
 		end
-	end
-	os.remove(created)
-	return nil, err
+		local tokens, fetch_err = fetch_tokens(download, fields)
+		if not tokens then
+			return nil, fetch_err
+		end
+		local stored, store_err = store_tokens(folder, created, tokens)
+		if not stored then
+			return nil, store_err
+		end
+		return tokens
+	end, function()
+		-- Once stored, the file no longer has this name.
+		os.remove(created)
+	end)
 end
 
 local function base64url(bytes)
@@ -201,14 +260,16 @@ function session.login(options)
 		return nil, code_err
 	end
 
-	local tokens, tokens_err = fetch_and_store_tokens(folder, options.download, {
-		{ "client_id", client_id },
-		{ "grant_type", "authorization_code" },
-		{ "code", code },
-		{ "redirect_uri", listener.redirect_uri },
-		{ "scope", table.concat(scopes, " ") },
-		{ "code_verifier", verifier },
-	})
+	local tokens, tokens_err = with_lock(folder, function()
+		return fetch_and_store_tokens(folder, options.download, {
+			{ "client_id", client_id },
+			{ "grant_type", "authorization_code" },
+			{ "code", code },
+			{ "redirect_uri", listener.redirect_uri },
+			{ "scope", table.concat(scopes, " ") },
+			{ "code_verifier", verifier },
+		})
+	end)
 	if not tokens then
 		return nil, tokens_err
 	end
@@ -226,6 +287,26 @@ function session.status()
 	return tokens and describe(tokens) or { session = "none" }
 end
 
+-- Renews the expired tokens and returns the new ones.
+local function renew(folder, download, expired)
+	return with_lock(folder, function()
+		-- Another pob-agent may have renewed them during the wait for the lock.
+		local tokens = read_tokens(folder) or expired
+		if not is_expired(tokens) then
+			return tokens
+		end
+		local renewed, err = fetch_and_store_tokens(folder, download, {
+			{ "client_id", client_id },
+			{ "grant_type", "refresh_token" },
+			{ "refresh_token", tokens.refreshToken },
+		})
+		if not renewed and err.refused then
+			return failure("login_required", "the site refused to renew the session; run `pob-agent login`")
+		end
+		return renewed, err
+	end)
+end
+
 -- The access token for a request to the trade API, renewed first when it has expired.
 function session.token(download)
 	local folder, folder_err = token_folder()
@@ -236,19 +317,8 @@ function session.token(download)
 	if not tokens then
 		return failure("login_required", "there is no session on the trade site; run `pob-agent login`")
 	elseif is_expired(tokens) then
-		local renewed, err = fetch_and_store_tokens(folder, download, {
-			{ "client_id", client_id },
-			{ "grant_type", "refresh_token" },
-			{ "refresh_token", tokens.refreshToken },
-		})
-		if not renewed and err.refused then
-			-- Another pob-agent may have renewed the session at the same time, which ends
-			-- the refresh token used here.
-			renewed = read_tokens(folder)
-			if not renewed or is_expired(renewed) then
-				return failure("login_required", "the site refused to renew the session; run `pob-agent login`")
-			end
-		elseif not renewed then
+		local renewed, err = renew(folder, download, tokens)
+		if not renewed then
 			return nil, err
 		end
 		tokens = renewed

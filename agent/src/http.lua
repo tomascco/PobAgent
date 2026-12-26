@@ -4,13 +4,15 @@
 -- it reads its options is an error to report and not the end of this process.
 require("socket")
 local utils = require("pl.utils")
+local finally = require("finally")
 local guard = require("guard")
 local shell = require("shell")
 
 local http = {}
 
 -- The only site the tool sends the login and the token to, which PoB sends them to as
--- well. Every request here has a secret in it, so none goes anywhere else.
+-- well. They go in the headers or in the body, so a request that has either goes nowhere
+-- else.
 local site = "https://www.pathofexile.com/"
 
 local curl_failures = {
@@ -24,10 +26,9 @@ local curl_failures = {
 
 local escapes = { ["\\"] = "\\\\", ['"'] = '\\"', ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
--- The configuration file for one POST, with what PoB sets for its own. Unlike PoB's, it
--- does not follow redirects: one may send the body, and the secrets of the login in it,
--- to another host.
-local function configuration(user_agent, url, body)
+-- The configuration file for one request, with what PoB sets for its own. Unlike PoB's,
+-- it does not follow redirects: one may send the secrets of the request to another host.
+local function configuration(user_agent, url, params)
 	local lines = {
 		"silent",
 		"include",
@@ -41,7 +42,12 @@ local function configuration(user_agent, url, body)
 	set("max-time", "60")
 	set("user-agent", user_agent)
 	set("url", url)
-	set("data-raw", body)
+	for header in (params.header or ""):gmatch("[^\r\n]+") do
+		set("header", header)
+	end
+	if params.body then
+		set("data-raw", params.body)
+	end
 	return table.concat(lines, "\n") .. "\n"
 end
 
@@ -99,9 +105,12 @@ local function run_curl(config)
 		return nil, folder_err
 	end
 	local fifo = folder .. "/config"
-	local printed, err = run_through(fifo, config)
-	os.remove(fifo)
-	os.remove(folder)
+	local printed, err = finally(function()
+		return run_through(fifo, config)
+	end, function()
+		os.remove(fifo)
+		os.remove(folder)
+	end)
 	if not printed then
 		return nil, err
 	end
@@ -116,16 +125,18 @@ local function no_response(message)
 	return { header = "", body = "" }, message
 end
 
--- Returns a function that sends a POST. It takes and answers what PoB's
--- launch:DownloadPage does, but of `params` it knows only `body`, which it needs. Returns
--- the response (`header`, `body` and the HTTP `status`, nil when there was no answer)
+-- Returns a function that sends a request. It takes the address and `params` of PoB's
+-- launch:DownloadPage: `header`, with one header per line, and `body`, which makes it a
+-- POST; both may be absent. Instead of calling back it returns what PoB's callback takes:
+-- the response (`header`, `body` and also the HTTP `status`, nil when there was no answer)
 -- and, when it failed, PoB's message for it.
 function http.downloader(user_agent)
 	return function(url, params)
-		if url:sub(1, #site) ~= site then
+		params = params or {}
+		if (params.header or params.body) and url:sub(1, #site) ~= site then
 			return no_response("refused to send the request: not an address of the trade site")
 		end
-		local run, run_err = run_curl(configuration(user_agent, url, params.body))
+		local run, run_err = run_curl(configuration(user_agent, url, params))
 		if not run then
 			return no_response("cannot run curl: " .. run_err)
 		elseif run.exit_code ~= 0 then

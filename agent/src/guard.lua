@@ -26,13 +26,14 @@ function guard.install()
 	end
 end
 
--- For the tool's own files: the token's and the pipe with the options of `curl`. The
--- file must exist already, created with the mode it needs.
-function guard.open_for_writing(path)
+-- For the tool's own files: the token's, its lock and the pipe with the options of
+-- `curl`. The file must exist already, created with the mode it needs. `mode` is "w"
+-- unless given.
+function guard.open_for_writing(path, mode)
 	if is_settings(path) then
 		return refuse_settings(path)
 	end
-	return real_open(path, "w")
+	return real_open(path, mode or "w")
 end
 
 return guard

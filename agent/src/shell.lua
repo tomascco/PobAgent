@@ -7,11 +7,12 @@ local shell = {}
 -- and why it failed.
 function shell.run(script, ...)
 	-- Penlight raises when it cannot create the files it keeps the output in.
-	local ran, ok, _, output, err = pcall(utils.executeex, utils.quote_arg({ "sh", "-c", script, "sh", ... }))
+	local ran, ok, status, output, err = pcall(utils.executeex, utils.quote_arg({ "sh", "-c", script, "sh", ... }))
 	if not ran then
 		return nil, tostring(ok)
 	elseif not ok then
-		return nil, ((err or "unknown error"):gsub("%s+$", ""))
+		local reason = err:gsub("%s+$", "")
+		return nil, reason ~= "" and reason or "it ended with status " .. status .. " and no message"
 	end
 	return output
 end
