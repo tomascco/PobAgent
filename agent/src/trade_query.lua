@@ -120,32 +120,38 @@ local function complete_table(generator, helpers, category, mod_files)
 	end
 end
 
--- Takes Runic Ward out of what FinishQuery reads: the weighted mods and the current
--- item, whose score gives the query its minimum. PoB overrates what Runic Ward adds to
--- Total EHP. Returns whether any weighted mod was taken out.
-local function leave_out_runic_ward(generator, slot, texts)
-	local function without(list, text_of)
-		return tablex.filter(list, function(entry)
-			return not text_of(entry):find("Runic Ward", 1, true)
-		end)
+-- The entries of a list whose text, given by `text_of`, is not about Runic Ward.
+local function without_runic_ward(list, text_of)
+	return tablex.filter(list, function(entry)
+		return not text_of(entry):find("Runic Ward", 1, true)
+	end)
+end
+
+-- Takes the mods about Runic Ward out of the weighted ones: PoB overrates what they add
+-- to Total EHP. Returns whether there was any.
+local function unweigh_runic_ward(generator, texts)
+	local weighed = #generator.modWeights
+	generator.modWeights = without_runic_ward(generator.modWeights, function(weight)
+		return texts[weight.tradeModId]
+	end)
+	return #generator.modWeights < weighed
+end
+
+-- Takes Runic Ward out of the score of the current item, which gives the query its
+-- minimum. FinishQuery gets a stand-in for the item with all that it reads of it, since
+-- the build's own must not change.
+local function unscore_runic_ward(generator, slot)
+	local item = generator.itemsTab.items[slot.selItemId]
+	if not item then
+		return
 	end
 	local function line_text(mod_line)
 		return mod_line.line
 	end
-
-	local weighed = #generator.modWeights
-	generator.modWeights = without(generator.modWeights, function(weight)
-		return texts[weight.tradeModId]
-	end)
-	local item = generator.itemsTab.items[slot.selItemId]
-	if item then
-		-- FinishQuery reads nothing else of the item, and the build's own must not change.
-		generator.itemsTab = { items = { [slot.selItemId] = {
-			explicitModLines = without(item.explicitModLines, line_text),
-			implicitModLines = without(item.implicitModLines, line_text),
-		} } }
-	end
-	return #generator.modWeights < weighed
+	generator.itemsTab = { items = { [slot.selItemId] = {
+		explicitModLines = without_runic_ward(item.explicitModLines, line_text),
+		implicitModLines = without_runic_ward(item.implicitModLines, line_text),
+	} } }
 end
 
 -- Leaves corrupted items out of the results. PoB's own option only decides whether the
@@ -178,7 +184,11 @@ local function generate(generator, slot, options, texts)
 		end
 	until coroutine.status(context.co) == "dead"
 	context.co = nil
-	local left_out = not options.includeRunicWard and leave_out_runic_ward(generator, slot, texts)
+	local left_out = false
+	if not options.includeRunicWard then
+		left_out = unweigh_runic_ward(generator, texts)
+		unscore_runic_ward(generator, slot)
+	end
 	-- PoB orders by contribution and cuts what does not fit in the query. Ordered by
 	-- id before that, mods that contribute the same do not change places between runs.
 	table.sort(generator.modWeights, function(a, b)

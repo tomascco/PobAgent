@@ -3,15 +3,16 @@ local tablex = require("pl.tablex")
 local decode = support.decode
 
 -- Runs `trade --query-only` once per case: the request, as JSON text, and the build
--- (the fixture by default). Returns the results in the same order.
-local function run_all(cases)
+-- (the fixture by default). Returns the results in the same order. `exe` is another
+-- executable to run.
+local function run_all(cases, exe)
 	local dir = support.temp_dir(finally)
 	local runs = {}
 	for index, case in ipairs(cases) do
 		local request, build = dir .. "/" .. index .. ".json", dir .. "/" .. index .. ".xml"
 		support.write(request, case[1])
 		support.write(build, case[2] or support.fixture_xml)
-		runs[index] = { { "trade", build, "--request", request, "--query-only" } }
+		runs[index] = { { "trade", build, "--request", request, "--query-only" }, { exe = exe } }
 	end
 	return support.run_all(runs)
 end
@@ -184,12 +185,12 @@ describe("pob-agent trade --query-only", function()
 
 	it("gives the room of the Runic Ward mods to the next ones unless the request includes them", function()
 		local cases = {
-			{ "Amulet", "implicit.stat_3336230913" },
-			{ "Body Armour", "rune.stat_774059442", "rune.stat_386720106" },
+			{ slot = "Amulet", ward = { "implicit.stat_3336230913" } },
+			{ slot = "Body Armour", ward = { "rune.stat_774059442", "rune.stat_386720106" } },
 		}
 		local requests = {}
 		for _, case in ipairs(cases) do
-			local request = '{"slot": "' .. case[1] .. '", "includeRunes": true'
+			local request = '{"slot": "' .. case.slot .. '", "includeRunes": true'
 			tablex.insertvalues(requests, {
 				{ request .. "}" },
 				{ request .. ', "includeRunicWard": false}' },
@@ -203,13 +204,13 @@ describe("pob-agent trade --query-only", function()
 			assert.are.same({}, (split_runic_ward(default)))
 
 			local ward, others = split_runic_ward(with)
-			assert.are.equal(#case - 1, #ward, case[1])
-			for position = 2, #case do
-				assert.is_not_nil(by_id(ward)[case[position]], case[position])
+			assert.are.equal(#case.ward, #ward, case.slot)
+			for _, id in ipairs(case.ward) do
+				assert.is_not_nil(by_id(ward)[id], id)
 			end
 			-- Both queries are full, and the other mods keep their weights. Those that
 			-- contribute exactly the same may change places.
-			assert.are.equal(#with.mods, #default.mods, case[1])
+			assert.are.equal(#with.mods, #default.mods, case.slot)
 			local kept = by_id(default.mods)
 			for _, mod in ipairs(others) do
 				assert.are.same(mod, kept[mod.tradeId])
@@ -230,16 +231,10 @@ describe("pob-agent trade --query-only", function()
 			local key = '["3336230913"] = {'
 			return text:sub(1, explicit - 1) .. support.replace(text:sub(explicit), key, key .. " " .. range)
 		end)
-		local dir, runs = support.temp_dir(finally), {}
-		for index, request in ipairs({ '{"slot": "Amulet", "includeRunicWard": true}', '{"slot": "Amulet"}' }) do
-			local target = dir .. "/" .. index .. ".json"
-			support.write(target, request)
-			runs[index] = { { "trade", support.fixture, "--request", target, "--query-only" }, { exe = exe } }
-		end
 		local with, default = unpack(tablex.imap(function(result)
 			assert.are.equal(0, result.code, result.stdout .. result.stderr)
 			return decode(result.stdout)
-		end, support.run_all(runs)))
+		end, run_all({ { '{"slot": "Amulet", "includeRunicWard": true}' }, { '{"slot": "Amulet"}' } }, exe)))
 		local weighed = by_id(with.mods)
 		for _, kind in ipairs({ "explicit", "implicit", "crafted" }) do
 			assert.is_not_nil(weighed[kind .. ".stat_3336230913"], kind)
