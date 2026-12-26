@@ -13,7 +13,8 @@ timestamp: 2026-12-26T00:00:00Z
   ([pipeline de trade](../pob/trade-pipeline.md)): `statWeights`, `maxPrice`,
   `maxPriceType`, `maxLevel`, `sockets`, `includeCorrupted`, `includeRunes`,
   `includeMirrored`, `jewelType`, `requiredMods`, `blockedMods`, `special`.
-- Mais um campo `constraints` ([restrições de defesa](defense-constraints.md)).
+- Mais dois campos da própria ferramenta, que o `StartQuery` não conhece: `constraints`
+  ([restrições de defesa](defense-constraints.md)) e `includeRunicWard`.
 - Mods obrigatórios usam o id de trade, achado com `pob-agent mods <texto>`.
 - Todos os slots que o `StartQuery` suporta entram na v1 (equipamentos, joias, os
   casos especiais como Megalomaniac).
@@ -26,19 +27,25 @@ timestamp: 2026-12-26T00:00:00Z
   pedido ("quero mais defesa").
 - **Corrompidos e mirrored**: entram na busca por padrão, como na janela do PoB, e o
   pedido pode desligar cada um. Desligar os corrompidos tira os itens da busca, não só o
-  peso dos mods de corrupção, que é o que a opção do PoB faz.
+  peso dos mods de corrupção, que é o que a opção do PoB faz. Custo de deixar ligado:
+  cabem uns 32 mods na query, e os de corrupção tomam o lugar dos que contribuem menos.
+  No `Ring 1` do `curses`, a vida máxima sai da query.
 - **Runic Ward**: fica fora dos pesos por padrão, porque o PoB
-  [infla o EHP](../pob/trade-pipeline.md) com ele; o pedido pode religar.
-- Estes dois padrões foram decididos em 2026-12-26 e ainda não estão no código: o
-  `trade` deixa corrompidos e mirrored desligados e pesa o Runic Ward.
+  [infla o EHP](../pob/trade-pipeline.md) com ele; o pedido religa com
+  `includeRunicWard: true`. Fora dos pesos, o Runic Ward do item equipado também não conta
+  no mínimo da query: o PoB pede metade da pontuação do item atual, e os outros mods não
+  alcançariam esse valor. Se só mods de Runic Ward melhoram os stats pedidos, o erro
+  `no_weighted_mods` avisa. `requiredMods` e `blockedMods` aceitam esses mods sempre.
 
 # Saída
 
 - 10 anúncios por padrão, até ~50 por parâmetro, respeitando o limite de
   requisições. O PoB busca só 10.
-- Para cada anúncio: preço convertido em divine, ganho ponderado, ganho por divine
-  e o delta de **cada stat que mudou** (DPS, EHP, vida, resistências etc., como o
-  tooltip de comparação do PoB). Não basta devolver os pesos: o dono quer os
-  resultados para escolher.
+- Para cada anúncio: preço convertido em exalted, chaos e divine, ganho ponderado,
+  ganho por orb em cada uma das três e o delta de **cada stat que mudou** (DPS, EHP,
+  vida, resistências etc., como o tooltip de comparação do PoB). Não basta devolver
+  os pesos: o dono quer os resultados para escolher.
+- As três moedas, e não só divine como no PoB, são decisão do dono: com poucos chaos
+  na mão, custo-benefício em divine não diz nada. Outras moedas podem vir depois.
 - Ordenado pelo ganho ponderado. A recomendação final é do Claude, com o contexto da
   conversa.

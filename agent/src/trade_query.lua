@@ -184,9 +184,9 @@ local function generate(generator, slot, options, texts)
 		end
 	until coroutine.status(context.co) == "dead"
 	context.co = nil
-	local left_out = false
+	local runic_ward_left_out = false
 	if not options.includeRunicWard then
-		left_out = unweigh_runic_ward(generator, texts)
+		runic_ward_left_out = unweigh_runic_ward(generator, texts)
 		unscore_runic_ward(generator, slot)
 	end
 	-- PoB orders by contribution and cuts what does not fit in the query. Ordered by
@@ -207,7 +207,7 @@ local function generate(generator, slot, options, texts)
 			end
 		end
 	end
-	return query, message, left_out
+	return query, message, runic_ward_left_out
 end
 
 -- The query with what the reader needs to understand it: its mods, with their text
@@ -262,7 +262,7 @@ function trade_query.build(build, request, mod_files)
 	local generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = items_tab })
 	-- The first sale type is the one PoB's trade pane starts with.
 	generator.tradeTypeIndex = 1
-	local ok, query, message, left_out = pcall(function()
+	local ok, query, message, runic_ward_left_out = pcall(function()
 		complete_table(generator, helpers, category, mod_files)
 		return generate(generator, items_tab.slots[request.slot], {
 			statWeights = weights,
@@ -283,7 +283,7 @@ function trade_query.build(build, request, mod_files)
 	elseif #generator.modWeights == 0 then
 		return failure("no_weighted_mods", "no mod on '" .. request.slot
 			.. "' improves the stats in 'statWeights' in this build"
-			.. (left_out and ", besides those of Runic Ward, which 'includeRunicWard' weighs" or ""))
+			.. (runic_ward_left_out and ", besides those of Runic Ward, which 'includeRunicWard' weighs" or ""))
 	elseif #query.stats[1].filters == 0 then
 		return invalid("'requiredMods' and 'blockedMods' leave no room in the query for weighted mods")
 	elseif message then
