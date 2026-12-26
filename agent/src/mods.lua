@@ -124,7 +124,7 @@ end
 
 -- Beside its own fields, an entry has one field per item category, holding the
 -- range of values the mod has there.
-local function is_category(value)
+local function is_category_range(value)
 	return type(value) == "table" and value.min ~= nil and value.max ~= nil
 end
 
@@ -247,7 +247,7 @@ local function index(data)
 			local id = entry.tradeMod.id
 			by_id[id] = by_id[id] or { text = entry.tradeMod.text, kind = kind, categories = {} }
 			for key, value in pairs(entry) do
-				if is_category(value) then
+				if is_category_range(value) then
 					by_id[id].categories[key] = true
 				end
 			end

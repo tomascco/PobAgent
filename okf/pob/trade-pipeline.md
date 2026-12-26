@@ -3,7 +3,7 @@ type: Reference
 title: Pipeline de trade do PoB
 description: Como o "Trade for these items" calcula os pesos, monta a query, conversa com o trade2 e avalia os anúncios, e o que um chamador headless precisa fornecer.
 tags: [pob, trade]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 resource: pob/src/Classes/TradeQueryGenerator.lua
 ---
 
@@ -65,3 +65,21 @@ resource: pob/src/Classes/TradeQueryGenerator.lua
 - `Data/QueryMods.lua` e `Data/TradeSiteStats.lua` são gerados e versionados; se
   faltarem, `InitMods` os regenera baixando `api/trade2/data/stats` (precisa de
   `curl` síncrono, que não existe no headless).
+
+# Lacunas do `QueryMods.lua` (0.28.1)
+
+- **Escudos** (`Targe`, `TowerShield`, `CrestShield`, `Buckler`, `Shield`): só têm
+  runas, nenhum mod explícito, implícito ou corrompido. Pedir a query de um buckler
+  termina com `Could not generate search, found no mods to search for`.
+- **`Quarterstaff`**: 13 mods explícitos (um arco tem 57), nenhum implícito nem
+  corrompido.
+- **Causa**: o `tradeCategoryNames` do `TradeQueryGenerator.lua` procura as bases por
+  `Buckler`, `Targe` ou `Staff: Warstaff`, mas o `data.itemBaseLists` as guarda com o
+  subtipo (`Buckler: Evasion`) e o quarterstaff agora tem tipo próprio. Sem achar a
+  base, nenhum mod é dado como possível nela.
+- Faltam também as runas que só vão em luvas, os implícitos das bases com uma linha
+  `Grants Skill:`, as categorias de mods cujo texto não tem número e as de mods de
+  frasco e charm que saem pelo peso padrão.
+- O comando `mods` ([CLI](../design/cli-first.md)) completa tudo isso a partir dos
+  arquivos de bases e de mods do PoB. A query ponderada do PoB continua com as lacunas,
+  e quem a gera precisa completá-las em memória.
