@@ -69,6 +69,18 @@ local function refused_dash(argv)
 	return nil
 end
 
+-- argparse reads "-foo" as a group of one-letter options and names only the
+-- first, "-f". No command has such options, so name the argument as it was given.
+local function with_whole_argument(message, argv)
+	return (message:gsub("^unknown option '(%-[^-])'", function(option)
+		for _, argument in ipairs(argv) do
+			if argument:sub(1, 2) == option then
+				return "unknown option '" .. argument .. "'"
+			end
+		end
+	end))
+end
+
 local function run_mods(args, root)
 	if not args.text:find("%S") then
 		return usage_error("missing text", "mods")
@@ -148,7 +160,7 @@ function cli.main(argv, root)
 	if not ok then
 		-- No option comes before the command, so the command is always argv[1].
 		-- argparse says "missing argument 'build'" and puts its tips on a new line.
-		local message = args:gsub("^missing argument '(.-)'$", "missing %1"):gsub("\n", "; ")
+		local message = with_whole_argument(args, argv):gsub("^missing argument '(.-)'$", "missing %1"):gsub("\n", "; ")
 		return usage_error(message, argv[1])
 	end
 	if not args.command then

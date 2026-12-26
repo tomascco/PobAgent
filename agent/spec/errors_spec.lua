@@ -44,6 +44,22 @@ describe("pob-agent errors", function()
 		end
 	end)
 
+	it("names the whole of an unknown argument with a single dash", function()
+		local cases = {
+			{ { "stats", "-foo.xml" }, "pob-agent stats <build> [--check]" },
+			{ { "stats", "a.xml", "-foo.xml" }, "pob-agent stats <build> [--check]" },
+			{ { "mods", "-foo.xml" }, "pob-agent mods <text> [--category <category>]" },
+		}
+		for _, case in ipairs(cases) do
+			local result = support.run(case[1])
+			assert.are.equal(2, result.code, result.stdout)
+			assert.are.same({
+				code = "usage",
+				message = "unknown option '-foo.xml'; usage: " .. case[2],
+			}, error_of(result))
+		end
+	end)
+
 	it("refuses a double dash in place of the command", function()
 		local result = support.run({ "--", "stats", "a.xml" })
 		assert.are.equal(2, result.code, result.stdout)
