@@ -32,8 +32,12 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `builds_dir_unavailable`, `empty_build`, `invalid_xml` e `not_a_poe2_build`.
 - Códigos do `trade`: `invalid_request` (a mensagem nomeia o campo do pedido),
   `request_unreadable`, `no_weighted_mods` (nenhum mod do slot melhora os stats
-  pedidos), `query_failed` (erro dentro do gerador do PoB) e `search_unavailable`
-  (sem `--query-only`, enquanto a busca não existe).
+  pedidos) e `query_failed` (erro dentro do gerador do PoB). Só da busca, sem
+  `--query-only`: `login_required` (sem sessão, ou o site recusou renovar ou respondeu
+  401), `network_failed`, `site_error` (o site respondeu com erro), `invalid_response`
+  (resposta que não dá para entender), `rate_limited` (cinco 429 seguidos no mesmo pedido;
+  o limite é nosso) e `record_failed` (não deu para gravar as respostas). Uma liga que não
+  existe é `invalid_request`, e a mensagem lista as válidas.
 - Códigos do `mods`: `usage`, `pob_missing`, `unknown_category` (a mensagem lista as
   categorias) e `pob_data_failed` (um arquivo de dados do PoB não pôde ser lido).
 - Códigos do `login`: `authorization_refused` (o site respondeu que não),
@@ -42,8 +46,7 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `token_request_failed` (o site não deu o token), `token_not_stored` (não deu para
   gravar, ou outro `pob-agent` segura o lock), `no_home`, `no_random_source`,
   `pob_missing` e `pob_library_failed` (a biblioteca de SHA-256 do PoB não carregou).
-  `login_required` (sem sessão, ou o site recusou renovar) sai de quem pede o token, que
-  será a busca; o `login` não o devolve.
+  O `login` não devolve `login_required`, que é da busca.
 - Ctrl-C no `login`: saída diferente de zero, `interrupted!` no stderr e nenhum JSON.
 - Números saem com precisão total; `"inf"`, `"-inf"` e `"nan"` são strings, porque o
   JSON não tem esses valores.
@@ -78,13 +81,17 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   ("Allocates X"); mods que só uma essência corrompida põe no item aparecem sem essa
   categoria.
 - `trade <build> --request <arquivo|->`: a busca ([padrões](trade-search-defaults.md),
-  [restrições](defense-constraints.md)). Com `--query-only`, o único modo por enquanto,
-  imprime a query sem usar a rede: `{"build", "slot", "query", "mods", "statWeights",
-  "fullDpsSource"}`. Cada item de `mods` tem `tradeId`, `text`, `weight` e
+  [restrições](defense-constraints.md)). A saída é `{"build", "slot", "league", "url",
+  "counts", "listings", "fullDpsSource"}`: `url` abre a busca no site, `counts` tem `found`
+  e `fetched`, e cada anúncio tem `item` (o texto do item), `price` (`amount` e `currency`,
+  como anunciado) e `seller`, na ordem do site. Ainda não avalia os anúncios no build, e
+  `constraints` é validado mas não tem efeito.
+  Com `--query-only`, imprime a query sem usar a rede nem o login: `{"build", "slot",
+  "query", "mods", "statWeights", "fullDpsSource"}`. Cada item de `mods` tem `tradeId`, `text`, `weight` e
   `contribution`, em ordem de contribuição, e só entram os que couberam na query.
   `fullDpsSource` (`fullDps` ou `mainSkill`) aparece quando o FullDPS entra nos pesos:
-  sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `constraints`,
-  `limit` e `league` são validados, mas não têm efeito aqui.
+  sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `limit` e
+  `league` são validados, mas não têm efeito neste modo.
 - `login [--status]`: o fluxo OAuth ([login](trade-auth.md)). Escreve no stderr o
   endereço para abrir e espera o navegador por 300 s, valor fixo. A saída é `{"session",
   "expiresAt"}`, com `session` igual a `valid`, `expired` ou `none`; com `none` não há

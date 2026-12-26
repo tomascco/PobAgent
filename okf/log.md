@@ -18,6 +18,9 @@
   `includeRunicWard` no pedido ([padrões](design/trade-search-defaults.md)).
 - O dono pediu preço e ganho por orb em exalted, chaos e divine, não só em divine
   ([saída da busca](design/trade-search-defaults.md)). Ainda não está no código.
+- `pob-agent trade` busca no trade2 e lista os anúncios, ainda sem avaliar no build
+  ([CLI](design/cli-first.md), [rede](design/headless-runtime.md)). Testado só com
+  respostas falsas.
 
 # 2026-12-20
 
