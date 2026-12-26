@@ -56,10 +56,10 @@ end
 
 -- A copy of the fixture with one custom modifier in its configuration.
 function support.with_custom_mod(mod)
-	local changed, count = support.fixture_xml:gsub('<ConfigSet id="1" title="Default">', function()
-		return '<ConfigSet id="1" title="Default"><Input name="customMods" string="' .. mod .. '"/>'
+	local changed, count = support.fixture_xml:gsub('<ConfigSet id="1">', function()
+		return '<ConfigSet id="1"><Input name="customMods" string="' .. mod .. '"/>'
 	end, 1)
-	assert(count == 1, "no Default ConfigSet in the fixture")
+	assert(count == 1, "no ConfigSet 1 in the fixture")
 	return changed
 end
 
@@ -71,7 +71,7 @@ function support.with_full_dps(gems, text)
 	for _, gem in ipairs(gems) do
 		local count
 		changed, count = changed:gsub(
-			'(<Skill [^>]-includeInFullDPS=")false("[^>]*>%s*<Gem[^>]-' .. gem .. ')',
+			'(<Skill [^>]-includeInFullDPS=")nil("[^>]*>%s*<Gem[^>]-' .. gem .. ')',
 			"%1true%2",
 			1
 		)
@@ -98,8 +98,8 @@ function support.with_minion()
 		return zombie_skill .. "\t\t</SkillSet>"
 	end, 1)
 	assert(count == 1, "no SkillSet in the fixture")
-	changed, count = changed:gsub('mainSocketGroup="2"', 'mainSocketGroup="10"', 1)
-	assert(count == 1, "no main socket group 2 in the fixture")
+	changed, count = changed:gsub('mainSocketGroup="4"', 'mainSocketGroup="11"', 1)
+	assert(count == 1, "no main socket group 4 in the fixture")
 	return changed
 end
 

@@ -1,3 +1,10 @@
+# 2026-12-26
+
+- O PoB passa para a 0.28.1, que não tem tag no upstream
+  ([layout do repositório](design/repository-layout.md)). O build principal do dono
+  agora é o `curses` ([entrada do build](design/build-input.md)), que também vira a
+  fixture de [paridade](workflow/parity-check.md).
+
 # 2026-12-20
 
 - A CLI passa a usar `dkjson`, `lfs` e Penlight do pacman no lugar do encoder de JSON,

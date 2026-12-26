@@ -87,7 +87,7 @@ describe("pob-agent stats --check", function()
 
 		-- A pass still prints the rest of the output.
 		assert.are.equal("gui-build", output.build.name)
-		assert.are.equal(1297, output.stats.Life)
+		assert.are.equal(2523, output.stats.Life)
 	end)
 
 	it("takes --check before the build too", function()
@@ -99,7 +99,7 @@ describe("pob-agent stats --check", function()
 	it("exits 3 and lists a saved stat that differs, with both values", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/changed.xml"
-		support.write(path, set_stat(fixture_xml, "Life", "1298"))
+		support.write(path, set_stat(fixture_xml, "Life", "2524"))
 
 		local result, output = check(path)
 		assert.are.equal(3, result.code, result.stdout .. result.stderr)
@@ -108,12 +108,12 @@ describe("pob-agent stats --check", function()
 		local mismatch = output.check.mismatches[1]
 		assert.are.equal("player", mismatch.kind)
 		assert.are.equal("Life", mismatch.stat)
-		assert.are.equal(1298, mismatch.gui)
-		assert.are.equal(1297, mismatch.ours)
+		assert.are.equal(2524, mismatch.gui)
+		assert.are.equal(2523, mismatch.ours)
 
 		-- The rest of the output is still printed.
 		assert.are.equal("changed", output.build.name)
-		assert.are.equal(1297, output.stats.Life)
+		assert.are.equal(2523, output.stats.Life)
 	end)
 
 	it("reports a saved stat that our result does not have", function()
@@ -143,23 +143,23 @@ describe("pob-agent stats --check", function()
 		assert.are.equal(stat_count, output.check.compared)
 		local mismatch = mismatch_named(output.check.mismatches, "Life")
 		assert.is_nil(mismatch.gui)
-		assert.are.equal(1297, mismatch.ours)
+		assert.are.equal(2523, mismatch.ours)
 	end)
 
 	it("accepts a relative difference of at most 1e-6 and refuses more", function()
 		local dir = support.temp_dir(finally)
 
 		local within = dir .. "/within.xml"
-		support.write(within, set_stat(fixture_xml, "Life", "1297.001"))
+		support.write(within, set_stat(fixture_xml, "Life", "2523.002"))
 		local result, output = check(within)
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		assert.are.same({}, output.check.mismatches)
 
 		local beyond = dir .. "/beyond.xml"
-		support.write(beyond, set_stat(fixture_xml, "Life", "1297.01"))
+		support.write(beyond, set_stat(fixture_xml, "Life", "2523.01"))
 		result, output = check(beyond)
 		assert.are.equal(3, result.code, result.stdout .. result.stderr)
-		assert.are.equal(1297.01, mismatch_named(output.check.mismatches, "Life").gui)
+		assert.are.equal(2523.01, mismatch_named(output.check.mismatches, "Life").gui)
 	end)
 
 	it("matches infinities with the same sign and refuses the other sign", function()
@@ -312,7 +312,7 @@ describe("pob-agent stats --check", function()
 		local dir = support.temp_dir(finally)
 		local path = dir .. "/duplicate.xml"
 		support.write(path, support.replace(fixture_xml, '<PlayerStat stat="AverageHit"',
-			'<PlayerStat stat="Life" value="1297"/>\r\n\t\t<PlayerStat stat="AverageHit"'))
+			'<PlayerStat stat="Life" value="2523"/>\r\n\t\t<PlayerStat stat="AverageHit"'))
 
 		local result, output = check(path)
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
@@ -355,7 +355,7 @@ describe("pob-agent stats --check", function()
 
 	it("does not mispair FullDPSSkill entries when the list is shifted", function()
 		local dir = support.temp_dir(finally)
-		local gems = { "SkillGemEssenceDrain", "SkillGemContagion" }
+		local gems = { "SkillGemEssenceDrain", "SkillGemFrostBomb" }
 		local source = dir .. "/two skills.xml"
 		support.write(source, support.with_full_dps(gems))
 
@@ -442,6 +442,6 @@ describe("pob-agent stats --check", function()
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.is_nil(output.check)
-		assert.are.equal(1297, output.stats.Life)
+		assert.are.equal(2523, output.stats.Life)
 	end)
 end)
