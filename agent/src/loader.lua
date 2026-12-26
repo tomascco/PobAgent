@@ -1,6 +1,7 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
 -- headless: the working directory it needs, its `#@` first line, its log and
--- its start-up prompt. Everything else talks to the handle returned by boot().
+-- its start-up prompt. Everything else talks to the handle returned by boot(),
+-- or takes a table from data() when PoB does not have to run.
 -- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
@@ -44,12 +45,10 @@ local function take_prompt()
 	return message
 end
 
-function loader.boot(root)
+-- The folder of PoB's sources, or the error to report when it is not there.
+local function find_sources(root)
 	local src = root .. "/pob/src"
-	local runtime = root .. "/pob/runtime/lua"
-	local wrapper = src .. "/HeadlessWrapper.lua"
-
-	local probe = io.open(wrapper, "r")
+	local probe = io.open(src .. "/HeadlessWrapper.lua", "r")
 	if not probe then
 		return nil, {
 			code = "pob_missing",
@@ -57,6 +56,29 @@ function loader.boot(root)
 		}
 	end
 	probe:close()
+	return src
+end
+
+-- Reads one of PoB's plain data files, such as QueryMods, without booting PoB.
+function loader.data(root, name)
+	local src, err = find_sources(root)
+	if not src then
+		return nil, err
+	end
+	local ok, data = pcall(dofile, src .. "/Data/" .. name .. ".lua")
+	if not ok then
+		return nil, { code = "pob_data_failed", message = "cannot read PoB's data: " .. tostring(data) }
+	end
+	return data
+end
+
+function loader.boot(root)
+	local src, sources_err = find_sources(root)
+	if not src then
+		return nil, sources_err
+	end
+	local runtime = root .. "/pob/runtime/lua"
+	local wrapper = src .. "/HeadlessWrapper.lua"
 
 	package.path = src .. "/?.lua;" .. runtime .. "/?.lua;" .. runtime .. "/?/init.lua;" .. package.path
 

@@ -1,0 +1,145 @@
+local support = require("support")
+local tablex = require("pl.tablex")
+local decode = support.decode
+
+local function search(...)
+	local result = support.run({ "mods", ... })
+	assert.are.equal(0, result.code, result.stdout .. result.stderr)
+	return decode(result.stdout).mods
+end
+
+local function by_id(mods)
+	local found = {}
+	for _, mod in ipairs(mods) do
+		assert.is_nil(found[mod.tradeId], "listed twice: " .. mod.tradeId)
+		found[mod.tradeId] = mod
+	end
+	return found
+end
+
+-- The expected ids and texts are the trade site's own; the categories are where
+-- the mod rolls in the game.
+describe("pob-agent mods", function()
+	it("prints each matching mod with its trade id, text, kind and categories", function()
+		local found = by_id(search("maximum life"))
+		assert.are.same({
+			tradeId = "explicit.stat_3299347043",
+			text = "# to maximum Life",
+			kind = "explicit",
+			categories = { "Amulet", "Belt", "Boots", "Chest", "Gloves", "Helmet", "Ring" },
+		}, found["explicit.stat_3299347043"])
+		assert.are.equal("implicit", found["implicit.stat_3299347043"].kind)
+		assert.are.equal("rune", found["rune.stat_3299347043"].kind)
+		assert.are.equal("corrupted", found["enchant.stat_3299347043"].kind)
+		assert.are.same({ "Belt", "Chest" }, found["enchant.stat_3299347043"].categories)
+	end)
+
+	it("restricts the result to one item category", function()
+		local all = by_id(search("maximum life"))
+		local rings = by_id(search("maximum life", "--category", "Ring"))
+		assert.is_not_nil(rings["explicit.stat_3299347043"])
+		assert.is_not_nil(all["enchant.stat_3299347043"])
+		assert.is_nil(rings["enchant.stat_3299347043"])
+		for id, mod in pairs(rings) do
+			assert.are.same(all[id], mod)
+			assert.is_truthy(tablex.find(mod.categories, "Ring"), id)
+		end
+	end)
+
+	it("exits 1 on an unknown category and lists the valid ones", function()
+		local result = support.run({ "mods", "maximum life", "--category", "Hat" })
+		assert.are.equal(1, result.code, result.stdout .. result.stderr)
+		local error_output = decode(result.stdout).error
+		assert.are.equal("unknown_category", error_output.code)
+		assert.is_truthy(error_output.message:find("'Hat'", 1, true), error_output.message)
+		for _, category in ipairs({ "1HMace", "Amulet", "AnyJewel", "Charm", "Helmet", "LifeFlask", "Ring", "Wand" }) do
+			assert.is_truthy(error_output.message:find(category, 1, true), category .. ": " .. error_output.message)
+		end
+		assert.is_nil(error_output.message:find("tradeMod", 1, true), error_output.message)
+	end)
+
+	it("ignores case and the order of the words", function()
+		local expected = search("maximum life")
+		assert.is_true(#expected > 0)
+		assert.are.same(expected, search("LIFE Maximum"))
+	end)
+
+	it("requires every word of the search", function()
+		local found = by_id(search("maximum life leech"))
+		assert.is_not_nil(found["explicit.stat_2714890129"])
+		assert.is_nil(found["explicit.stat_3299347043"])
+	end)
+
+	it("takes the search as plain text, not as a pattern", function()
+		local found = by_id(search("#% (local) block"))
+		assert.are.equal("#% increased Block chance (Local)", found["enchant.stat_2481353198"].text)
+		assert.are.same({}, search("maximum l.fe"))
+	end)
+
+	it("lists a mod shared with a special jewel once, with the categories of both", function()
+		local leech = by_id(search("leech is instant"))["explicit.stat_3561837752"]
+		assert.are.equal("explicit", leech.kind)
+		assert.are.same({ "AnyJewel" }, leech.categories)
+	end)
+
+	it("prints an empty list when nothing matches", function()
+		local result = support.run({ "mods", "no such modifier" })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.are.equal('{"mods":[]}\n', result.stdout)
+	end)
+
+	it("exits 2 with a JSON error on wrong usage", function()
+		local cases = {
+			{ { "mods" }, "missing text" },
+			{ { "mods", " " }, "missing text" },
+			{ { "mods", "life", "mana" }, "unexpected argument 'mana'" },
+			{ { "mods", "life", "--check" }, "unknown option '--check'" },
+			{ { "mods", "life", "--category" }, "'--category' requires an argument" },
+		}
+		for _, case in ipairs(cases) do
+			local result = support.run(case[1])
+			assert.are.equal(2, result.code, case[2])
+			local error_output = decode(result.stdout).error
+			assert.are.equal("usage", error_output.code)
+			assert.is_truthy(error_output.message:find(case[2], 1, true), error_output.message)
+			assert.is_truthy(error_output.message:find("pob-agent mods <text>", 1, true), error_output.message)
+		end
+	end)
+
+	it("reads PoB's own data file, and says so when it cannot", function()
+		local dir = support.temp_dir(finally)
+		local exe = support.fake_root(dir)
+		local function run()
+			local result = support.run({ "mods", "made up" }, { cwd = dir, exe = exe })
+			return result.code, decode(result.stdout)
+		end
+
+		local code, output = run()
+		assert.are.equal(1, code)
+		assert.are.equal("pob_missing", output.error.code)
+
+		assert(support.mkdir(dir .. "/pob/src/Data"))
+		support.write(dir .. "/pob/src/HeadlessWrapper.lua", "")
+		code, output = run()
+		assert.are.equal(1, code)
+		assert.are.equal("pob_data_failed", output.error.code)
+
+		support.write(dir .. "/pob/src/Data/QueryMods.lua", [[return {
+			Explicit = { ["1"] = {
+				Ring = { min = 1, max = 2 },
+				specialCaseData = {},
+				tradeMod = { id = "explicit.stat_1", text = "# to a made up Stat", type = "explicit" },
+			} },
+			Implicit = {}, Corrupted = {}, Rune = {},
+			HeartOfTheWell = {}, AgainstTheDarkness = {}, PaleSovereignsDemand = {},
+		}]])
+		code, output = run()
+		assert.are.equal(0, code)
+		assert.are.same({ {
+			tradeId = "explicit.stat_1",
+			text = "# to a made up Stat",
+			kind = "explicit",
+			categories = { "Ring" },
+		} }, output.mods)
+	end)
+end)
