@@ -48,16 +48,15 @@ local function with_quality(item, quality)
 	return support.replace(item:gsub("Quality: %d+\n", ""), "Implicits:", "Quality: " .. quality .. "\nImplicits:")
 end
 
--- An amulet for with_item(), with the lines as its enchantments.
-local function amulet_text(enchantments, name)
-	local lines = { "Rarity: " .. (name and "Unique" or "Rare"), name or "Doom Loop",
-		name and "Stellar Amulet" or "Amber Amulet", "Implicits: " .. #enchantments }
+-- The text of an amulet for with_item(), with the lines as its enchantments. It is corrupted
+-- like the one in the fixture: that does not stop its anoint from being copied. `header` and
+-- `mod` replace the rarity, name and base, and the only mod.
+local function amulet_text(enchantments, header, mod)
+	local lines = { header or "Rarity: Rare\nDoom Loop\nAmber Amulet", "Implicits: " .. #enchantments }
 	for _, line in ipairs(enchantments) do
 		lines[#lines + 1] = "{enchant}" .. line
 	end
-	lines[#lines + 1] = name and "Can have 3 additional Instilled Modifiers" or "+50 to maximum Life"
-	lines[#lines + 1] = "Corrupted"
-	return table.concat(lines, "\n")
+	return table.concat(tablex.insertvalues(lines, { mod or "+50 to maximum Life", "Corrupted" }), "\n")
 end
 
 -- A listing of an amulet with the lines as its enchantments.
@@ -286,7 +285,7 @@ describe("a listing", function()
 	end)
 
 	it("is judged with 20% quality when its base takes it, it has less and it can still be changed", function()
-		local function with_property(id, quality, fields)
+		local function quality_listing(id, quality, fields)
 			local properties = quality and { { name = "[Quality]", values = { { "+" .. quality .. "%", 1 } } } }
 			return trade_site.listing(id, tablex.merge({ typeLine = "Iron Crown", implicitMods = {},
 				properties = properties }, fields or {}, true))
@@ -297,14 +296,14 @@ describe("a listing", function()
 		local wand = { typeLine = "Volatile Wand" }
 		local results = search_all({
 			{ handmade_box({
-				with_property("none"), with_property("some", 12, runes),
-				with_property("full", 20), with_property("more", 25),
-				with_property("corrupted", 12, { corrupted = true }), with_property("mirrored", 12, { mirrored = true }),
-				with_property("sanctified", 12, { sanctified = true }),
-				with_property("corrupted none", nil, { corrupted = true }),
+				quality_listing("none"), quality_listing("some", 12, runes),
+				quality_listing("full", 20), quality_listing("more", 25),
+				quality_listing("corrupted", 12, { corrupted = true }), quality_listing("mirrored", 12, { mirrored = true }),
+				quality_listing("sanctified", 12, { sanctified = true }),
+				quality_listing("corrupted none", nil, { corrupted = true }),
 			}), fields = '"slot": "Helmet"' },
-			{ handmade_box({ with_property("wand", 5, wand) }), fields = '"slot": "Weapon 1"' },
-			{ handmade_box({ with_property("ring", 5, { typeLine = "Sapphire Ring" }) }) },
+			{ handmade_box({ quality_listing("wand", 5, wand) }), fields = '"slot": "Weapon 1"' },
+			{ handmade_box({ quality_listing("ring", 5, { typeLine = "Sapphire Ring" }) }) },
 		})
 		local helmets = by_seller(output_of(results[1]))
 		assert.are.same({ quality = { before = 0, after = 20 } }, helmets.none.adjusted)
@@ -329,6 +328,7 @@ describe("a listing", function()
 		end
 	end)
 
+	-- In these, Beef is the anoint that gives Strength and Pure Energy the one that does not.
 	it("is judged with the anoint of the item in the slot when it can still be changed", function()
 		local build = with_item("Amulet", amulet_text({ "+13% to Chaos Resistance", "Allocates Pure Energy" }))
 		local own = { "Allocates Beef" }
@@ -378,7 +378,8 @@ describe("a listing", function()
 	end)
 
 	it("gets no more anoints than it can have", function()
-		local build = with_item("Amulet", amulet_text({ "Allocates Pure Energy", "Allocates Beef" }, "Strugglescream"))
+		local build = with_item("Amulet", amulet_text({ "Allocates Pure Energy", "Allocates Beef" },
+			"Rarity: Unique\nStrugglescream\nStellar Amulet", "Can have 3 additional Instilled Modifiers"))
 		local box = handmade_box({ amulet_listing("one", {}), amulet_listing("many", {}, {
 			rarity = "Unique", name = "Strugglescream", typeLine = "Stellar Amulet",
 			explicitMods = { { description = "Can have 3 additional Instilled Modifiers" } },

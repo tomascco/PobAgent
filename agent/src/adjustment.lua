@@ -41,21 +41,30 @@ local function anointed_passive(mod_line)
 	return mod_line.line:match("^Allocates (.+)$")
 end
 
+-- The enchantments of the item that are anoints, and the passive skills they allocate.
+local function anoints_of(item)
+	local lines = tablex.filter(item.enchantModLines, anointed_passive)
+	return lines, tablex.imap(anointed_passive, lines)
+end
+
 -- Replaces the anoints with those of the equipped item, as many as fit. Returns the
 -- passive skills they allocate, or nil when nothing changes.
 local function copy_anoint(item, equipped)
-	local copied = tablex.filter(equipped and equipped.enchantModLines or {}, anointed_passive)
-	copied = tablex.sub(copied, 1, anoint_limit(item))
-	local passives = tablex.imap(anointed_passive, copied)
-	if #copied == 0 or tablex.deepcompare(passives, tablex.imap(anointed_passive,
-		tablex.filter(item.enchantModLines, anointed_passive))) then
+	if not equipped then
+		return nil
+	end
+	local limit = anoint_limit(item)
+	local lines, passives = anoints_of(equipped)
+	lines, passives = tablex.sub(lines, 1, limit), tablex.sub(passives, 1, limit)
+	local _, own_passives = anoints_of(item)
+	if #lines == 0 or tablex.deepcompare(passives, own_passives) then
 		return nil
 	end
 	local others = tablex.filter(item.enchantModLines, function(mod_line)
 		return not anointed_passive(mod_line)
 	end)
 	-- A copy, since PoB writes in the lines of an item which item they are from.
-	item.enchantModLines = tablex.insertvalues(others, tablex.deepcopy(copied))
+	item.enchantModLines = tablex.insertvalues(others, tablex.deepcopy(lines))
 	return passives
 end
 
