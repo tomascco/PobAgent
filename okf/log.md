@@ -11,6 +11,9 @@
 - `pob-agent trade --query-only` imprime a query ponderada de um slot, também para
   escudos e quarterstaff ([CLI](design/cli-first.md)). O dono decidiu os
   [padrões](design/trade-search-defaults.md) de corrompidos, mirrored e Runic Ward.
+- `pob-agent login` entra no trade com a conta do dono e guarda a sessão
+  ([login](design/trade-auth.md)). A rede passa a existir, só pelo `curl`
+  ([runtime](design/headless-runtime.md)). Ainda não foi testado contra o site real.
 
 # 2026-12-20
 
