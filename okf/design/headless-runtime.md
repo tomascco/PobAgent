@@ -28,7 +28,9 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
   `LoadSettings`, `LoadSharedItems` e `SaveSettings` viram stubs assim que
   `Modules/Main` é carregado, antes do `main:Init`
   ([por que tão cedo](../pob/headless-wrapper.md)); e o `io.open` recusa qualquer
-  `Settings.xml` e qualquer modo de escrita. Esta segunda fica em `guard.lua`, não no
+  `Settings.xml` e qualquer modo de escrita. A única exceção de escrita é o
+  `guard.open_for_writing(path, mode)`, para os arquivos da própria ferramenta (o token,
+  o lock e o pipe do `curl`), que também recusa `Settings.xml`. Esta segunda fica em `guard.lua`, não no
   loader, e vale desde o início do processo: o build da linha de comando é lido antes
   do boot, e também poderia ser um `Settings.xml`.
 - **Linha de comando**: o PoB vê um `arg` vazio. Ele leria o primeiro argumento como
@@ -36,14 +38,34 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
 
 O `mods` não precisa do motor: o `loader.data` lê só os arquivos de `pob/src/Data`
 pedidos, sem boot, com as mesmas proteções (a linha `#@`, o `print` no stderr e a
-leitura pelo `io.open` vigiado).
+leitura pelo `io.open` vigiado). O `loader.library` carrega do mesmo jeito uma
+biblioteca de `pob/runtime/lua`, como o `sha2` do login.
+
+# Rede
+
+Toda a rede passa pelo `http.lua`, que roda o `curl` como subprocesso. O
+`http.downloader(user_agent)` devolve uma função que recebe o endereço e os parâmetros do
+`launch:DownloadPage` do PoB e, em vez de chamar um callback, retorna o que o callback
+receberia.
+
+- Um pedido com cabeçalho ou corpo só vai para `https://www.pathofexile.com/`, porque é
+  neles que o token viaja. Sem nenhum dos dois, vai para qualquer endereço `https`.
+- Ao contrário do PoB, não segue redirecionamentos: um deles poderia levar o token a
+  outro site.
+- O User-Agent é o do PoB, com a versão lida de `pob/manifest.xml`. No cache do PoB que a
+  esteira usa esse arquivo não existe, e a versão vira `?`, como no `Launch.lua`.
+
+Dois módulos de apoio: `shell.lua` roda um script curto de shell e devolve a saída ou o
+motivo da falha, e `finally.lua` roda uma limpeza mesmo quando a ação falha ou leva
+Ctrl-C.
 
 Ficam para a busca no trade, ainda não implementados:
 
 - **`Inflate`/`Deflate`**: retornam `""` no stub. Implementar com o `lua51-zlib` do
   pacman, não com zlib via FFI.
 - **Rede**: `launch:DownloadPage` usa lcurl dentro de `LaunchSubScript`, que é
-  no-op. Trocar por `curl` como subprocesso.
+  no-op. Ligar ao `http.downloader`, junto com as esperas do limitador de requisições e
+  a nova tentativa depois de um 429.
 - **Corrotinas**: o gerador de query do trade avança em `main.onFrameFuncs`
   ([pipeline de trade](../pob/trade-pipeline.md)); o loader roda `OnFrame` até a
   corrotina terminar.
@@ -61,6 +83,10 @@ sha1/sha2).
 - `lua51-dkjson`, `lua51-filesystem`, `lua51-penlight` e `lua51-argparse`, usados pela
   CLI ([por quê](cli-first.md)). Os três primeiros já vêm como dependências do
   `lua51-busted`.
+- `lua51-socket`, para o login: a volta do navegador, as esperas e o base64. Todo comando
+  precisa dele, porque a CLI carrega os módulos do login ao começar.
+- `curl`, para a [rede](#rede).
+- `openssl`, só nos testes, que conferem o desafio do PKCE com ele.
 - `busted` e `luacheck`, para os [guardrails](../workflow/esteira.md).
 
 # Custo

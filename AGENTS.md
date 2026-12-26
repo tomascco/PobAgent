@@ -25,7 +25,8 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
 - Lint: `luacheck agent`
 - Dependências do sistema (pacman): `luajit`, `lua51-luautf8` (não o
   `lua-luautf8`, que é Lua 5.4), `lua51-dkjson`, `lua51-filesystem`,
-  `lua51-penlight`, `lua51-argparse`, `lua51-busted` (não o `busted`), `luacheck`.
+  `lua51-penlight`, `lua51-argparse`, `lua51-socket`, `curl`, `lua51-busted` (não o
+  `busted`), `luacheck`; só para os testes, `openssl`.
 - Antes de escrever um parser, encoder ou binding de sistema, use a biblioteca que
   já existe: `argparse` para argumentos, `dkjson` para JSON, `lfs` e Penlight (`pl.*`)
   para pastas, caminhos, arquivos e processos, o `xml` do PoB para XML.

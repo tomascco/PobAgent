@@ -36,6 +36,15 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   (sem `--query-only`, enquanto a busca não existe).
 - Códigos do `mods`: `usage`, `pob_missing`, `unknown_category` (a mensagem lista as
   categorias) e `pob_data_failed` (um arquivo de dados do PoB não pôde ser lido).
+- Códigos do `login`: `authorization_refused` (o site respondeu que não),
+  `state_mismatch` (a volta do navegador não é deste login), `no_callback_port` (as três
+  portas ocupadas, ou o sistema não dá um socket), `login_timeout`,
+  `token_request_failed` (o site não deu o token), `token_not_stored` (não deu para
+  gravar, ou outro `pob-agent` segura o lock), `no_home`, `no_random_source`,
+  `pob_missing` e `pob_library_failed` (a biblioteca de SHA-256 do PoB não carregou).
+  `login_required` (sem sessão, ou o site recusou renovar) sai de quem pede o token, que
+  será a busca; o `login` não o devolve.
+- Ctrl-C no `login`: saída diferente de zero, `interrupted!` no stderr e nenhum JSON.
 - Números saem com precisão total; `"inf"`, `"-inf"` e `"nan"` são strings, porque o
   JSON não tem esses valores.
 
@@ -76,4 +85,9 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `fullDpsSource` (`fullDps` ou `mainSkill`) aparece quando o FullDPS entra nos pesos:
   sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `constraints`,
   `limit` e `league` são validados, mas não têm efeito aqui.
-- `login`: o fluxo OAuth ([login](trade-auth.md)).
+- `login [--status]`: o fluxo OAuth ([login](trade-auth.md)). Escreve no stderr o
+  endereço para abrir e espera o navegador por 300 s, valor fixo. A saída é `{"session",
+  "expiresAt"}`, com `session` igual a `valid`, `expired` ou `none`; com `none` não há
+  `expiresAt`. O `--status` só lê a sessão guardada, sem rede, e sai com 0 nos três
+  casos. `expired` conta a partir de 60 s antes do fim, e a próxima busca renova a sessão
+  sozinha.
