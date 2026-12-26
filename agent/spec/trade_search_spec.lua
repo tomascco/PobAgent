@@ -3,147 +3,27 @@ local dir = require("pl.dir")
 local path = require("pl.path")
 local tablex = require("pl.tablex")
 local support = require("support")
-local decode, error_of, on_cleanup = support.decode, support.error_of, support.on_cleanup
-
-local access_token = "access0123456789abcdef"
-local refresh_token = "refresh0123456789abcdef"
+local trade_site = require("trade_site")
+local decode, error_of, assert_near = support.decode, support.error_of, support.assert_near
+local access_token, refresh_token = trade_site.access_token, trade_site.refresh_token
+local answer, leagues, recorded_box = trade_site.answer, trade_site.leagues, trade_site.recorded_box
+local ids, found, listing, fetched = trade_site.ids, trade_site.found, trade_site.listing, trade_site.fetched
+local sandbox, search_all, search = trade_site.sandbox, trade_site.search_all, trade_site.search
+local output_of, paths = trade_site.output_of, trade_site.paths
 
 after_each(support.clean_up)
 
--- One answer of the site: a table is written as JSON, a text goes as it is.
-local function answer(body, status, headers)
-	local lines = { "HTTP/2 " .. (status or 200) .. " ", "content-type: application/json" }
-	for _, header in ipairs(headers or {}) do
-		lines[#lines + 1] = header
-	end
-	return { response = table.concat(lines, "\r\n") .. "\r\n\r\n"
-		.. (type(body) == "table" and dkjson.encode(body) or body) }
-end
-
-local leagues = answer({ result = {
-	{ id = "Old League", realm = "pc", text = "Old League" },
-	{ id = "Rise of Tests", realm = "poe2", text = "Rise of Tests" },
-	{ id = "Standard", realm = "poe2", text = "Standard" },
-} })
-
--- A response of the real site, recorded on 2026-12-26 without what identifies the sellers.
-local function recorded(name)
-	return { response = support.read(support.root .. "/agent/spec/fixtures/trade/" .. name .. ".http") }
-end
-
--- The ids "<prefix>1" to "<prefix><count>".
-local function ids(count, prefix)
-	local list = {}
-	for index = 1, count do
-		list[index] = (prefix or "item") .. index
-	end
-	return list
-end
-
--- The answer to a search that found the ids, or `total` when there are more.
-local function found(list, total, id)
-	return answer({ id = id or "Query1", total = total or #list,
-		result = setmetatable(list, { __jsontype = "array" }) })
-end
-
--- A listing as the site gives it, of a ring whose life is `life`.
-local function listing(id, life)
-	return {
-		id = id,
-		listing = {
-			account = { name = "Seller of " .. id },
-			price = { type = "~b/o", amount = 1.5, currency = "divine" },
-		},
-		item = {
-			rarity = "Rare", name = "Doom Loop", typeLine = "Sapphire Ring", ilvl = 80,
-			implicitMods = { { description = "+25% to [Resistances|Cold Resistance]" } },
-			explicitMods = { { description = "+" .. (life or 50) .. " to maximum Life" } },
-			pseudoMods = { { description = "Sum: 90.5" } },
-		},
-	}
-end
-
--- The answer to a fetch of the ids.
-local function fetched(list)
-	local result = {}
-	for index, id in ipairs(list) do
-		result[index] = listing(id)
-	end
-	return answer({ result = result })
-end
-
--- A home folder with a session that ends in that many seconds, or with none for false,
--- and a `curl` with the given answers.
-local function sandbox(answers, seconds)
-	local folder = support.temp_dir(on_cleanup)
-	local config = folder .. "/home/.config/pob-agent"
-	support.mkdir(config)
-	if seconds ~= false then
-		support.write(config .. "/token.json", dkjson.encode({
-			accessToken = access_token,
-			refreshToken = refresh_token,
-			expiresAt = os.time() + (seconds or 3600),
-		}))
-	end
-	for call, given in ipairs(answers) do
-		answers[call] = tablex.merge(given, { before = "date +%s.%N >$call.time" }, true)
-	end
-	local curl = support.fake_curl(folder .. "/curl", answers)
-	return {
-		curl = curl,
-		folder = folder,
-		env = { HOME = folder .. "/home", PATH = curl.path },
-		-- When a call to curl was made, in seconds.
-		sent_at = function(call)
-			return tonumber(support.read(folder .. "/curl/" .. call .. ".time"))
-		end,
-	}
-end
-
--- Runs one search per case, `{ box, fields }`: `fields` is the rest of the request, as
--- JSON text, and may name another slot. No run may show the token.
-local function search_all(cases)
-	local runs = {}
-	for index, case in ipairs(cases) do
-		local request = case[1].folder .. "/request.json"
-		local fields = case[2] or ""
-		if not fields:find('"slot"', 1, true) then
-			fields = '"slot": "Ring 1"' .. (fields ~= "" and ", " .. fields or "")
-		end
-		support.write(request, "{" .. fields .. "}")
-		runs[index] = { { "trade", support.fixture, "--request", request }, { env = case[1].env } }
-	end
-	local results = support.run_all(runs)
-	for index, result in ipairs(results) do
-		support.assert_hidden({ access_token, refresh_token }, result, cases[index][1].curl.requests())
-	end
-	return results
-end
-
-local function output_of(result)
-	assert.are.equal(0, result.code, result.stdout .. result.stderr)
-	return decode(result.stdout)
-end
-
--- The output of one search that must succeed, and what it wrote on standard error.
-local function search(box, fields)
-	local result = search_all({ { box, fields } })[1]
-	return output_of(result), result.stderr
-end
-
--- The addresses asked for, without the site's.
-local function paths(box)
-	local list = {}
-	for index, request in ipairs(box.curl.requests()) do
-		list[index] = request.options.url:gsub("^https://www%.pathofexile%.com/", "")
-	end
-	return list
-end
-
 local search_path = "api/trade2/search/poe2/Rise%20of%20Tests"
 
+-- The counts of a search whose listings all fit the slot.
+local function assert_counts(found_count, fetched_count, counts)
+	assert.are.same({
+		found = found_count, fetched = fetched_count, dropped = { unparsed = 0, wrongSlot = 0 },
+	}, counts)
+end
+
 describe("pob-agent trade", function()
-	it("prints the league, the link to the search, the counts and the listings in the site's order", function()
+	it("prints the league, the link to the search, the counts and the listings", function()
 		local box = sandbox({ leagues, found(ids(12), 240), fetched({ "item2", "item1", unpack(ids(10), 3) }) })
 		local output = search(box)
 		assert.are.equal("gui-build", output.build.name)
@@ -151,11 +31,15 @@ describe("pob-agent trade", function()
 		assert.are.equal("mainSkill", output.fullDpsSource)
 		assert.are.equal("Rise of Tests", output.league)
 		assert.are.equal("https://www.pathofexile.com/trade2/search/poe2/Rise%20of%20Tests/Query1", output.url)
-		assert.are.same({ found = 240, fetched = 10 }, output.counts)
+		assert_counts(240, 10, output.counts)
 		assert.are.equal(10, #output.listings)
 		for index, item in ipairs(output.listings) do
 			assert.are.equal("Seller of item" .. index, item.seller)
 		end
+		local first = output.listings[1]
+		assert.is_number(first.gainPercent)
+		assert.is_truthy(first.changes[1])
+		first.gainPercent, first.changes = nil, nil
 		assert.are.same({
 			item = table.concat({
 				"Rarity: Rare", "Doom Loop", "Sapphire Ring", "Item Level: 80", "Implicits: 1",
@@ -163,7 +47,7 @@ describe("pob-agent trade", function()
 			}, "\n"),
 			price = { amount = 1.5, currency = "divine" },
 			seller = "Seller of item1",
-		}, output.listings[1])
+		}, first)
 
 		assert.are.same({
 			"api/trade2/data/leagues",
@@ -181,13 +65,18 @@ describe("pob-agent trade", function()
 	end)
 
 	it("reads the recorded responses of the real site", function()
-		local function real_box(name)
-			return sandbox({ recorded("leagues"), recorded(name .. "-search"), recorded(name .. "-fetch") })
+		local function listing_of(output, name)
+			for _, listing_found in ipairs(output.listings) do
+				if listing_found.item:find(name, 1, true) then
+					return listing_found
+				end
+			end
+			error("no listing of" .. name)
 		end
 		local results = search_all({
-			{ real_box("ring") },
-			{ real_box("weapon"), '"slot": "Weapon 1"' },
-			{ real_box("corrupted-ring"), '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
+			{ recorded_box("ring") },
+			{ recorded_box("weapon"), fields = '"slot": "Weapon 1"' },
+			{ recorded_box("corrupted-ring"), fields = '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
 		})
 		local ring, weapon, corrupted = output_of(results[1]), output_of(results[2]), output_of(results[3])
 		for _, output in ipairs({ ring, weapon, corrupted }) do
@@ -199,11 +88,10 @@ describe("pob-agent trade", function()
 			end
 		end
 		assert.are.equal(2000, ring.counts.found)
-		assert.are.same({ amount = 625, currency = "divine" }, ring.listings[1].price)
-		assert.is_truthy(ring.listings[1].item:find("\nArmageddon Band\nGold Ring\n", 1, true))
+		assert.are.same({ amount = 625, currency = "divine" }, listing_of(ring, "\nArmageddon Band\nGold Ring\n").price)
 		assert.are.equal("Weapon 1", weapon.slot)
-		assert.is_truthy(weapon.listings[1].item:find("\nAgony Gnarl\nSiphoning Wand\n", 1, true))
-		assert.are.equal("perfect-chaos-orb", weapon.listings[3].price.currency)
+		assert.are.same({ amount = 125, currency = "perfect-chaos-orb" },
+			listing_of(weapon, "\nDemon Barb\nDueling Wand\n").price)
 		for _, listing_found in ipairs(corrupted.listings) do
 			assert.is_truthy(listing_found.item:find("Corrupted$"))
 		end
@@ -213,9 +101,9 @@ describe("pob-agent trade", function()
 		local named = sandbox({ leagues, found(ids(12)), fetched(ids(10)) })
 		local unknown, other_game = sandbox({ leagues }), sandbox({ leagues })
 		local results = search_all({
-			{ named, '"league": "Standard"' },
-			{ unknown, '"league": "Nowhere"' },
-			{ other_game, '"league": "Old League"' },
+			{ named, fields = '"league": "Standard"' },
+			{ unknown, fields = '"league": "Nowhere"' },
+			{ other_game, fields = '"league": "Old League"' },
 		})
 		assert.are.equal("Standard", output_of(results[1]).league)
 		assert.are.equal("api/trade2/search/poe2/Standard", paths(named)[2])
@@ -232,10 +120,10 @@ describe("pob-agent trade", function()
 		local many = sandbox({ leagues, found(all, 900), fetched({ unpack(all, 1, 10) }),
 			fetched({ unpack(all, 11, 20) }), fetched({ unpack(all, 21, 25) }) })
 		local one = sandbox({ leagues, found(all, 900), fetched(ids(1)) })
-		local results = search_all({ { many, '"limit": 25' }, { one, '"limit": 1' } })
+		local results = search_all({ { many, fields = '"limit": 25' }, { one, fields = '"limit": 1' } })
 
 		local output = output_of(results[1])
-		assert.are.same({ found = 900, fetched = 25 }, output.counts)
+		assert_counts(900, 25, output.counts)
 		for index = 1, 25 do
 			assert.are.equal("Seller of item" .. index, output.listings[index].seller)
 		end
@@ -256,17 +144,13 @@ describe("pob-agent trade", function()
 		return list
 	end
 
-	local function assert_near(expected, value)
-		assert.is_true(math.abs(expected - value) < 1e-6 * math.max(1, math.abs(expected)), value .. " is not " .. expected)
-	end
-
 	it("lowers the minimum weight and searches again when it finds too few", function()
 		local box = sandbox({ leagues, found(ids(3), nil, "First"), found(ids(20), nil, "Second"), fetched(ids(10)) })
 		local output = search(box)
 		local sent = minimums(box)
 		assert.are.equal(2, #sent)
 		assert_near(sent[1] / 2, sent[2])
-		assert.are.same({ found = 20, fetched = 10 }, output.counts)
+		assert_counts(20, 10, output.counts)
 		assert.is_truthy(output.url:find("/Second$"), output.url)
 	end)
 
@@ -278,7 +162,7 @@ describe("pob-agent trade", function()
 		assert.are.equal(2, #sent)
 		-- 90.5 is the weight of the first listing.
 		assert_near((sent[1] + 90.5) / 2, sent[2])
-		assert.are.same({ found = 40, fetched = 10 }, output.counts)
+		assert_counts(40, 10, output.counts)
 		assert.are.equal("Seller of best1", output.listings[1].seller)
 		assert.is_truthy(output.url:find("/Second$"), output.url)
 	end)
@@ -286,14 +170,14 @@ describe("pob-agent trade", function()
 	it("prints an empty list when nothing is found", function()
 		local nothing = found({}, 0, "Empty")
 		local output = search(sandbox({ leagues, nothing, nothing, nothing, nothing, nothing }))
-		assert.are.same({ found = 0, fetched = 0 }, output.counts)
+		assert_counts(0, 0, output.counts)
 		assert.are.same({}, output.listings)
 		assert.is_truthy(output.url:find("/Empty$"), output.url)
 	end)
 
 	it("does not search again when it finds exactly as many as the limit", function()
 		local box = sandbox({ leagues, found(ids(3)), fetched(ids(3)) })
-		assert.are.same({ found = 3, fetched = 3 }, search(box, '"limit": 3').counts)
+		assert_counts(3, 3, search(box, '"limit": 3').counts)
 		assert.are.equal(3, #paths(box))
 	end)
 
@@ -307,7 +191,11 @@ describe("pob-agent trade", function()
 		local ran_out = sandbox({ leagues, found(ids(2)), gone_and("item2") })
 		local too_many = sandbox({ leagues, found(ids(100), 10000), gone_and(), fetched({ "item2" }),
 			found(ids(40, "best")), fetched({ "best1" }) })
-		local results = search_all({ { replaced, '"limit": 2' }, { ran_out, '"limit": 2' }, { too_many, '"limit": 1' } })
+		local results = search_all({
+			{ replaced, fields = '"limit": 2' },
+			{ ran_out, fields = '"limit": 2' },
+			{ too_many, fields = '"limit": 1' },
+		})
 		local function sellers(result)
 			return tablex.imap(function(item)
 				return item.seller
@@ -316,7 +204,7 @@ describe("pob-agent trade", function()
 		assert.are.same({ "Seller of item2", "Seller of item3" }, sellers(results[1]))
 		assert.are.equal("api/trade2/fetch/item3?query=Query1", paths(replaced)[4])
 		assert.are.same({ "Seller of item2" }, sellers(results[2]))
-		assert.are.same({ found = 2, fetched = 1 }, output_of(results[2]).counts)
+		assert_counts(2, 1, output_of(results[2]).counts)
 		assert.are.same({ "Seller of best1" }, sellers(results[3]))
 	end)
 end)

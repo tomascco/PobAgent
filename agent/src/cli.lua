@@ -2,6 +2,7 @@
 -- document. A future MCP server would be another layer at this same level.
 local argparse = require("argparse")
 local build_input = require("build_input")
+local evaluation = require("evaluation")
 local http = require("http")
 local json = require("json")
 local loader = require("loader")
@@ -246,6 +247,11 @@ local function run_trade(args, root)
 		result, search_err = search_trade(result, request, root, record)
 		if not result then
 			return fail(search_err.code, search_err.message, 1)
+		end
+		local judge_err
+		result, judge_err = evaluation.judge(build, result, request)
+		if not result then
+			return fail(judge_err.code, judge_err.message, 1)
 		end
 	end
 	result.build = { name = input.name }

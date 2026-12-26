@@ -36,8 +36,9 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `--query-only`: `login_required` (sem sessão, ou o site recusou renovar ou respondeu
   401), `network_failed`, `site_error` (o site respondeu com erro), `invalid_response`
   (resposta que não dá para entender), `rate_limited` (cinco 429 seguidos no mesmo pedido;
-  o limite é nosso) e `record_failed` (não deu para gravar as respostas). Uma liga que não
-  existe é `invalid_request`, e a mensagem lista as válidas.
+  o limite é nosso), `record_failed` (não deu para gravar as respostas) e
+  `evaluation_failed` (erro do PoB ao avaliar um anúncio; um só encerra a busca inteira).
+  Uma liga que não existe é `invalid_request`, e a mensagem lista as válidas.
 - Códigos do `mods`: `usage`, `pob_missing`, `unknown_category` (a mensagem lista as
   categorias) e `pob_data_failed` (um arquivo de dados do PoB não pôde ser lido).
 - Códigos do `login`: `authorization_refused` (o site respondeu que não),
@@ -82,10 +83,22 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   categoria.
 - `trade <build> --request <arquivo|->`: a busca ([padrões](trade-search-defaults.md),
   [restrições](defense-constraints.md)). A saída é `{"build", "slot", "league", "url",
-  "counts", "listings", "fullDpsSource"}`: `url` abre a busca no site, `counts` tem `found`
-  e `fetched`, e cada anúncio tem `item` (o texto do item), `price` (`amount` e `currency`,
-  como anunciado) e `seller`, na ordem do site. Ainda não avalia os anúncios no build, e
-  `constraints` é validado mas não tem efeito.
+  "counts", "listings", "fullDpsSource"}`: `url` abre a busca no site e `counts` tem `found`,
+  `fetched` e `dropped`, com os anúncios descartados por motivo: `unparsed` (o PoB não
+  entende o item) e `wrongSlot` (não cabe no slot). Cada anúncio tem `item` (o texto do
+  item), `price` (`amount` e `currency`, como anunciado), `seller` e a avaliação no build:
+  - `gainPercent`: o ganho ponderado que a GUI mostra. Os anúncios saem do maior para o
+    menor, com os negativos; empate fica na ordem do site, e um ganho `"nan"` vai para o
+    fim.
+  - `changes`: todo stat que muda, por menor que seja a diferença, como `{"kind", "stat",
+    "before", "after"}`. O `kind` é o do `stats --check` (`player`, `minion` ou `fullDps`,
+    este também com `skillPart` e `source`). Um valor que só existe de um lado falta no
+    outro.
+  - `unmet`: o que o build deixa de atender com o item, entre `Spirit`, `Strength`,
+    `Dexterity` e `Intelligence`. Só aparece quando há algum, e o que já faltava antes da
+    troca não conta.
+
+  `constraints` é validado mas ainda não tem efeito.
   Com `--query-only`, imprime a query sem usar a rede nem o login: `{"build", "slot",
   "query", "mods", "statWeights", "fullDpsSource"}`. Cada item de `mods` tem `tradeId`, `text`, `weight` e
   `contribution`, em ordem de contribuição, e só entram os que couberam na query.

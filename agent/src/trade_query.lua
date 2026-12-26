@@ -40,8 +40,8 @@ local function searchable_slots(items_tab, helpers)
 end
 
 -- PoB's own entries for the requested stats: some carry a transform, for stats
--- where lower is better.
-local function resolve_weights(requested)
+-- where lower is better. Returns nil and the error for a stat that PoB does not know.
+function trade_query.resolve_weights(requested)
 	local known, names = {}, {}
 	for _, entry in ipairs(data.powerStatList) do
 		if entry.stat then
@@ -249,7 +249,7 @@ function trade_query.build(build, request, mod_files)
 		return invalid("unknown or unsupported 'slot' '" .. request.slot .. "'; slots: "
 			.. table.concat(slot_names, ", "))
 	end
-	local weights, weights_err = resolve_weights(request.statWeights)
+	local weights, weights_err = trade_query.resolve_weights(request.statWeights)
 	if not weights then
 		return nil, weights_err
 	end

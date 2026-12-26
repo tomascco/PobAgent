@@ -1,0 +1,149 @@
+-- The trade site as the specs see it: its answers, a `curl` that gives them and the runs
+-- of `pob-agent trade` against it. A spec that uses it needs `after_each(support.clean_up)`.
+local dkjson = require("dkjson")
+local luassert = require("luassert")
+local tablex = require("pl.tablex")
+local support = require("support")
+
+local trade_site = {}
+
+trade_site.access_token = "access0123456789abcdef"
+trade_site.refresh_token = "refresh0123456789abcdef"
+
+-- One answer of the site: a table is written as JSON, a text goes as it is.
+function trade_site.answer(body, status, headers)
+	local lines = { "HTTP/2 " .. (status or 200) .. " ", "content-type: application/json" }
+	for _, header in ipairs(headers or {}) do
+		lines[#lines + 1] = header
+	end
+	return { response = table.concat(lines, "\r\n") .. "\r\n\r\n"
+		.. (type(body) == "table" and dkjson.encode(body) or body) }
+end
+
+trade_site.leagues = trade_site.answer({ result = {
+	{ id = "Old League", realm = "pc", text = "Old League" },
+	{ id = "Rise of Tests", realm = "poe2", text = "Rise of Tests" },
+	{ id = "Standard", realm = "poe2", text = "Standard" },
+} })
+
+-- A response of the real site, recorded on 2026-12-26 without what identifies the sellers.
+function trade_site.recorded(name)
+	return { response = support.read(support.root .. "/agent/spec/fixtures/trade/" .. name .. ".http") }
+end
+
+-- The ids "<prefix>1" to "<prefix><count>".
+function trade_site.ids(count, prefix)
+	local list = {}
+	for index = 1, count do
+		list[index] = (prefix or "item") .. index
+	end
+	return list
+end
+
+-- The answer to a search that found the ids, or `total` when there are more.
+function trade_site.found(list, total, id)
+	return trade_site.answer({ id = id or "Query1", total = total or #list,
+		result = setmetatable(list, { __jsontype = "array" }) })
+end
+
+-- A listing as the site gives it, of a ring. `item` replaces some of the item's fields.
+function trade_site.listing(id, item)
+	return {
+		id = id,
+		listing = {
+			account = { name = "Seller of " .. id },
+			price = { type = "~b/o", amount = 1.5, currency = "divine" },
+		},
+		item = tablex.merge({
+			rarity = "Rare", name = "Doom Loop", typeLine = "Sapphire Ring", ilvl = 80,
+			implicitMods = { { description = "+25% to [Resistances|Cold Resistance]" } },
+			explicitMods = { { description = "+50 to maximum Life" } },
+			pseudoMods = { { description = "Sum: 90.5" } },
+		}, item or {}, true),
+	}
+end
+
+-- The answer to a fetch of the listings, each given whole or by its id.
+function trade_site.fetched(list)
+	return trade_site.answer({ result = tablex.imap(function(given)
+		return type(given) == "table" and given or trade_site.listing(given)
+	end, list) })
+end
+
+-- A home folder with a session that ends in that many seconds, or with none for false,
+-- and a `curl` with the given answers.
+function trade_site.sandbox(answers, seconds)
+	local folder = support.temp_dir(support.on_cleanup)
+	local config = folder .. "/home/.config/pob-agent"
+	support.mkdir(config)
+	if seconds ~= false then
+		support.write(config .. "/token.json", dkjson.encode({
+			accessToken = trade_site.access_token,
+			refreshToken = trade_site.refresh_token,
+			expiresAt = os.time() + (seconds or 3600),
+		}))
+	end
+	for call, given in ipairs(answers) do
+		answers[call] = tablex.merge(given, { before = "date +%s.%N >$call.time" }, true)
+	end
+	local curl = support.fake_curl(folder .. "/curl", answers)
+	return {
+		curl = curl,
+		folder = folder,
+		env = { HOME = folder .. "/home", PATH = curl.path },
+		-- When a call to curl was made, in seconds.
+		sent_at = function(call)
+			return tonumber(support.read(folder .. "/curl/" .. call .. ".time"))
+		end,
+	}
+end
+
+-- The sandbox of a recorded search.
+function trade_site.recorded_box(name)
+	return trade_site.sandbox({ trade_site.recorded("leagues"), trade_site.recorded(name .. "-search"),
+		trade_site.recorded(name .. "-fetch") })
+end
+
+-- Runs one search per case, `{ box, fields = , build = }`: `fields` is the rest of the
+-- request, as JSON text, and may name another slot; `build` is the fixture unless given.
+-- `exe` is another executable to run. No run may show the token.
+function trade_site.search_all(cases, exe)
+	local runs = {}
+	for index, case in ipairs(cases) do
+		local request = case[1].folder .. "/request.json"
+		local fields = case.fields or ""
+		if not fields:find('"slot"', 1, true) then
+			fields = '"slot": "Ring 1"' .. (fields ~= "" and ", " .. fields or "")
+		end
+		support.write(request, "{" .. fields .. "}")
+		runs[index] = { { "trade", case.build or support.fixture, "--request", request }, { env = case[1].env, exe = exe } }
+	end
+	local results = support.run_all(runs)
+	for index, result in ipairs(results) do
+		support.assert_hidden({ trade_site.access_token, trade_site.refresh_token }, result,
+			cases[index][1].curl.requests())
+	end
+	return results
+end
+
+function trade_site.output_of(result)
+	luassert.are.equal(0, result.code, result.stdout .. result.stderr)
+	return support.decode(result.stdout)
+end
+
+-- The output of one search that must succeed, and what it wrote on standard error.
+function trade_site.search(box, fields)
+	local result = trade_site.search_all({ { box, fields = fields } })[1]
+	return trade_site.output_of(result), result.stderr
+end
+
+-- The addresses asked for, without the site's.
+function trade_site.paths(box)
+	local list = {}
+	for index, request in ipairs(box.curl.requests()) do
+		list[index] = request.options.url:gsub("^https://www%.pathofexile%.com/", "")
+	end
+	return list
+end
+
+return trade_site
