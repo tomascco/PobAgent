@@ -107,21 +107,10 @@ local function create_token_file(folder)
 	return (created:gsub("\n$", ""))
 end
 
--- Writes over the start of a file, whose other bytes stay as they are.
-local function write_over(path, text)
-	local output, err = guard.open_for_writing(path, "r+")
-	if not output then
-		return nil, err
-	end
-	local written, write_err = output:write(text)
-	local closed, close_err = output:close()
-	return written and closed, write_err or close_err
-end
-
 -- Takes the room for the tokens in the file from create_token_file(). The blanks that
 -- the tokens do not cover may follow a JSON document.
 local function reserve(folder, created)
-	local ok, err = write_over(created, (" "):rep(reserved_size))
+	local ok, err = guard.write(created, (" "):rep(reserved_size), "r+")
 	if not ok then
 		return not_stored(folder, err)
 	end
@@ -131,7 +120,7 @@ end
 -- Writes the tokens to the reserved file and puts it in place of the token's in one step,
 -- so that there is never a half-written one.
 local function store_tokens(folder, created, tokens)
-	local ok, err = write_over(created, json.encode(tokens) .. "\n")
+	local ok, err = guard.write(created, json.encode(tokens) .. "\n", "r+")
 	if ok then
 		ok, err = os.rename(created, token_path(folder))
 	end

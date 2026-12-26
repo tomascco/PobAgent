@@ -58,27 +58,28 @@ local function check_response(response, download_err)
 end
 
 -- Sends a request as PoB gave it to launch:DownloadPage. Returns the response, without the
--- token wherever the site repeated it, and PoB's message when it failed.
-local function download(network, token, page)
-	local response, download_err = network.download(page.url, page.params)
+-- token wherever the site repeated it, and PoB's message for a status that is not 200; or
+-- nil twice and the error.
+local function download(network, token, request)
+	local response, message = network.download(request.url, request.params)
 	local function hide_token(text)
 		return (text:gsub(utils.escape(token), "[token]"))
 	end
 	response.header = hide_token(response.header)
 	response.body = hide_token(response.body)
 	if network.record and response.status then
-		local recorded, record_err = network.record(page.kind, response)
+		local recorded, record_err = network.record(request.kind, response)
 		if not recorded then
-			return nil, record_err
+			return nil, nil, record_err
 		end
 	end
-	local usable, response_err = check_response(response, download_err)
+	local usable, response_err = check_response(response, message)
 	if not usable then
-		return nil, response_err
+		return nil, nil, response_err
 	end
 	-- PoB looks for this header as HTTP/1.1 writes it.
 	response.header = response.header:gsub("\nretry%-after:", "\nRetry-After:")
-	return response, download_err
+	return response, message
 end
 
 -- The queued request that can go first, as its kind (the name of its queue), when it may be
@@ -123,21 +124,24 @@ local function send_next(requests, network)
 		return nil, token_err
 	end
 	main.api.authToken = token
-	local page
+	local sent
 	launch.DownloadPage = function(_, url, callback, params)
-		page = { kind = request.kind, url = url, callback = callback, params = params }
+		sent = { kind = request.kind, url = url, callback = callback, params = params }
 	end
 	requests:ProcessQueue()
-	if not page then
+	if not sent then
 		-- The clock that PoB reads has not reached the time yet.
 		return true
 	end
-	local response, download_err = download(network, token, page)
+	local response, message, err = download(network, token, sent)
 	if not response then
-		return nil, download_err
+		return nil, err
 	end
-	local understood, callback_err = pcall(page.callback, response, download_err)
-	return understood, not understood and select(2, unexpected(callback_err)) or nil
+	local understood, callback_err = pcall(sent.callback, response, message)
+	if not understood then
+		return unexpected(callback_err)
+	end
+	return true
 end
 
 -- Runs an action that queues requests and sends them until it calls the function it is
@@ -167,7 +171,8 @@ end
 -- PoB's object that talks to the site, for a search of up to `limit` listings.
 local function new_requests(limit)
 	local requests = new("TradeQueryRequests"):TradeQueryRequests()
-	requests.maxFetchPerSearch = limit
+	-- PoB searches again unless it finds more than this, and `limit` listings are enough.
+	requests.maxFetchPerSearch = limit - 0.5
 	-- PoB keeps a list of requests under way only for the policies it knows, and fails when
 	-- the site names another.
 	setmetatable(requests.rateLimiter.pendingRequests, { __index = function(pending, policy)
@@ -178,37 +183,31 @@ local function new_requests(limit)
 	requests.requestQueue.leagues = {}
 	requests.rateLimiter.policyNames.leagues = "trade-leagues"
 
-	-- In place of PoB's, which never answers when a listing is gone since the search or when
-	-- there is none to ask for. The listings come in the order of `ids`.
+	-- In place of PoB's, which never answers when a listing is gone since the search. It goes
+	-- on through `ids` until it has enough. The listings come in the order of `ids`.
 	function requests:FetchResults(ids, query_id, callback)
-		local wanted = math.min(#ids, self.maxFetchPerSearch)
-		local pending, by_id = math.ceil(wanted / ids_per_fetch), {}
-		local function finish()
-			local listings = {}
-			for index = 1, wanted do
-				listings[#listings + 1] = by_id[ids[index]]
+		local listings = {}
+		local function fetch_from(first)
+			local last = math.min(first + math.min(limit - #listings, ids_per_fetch) - 1, #ids)
+			if last < first then
+				return callback(listings)
 			end
-			callback(listings)
+			self:FetchResultBlock(self.hostName .. "api/trade2/fetch/" .. table.concat(ids, ",", first, last)
+				.. "?query=" .. query_id, function(block, message)
+				if message then
+					return callback(nil, message)
+				end
+				local by_id = {}
+				for _, listing in ipairs(block) do
+					by_id[listing.id] = listing
+				end
+				for index = first, last do
+					listings[#listings + 1] = by_id[ids[index]]
+				end
+				fetch_from(last + 1)
+			end)
 		end
-		if pending == 0 then
-			return finish()
-		end
-		for first = 1, wanted, ids_per_fetch do
-			local block = table.concat(ids, ",", first, math.min(first + ids_per_fetch - 1, wanted))
-			self:FetchResultBlock(self.hostName .. "api/trade2/fetch/" .. block .. "?query=" .. query_id,
-				function(listings, message)
-					if message then
-						return callback(nil, message)
-					end
-					for _, listing in ipairs(listings) do
-						by_id[listing.id] = listing
-					end
-					pending = pending - 1
-					if pending == 0 then
-						finish()
-					end
-				end)
-		end
+		fetch_from(1)
 	end
 	return requests
 end
@@ -245,7 +244,8 @@ local function choose_league(leagues, asked)
 end
 
 -- Searches and fetches the listings, with PoB raising or lowering the minimum weight of the
--- query and searching again. Returns the listings and the site's answer to the last search.
+-- query and searching again. Returns the listings and the site's answer to the last search, or
+-- nil twice and the error.
 local function find_listings(requests, network, league, query)
 	local last_search
 	local perform = requests.PerformSearch
@@ -265,9 +265,9 @@ local function find_listings(requests, network, league, query)
 		end)
 	end)
 	if not listings then
-		return nil, err
+		return nil, nil, err
 	elseif type(last_search.id) ~= "string" or type(last_search.total) ~= "number" then
-		return unexpected("the search has no id or no total")
+		return nil, unexpected("the search has no id or no total")
 	end
 	return listings, last_search
 end
@@ -287,9 +287,9 @@ function trade_search.run(query, options, network)
 	if not league then
 		return nil, league_err
 	end
-	local found, search = find_listings(requests, network, league, query)
+	local found, search, search_err = find_listings(requests, network, league, query)
 	if not found then
-		return nil, search
+		return nil, search_err
 	end
 	local listings = {}
 	for index, listing in ipairs(found) do

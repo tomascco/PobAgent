@@ -118,6 +118,11 @@ local function run_mods(args, root)
 	return 0
 end
 
+-- What sends the requests, under PoB's name and version.
+local function downloader(root)
+	return http.downloader("Path of Building/" .. loader.version(root))
+end
+
 -- Boots PoB for the build named on the command line. Returns PoB's handle (`pob`),
 -- the build's file (`input`) and its parsed Build element (`element`).
 local function open_build(argument, root)
@@ -188,7 +193,7 @@ end
 
 -- Runs the generated query on the trade site. `record` is what open_recorder() returned.
 local function search_trade(generated, request, root, record)
-	local download = http.downloader("Path of Building/" .. loader.version(root))
+	local download = downloader(root)
 	local result, err = trade_search.run(generated.query, request, {
 		download = download,
 		record = record,
@@ -253,7 +258,7 @@ local function sign_in(root)
 		return nil, sha2_err
 	end
 	return session.login({
-		download = http.downloader("Path of Building/" .. loader.version(root)),
+		download = downloader(root),
 		sha2 = sha2,
 		timeout = login_timeout,
 		announce = function(address)

@@ -3,23 +3,12 @@ local dir = require("pl.dir")
 local path = require("pl.path")
 local tablex = require("pl.tablex")
 local support = require("support")
-local decode = support.decode
+local decode, error_of, on_cleanup = support.decode, support.error_of, support.on_cleanup
 
 local access_token = "access0123456789abcdef"
 local refresh_token = "refresh0123456789abcdef"
 
--- What to undo after each test: busted runs only the last `finally` of a test.
-local cleanups = {}
-local function on_cleanup(cleanup)
-	cleanups[#cleanups + 1] = cleanup
-end
-
-after_each(function()
-	for _, cleanup in ipairs(cleanups) do
-		cleanup()
-	end
-	cleanups = {}
-end)
+after_each(support.clean_up)
 
 -- One answer of the site: a table is written as JSON, a text goes as it is.
 local function answer(body, status, headers)
@@ -132,11 +121,6 @@ end
 local function output_of(result)
 	assert.are.equal(0, result.code, result.stdout .. result.stderr)
 	return decode(result.stdout)
-end
-
-local function error_of(result)
-	assert.are.equal(1, result.code, result.stdout .. result.stderr)
-	return decode(result.stdout).error
 end
 
 -- The output of one search that must succeed, and what it wrote on standard error.
@@ -276,17 +260,33 @@ describe("pob-agent trade", function()
 		assert.is_truthy(output.url:find("/Empty$"), output.url)
 	end)
 
-	it("skips the listings that are gone since the search", function()
-		local gone = answer('{"result": [null, ' .. dkjson.encode(listing("item2")) .. "]}")
-		local all_gone = answer('{"result": [null]}')
-		local results = search_all({
-			{ sandbox({ leagues, found(ids(5)), gone }), '"limit": 2' },
-			{ sandbox({ leagues, found(ids(5)), all_gone }), '"limit": 1' },
-		})
-		local output = output_of(results[1])
-		assert.are.same({ found = 5, fetched = 1 }, output.counts)
-		assert.are.equal("Seller of item2", output.listings[1].seller)
-		assert.are.same({}, output_of(results[2]).listings)
+	it("does not search again when it finds exactly as many as the limit", function()
+		local box = sandbox({ leagues, found(ids(3)), fetched(ids(3)) })
+		assert.are.same({ found = 3, fetched = 3 }, search(box, '"limit": 3').counts)
+		assert.are.equal(3, #paths(box))
+	end)
+
+	it("takes the next listings in place of those gone since the search", function()
+		local function gone_and(...)
+			return answer('{"result": [null' .. table.concat(tablex.imap(function(id)
+				return "," .. dkjson.encode(listing(id))
+			end, { ... })) .. "]}")
+		end
+		local replaced = sandbox({ leagues, found(ids(5)), gone_and("item2"), fetched({ "item3" }) })
+		local ran_out = sandbox({ leagues, found(ids(2)), gone_and("item2") })
+		local too_many = sandbox({ leagues, found(ids(100), 10000), gone_and(), fetched({ "item2" }),
+			found(ids(40, "best")), fetched({ "best1" }) })
+		local results = search_all({ { replaced, '"limit": 2' }, { ran_out, '"limit": 2' }, { too_many, '"limit": 1' } })
+		local function sellers(result)
+			return tablex.imap(function(item)
+				return item.seller
+			end, output_of(result).listings)
+		end
+		assert.are.same({ "Seller of item2", "Seller of item3" }, sellers(results[1]))
+		assert.are.equal("api/trade2/fetch/item3?query=Query1", paths(replaced)[4])
+		assert.are.same({ "Seller of item2" }, sellers(results[2]))
+		assert.are.same({ found = 2, fetched = 1 }, output_of(results[2]).counts)
+		assert.are.same({ "Seller of best1" }, sellers(results[3]))
 	end)
 end)
 
@@ -400,8 +400,7 @@ describe("a failure of the search", function()
 
 	it("does not hide a Ctrl-C while curl runs", function()
 		local box = sandbox({ { exit = 130 } })
-		support.write(box.folder .. "/curl/1.before",
-			"kill -INT $(cut -d ' ' -f 4 /proc/$PPID/stat) $PPID; exit 130")
+		support.write(box.folder .. "/curl/1.before", support.interrupt)
 		local result = search_all({ { box } })[1]
 		assert.are_not.equal(0, result.code)
 		assert.are.equal("", result.stdout)

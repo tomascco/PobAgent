@@ -35,13 +35,7 @@ local function write(target, text)
 	if not created then
 		return nil, create_err
 	end
-	local output, open_err = guard.open_for_writing(target)
-	if not output then
-		return nil, open_err
-	end
-	local written, write_err = output:write(text)
-	local closed, close_err = output:close()
-	return written and closed, write_err or close_err
+	return guard.write(target, text)
 end
 
 -- Prepares the folder, made when there is none. Returns a function that records a response
