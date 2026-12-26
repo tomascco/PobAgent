@@ -43,6 +43,31 @@ local function with_item(slot, item, text)
 	return changed
 end
 
+-- The text of an item with that quality in place of its own, if it has one.
+local function with_quality(item, quality)
+	return support.replace(item:gsub("Quality: %d+\n", ""), "Implicits:", "Quality: " .. quality .. "\nImplicits:")
+end
+
+-- An amulet for with_item(), with the lines as its enchantments.
+local function amulet_text(enchantments, name)
+	local lines = { "Rarity: " .. (name and "Unique" or "Rare"), name or "Doom Loop",
+		name and "Stellar Amulet" or "Amber Amulet", "Implicits: " .. #enchantments }
+	for _, line in ipairs(enchantments) do
+		lines[#lines + 1] = "{enchant}" .. line
+	end
+	lines[#lines + 1] = name and "Can have 3 additional Instilled Modifiers" or "+50 to maximum Life"
+	lines[#lines + 1] = "Corrupted"
+	return table.concat(lines, "\n")
+end
+
+-- A listing of an amulet with the lines as its enchantments.
+local function amulet_listing(id, enchantments, fields)
+	return trade_site.listing(id, tablex.merge({ typeLine = "Amber Amulet", implicitMods = {},
+		enchantMods = tablex.imap(function(line)
+			return { description = line }
+		end, enchantments) }, fields or {}, true))
+end
+
 -- What `stats` prints for each of the builds.
 local function stats_of(builds)
 	return tablex.imap(function(result)
@@ -206,7 +231,9 @@ describe("a listing", function()
 			end
 			-- The stats are as PoB computes them in every case.
 			if index ~= 3 then
-				assert.are.same({ kind = "player", stat = "Ward", before = 0, after = 35 }, changes_by_stat(ward).Ward)
+				-- The helmet is judged with 20% quality, which raises its Runic Ward too.
+				local after = index == 2 and 42 or 35
+				assert.are.same({ kind = "player", stat = "Ward", before = 0, after = after }, changes_by_stat(ward).Ward)
 				assert.is_true(changes_by_stat(ward).TotalEHP.after > 2 * changes_by_stat(plain).TotalEHP.after)
 			end
 		end
@@ -256,6 +283,111 @@ describe("a listing", function()
 		assert.are.same({ found = 50, fetched = 4, dropped = { unparsed = 1, wrongSlot = 2 } }, output.counts)
 		assert.are.equal(1, #output.listings)
 		assert.are.equal("Seller of ring", output.listings[1].seller)
+	end)
+
+	it("is judged with 20% quality when its base takes it, it has less and it can still be changed", function()
+		local function with_property(id, quality, fields)
+			local properties = quality and { { name = "[Quality]", values = { { "+" .. quality .. "%", 1 } } } }
+			return trade_site.listing(id, tablex.merge({ typeLine = "Iron Crown", implicitMods = {},
+				properties = properties }, fields or {}, true))
+		end
+		-- The item in the slot has other runes, which are not copied.
+		local runes = { sockets = { { group = 0, type = "rune" } },
+			runeMods = { { description = "+18% to [Resistances|Lightning Resistance]" } } }
+		local wand = { typeLine = "Volatile Wand" }
+		local results = search_all({
+			{ handmade_box({
+				with_property("none"), with_property("some", 12, runes),
+				with_property("full", 20), with_property("more", 25),
+				with_property("corrupted", 12, { corrupted = true }), with_property("mirrored", 12, { mirrored = true }),
+				with_property("sanctified", 12, { sanctified = true }),
+				with_property("corrupted none", nil, { corrupted = true }),
+			}), fields = '"slot": "Helmet"' },
+			{ handmade_box({ with_property("wand", 5, wand) }), fields = '"slot": "Weapon 1"' },
+			{ handmade_box({ with_property("ring", 5, { typeLine = "Sapphire Ring" }) }) },
+		})
+		local helmets = by_seller(output_of(results[1]))
+		assert.are.same({ quality = { before = 0, after = 20 } }, helmets.none.adjusted)
+		assert.are.same({ quality = { before = 12, after = 20 } }, helmets.some.adjusted)
+		assert.are.same({ quality = { before = 5, after = 20 } }, output_of(results[2]).listings[1].adjusted)
+		assert.is_nil(output_of(results[3]).listings[1].adjusted)
+		-- What is printed is the item on sale.
+		assert.is_nil(helmets.none.item:find("Quality", 1, true))
+		assert.is_truthy(helmets.some.item:find("Quality: 12\n", 1, true))
+
+		local judged_with = { none = 20, some = 20, full = 20, more = 25, corrupted = 12, mirrored = 12, sanctified = 12,
+			["corrupted none"] = 0 }
+		local names = tablex.keys(judged_with)
+		local printed = stats_of(tablex.insertvalues({ support.fixture_xml }, tablex.imap(function(name)
+			return with_item("Helmet", with_quality(helmets[name].item, judged_with[name]))
+		end, names)))
+		for index, name in ipairs(names) do
+			assert_changes(printed[1].stats, printed[index + 1].stats, changes_by_stat(helmets[name]))
+			if name ~= "none" and name ~= "some" then
+				assert.is_nil(helmets[name].adjusted, name)
+			end
+		end
+	end)
+
+	it("is judged with the anoint of the item in the slot when it can still be changed", function()
+		local build = with_item("Amulet", amulet_text({ "+13% to Chaos Resistance", "Allocates Pure Energy" }))
+		local own = { "Allocates Beef" }
+		local box = handmade_box({
+			amulet_listing("none", {}), amulet_listing("own", own),
+			amulet_listing("same", { "Allocates Pure Energy" }),
+			amulet_listing("corrupted", own, { corrupted = true }), amulet_listing("mirrored", own, { mirrored = true }),
+			amulet_listing("sanctified", own, { sanctified = true }), amulet_listing("corrupted none", {}, { corrupted = true }),
+		})
+		local output = output_of(search_all({ { box, fields = '"slot": "Amulet"', build = build_file(build) } })[1])
+		local listings = by_seller(output)
+		local anoints = { none = "Pure Energy", own = "Pure Energy", same = "Pure Energy", corrupted = "Beef",
+			mirrored = "Beef", sanctified = "Beef", ["corrupted none"] = false }
+		local names = tablex.keys(anoints)
+		local printed = stats_of(tablex.insertvalues({ build }, tablex.imap(function(name)
+			return with_item("Amulet", amulet_text(anoints[name] and { "Allocates " .. anoints[name] } or {}))
+		end, names)))
+		for index, name in ipairs(names) do
+			assert_changes(printed[1].stats, printed[index + 1].stats, changes_by_stat(listings[name]))
+			local copied = name == "none" or name == "own"
+			assert.are.same(copied and { anoint = { "Pure Energy" } } or nil, listings[name].adjusted, name)
+		end
+		-- The anoints do change the stats, and what is printed is the item on sale.
+		assert.is_true(listings.none.gainPercent > listings["corrupted none"].gainPercent)
+		assert.is_truthy(changes_by_stat(listings.corrupted).Str)
+		assert.is_nil(changes_by_stat(listings.own).Str)
+		assert.is_nil(listings.none.item:find("Allocates", 1, true))
+		assert.is_truthy(listings.own.item:find("Allocates Beef", 1, true))
+	end)
+
+	it("keeps its own anoint when the item in the slot has none, or there is no item", function()
+		local cases = {
+			with_item("Amulet", amulet_text({})),
+			with_item("Amulet", amulet_text({ "+13% to Chaos Resistance" })),
+			support.replace(support.fixture_xml, 'itemId="11" itemPbURL="" name="Amulet"',
+				'itemId="0" itemPbURL="" name="Amulet"'),
+		}
+		local results = search_all(tablex.imap(function(build)
+			return { handmade_box({ amulet_listing("own", { "Allocates Beef" }) }), fields = '"slot": "Amulet"',
+				build = build_file(build) }
+		end, cases))
+		for _, result in ipairs(results) do
+			local listing = output_of(result).listings[1]
+			assert.is_nil(listing.adjusted)
+			assert.is_truthy(changes_by_stat(listing).Str)
+		end
+	end)
+
+	it("gets no more anoints than it can have", function()
+		local build = with_item("Amulet", amulet_text({ "Allocates Pure Energy", "Allocates Beef" }, "Strugglescream"))
+		local box = handmade_box({ amulet_listing("one", {}), amulet_listing("many", {}, {
+			rarity = "Unique", name = "Strugglescream", typeLine = "Stellar Amulet",
+			explicitMods = { { description = "Can have 3 additional Instilled Modifiers" } },
+		}) })
+		local output = output_of(search_all({ { box, fields = '"slot": "Amulet"', build = build_file(build) } })[1])
+		local listings = by_seller(output)
+		assert.are.same({ anoint = { "Pure Energy" } }, listings.one.adjusted)
+		assert.are.same({ anoint = { "Pure Energy", "Beef" } }, listings.many.adjusted)
+		assert.is_nil(changes_by_stat(listings.many).Str)
 	end)
 
 	it("leaves the build file as it was", function()
