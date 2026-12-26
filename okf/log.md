@@ -26,9 +26,9 @@
   ([pipeline de trade](pob/trade-pipeline.md)). As respostas viraram fixtures protegidas.
 - `pob-agent trade` avalia cada anúncio no build: ganho, stats que mudam e requisitos que
   deixam de ser atendidos ([CLI](design/cli-first.md),
-  [calculadora](pob/misc-calculator.md)). O dono decidiu que o amuleto conta com o anoint
-  atual quando ainda aceita um ([saída da busca](design/trade-search-defaults.md)); falta
-  o código.
+  [calculadora](pob/misc-calculator.md)). O dono decidiu que o anúncio conta com o anoint
+  atual e 20% de qualidade quando ainda aceita mudança
+  ([saída da busca](design/trade-search-defaults.md)); falta o código.
 
 # 2026-12-20
 
