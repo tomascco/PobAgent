@@ -1,0 +1,15 @@
+HTTP/2 200 
+date: Sat, 26 Dec 2026 19:49:01 GMT
+content-type: application/json
+server: cloudflare
+x-frame-options: SAMEORIGIN
+strict-transport-security: max-age=63115200; includeSubDomains; preload
+content-encoding: gzip
+vary: accept-encoding
+age: 6253
+last-modified: Sat, 26 Dec 2026 18:05:05 GMT
+expires: Sat, 26 Dec 2026 23:49:01 GMT
+cache-control: public, max-age=14400
+cf-cache-status: HIT
+
+{"result":[{"id":"Conquerors of Wraeclast","realm":"poe2","text":"Conquerors of Wraeclast"},{"id":"HC Conquerors of Wraeclast","realm":"poe2","text":"HC Conquerors of Wraeclast"},{"id":"Standard","realm":"poe2","text":"Standard"},{"id":"Hardcore","realm":"poe2","text":"Hardcore"}]}
