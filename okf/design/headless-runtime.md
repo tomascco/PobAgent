@@ -3,7 +3,7 @@ type: Decision
 title: LuaJIT nativo carregando o PoB headless
 description: A ferramenta roda o motor do PoB em LuaJIT nativo no Linux, sem Wine, e resolve as lacunas do headless no próprio loader.
 tags: [runtime, lua, pob]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Decisão
@@ -34,6 +34,10 @@ diretório de trabalho em `pob/src` (o PoB abre arquivos por caminho relativo, c
 - **Linha de comando**: o PoB vê um `arg` vazio. Ele leria o primeiro argumento como
   link de build para importar.
 
+O `mods` não precisa do motor: o `loader.data` lê só os arquivos de `pob/src/Data`
+pedidos, sem boot, com as mesmas proteções (a linha `#@`, o `print` no stderr e a
+leitura pelo `io.open` vigiado).
+
 Ficam para a busca no trade, ainda não implementados:
 
 - **`Inflate`/`Deflate`**: retornam `""` no stub. Implementar com o `lua51-zlib` do
@@ -54,8 +58,9 @@ sha1/sha2).
   que é para Lua 5.4 e não carrega no LuaJIT. A imagem de testes do PoB usa a
   0.1.6; o pacote é 0.3.0 — a [paridade](../workflow/parity-check.md) pega
   diferenças.
-- `lua51-dkjson`, `lua51-filesystem` e `lua51-penlight`, usados pela CLI
-  ([por quê](cli-first.md)). Já vêm como dependências do `lua51-busted`.
+- `lua51-dkjson`, `lua51-filesystem`, `lua51-penlight` e `lua51-argparse`, usados pela
+  CLI ([por quê](cli-first.md)). Os três primeiros já vêm como dependências do
+  `lua51-busted`.
 - `busted` e `luacheck`, para os [guardrails](../workflow/esteira.md).
 
 # Custo

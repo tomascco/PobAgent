@@ -4,6 +4,10 @@
   ([layout do repositório](design/repository-layout.md)). O build principal do dono
   agora é o `curses` ([entrada do build](design/build-input.md)), que também vira a
   fixture de [paridade](workflow/parity-check.md).
+- `pob-agent mods` acha o id de trade de um mod, e os argumentos passam a ser lidos
+  pelo `lua51-argparse` ([CLI](design/cli-first.md)). O `QueryMods.lua` do PoB não tem
+  os mods de escudos e quase nenhum de quarterstaff; causa e alcance em
+  [pipeline de trade](pob/trade-pipeline.md).
 
 # 2026-12-20
 

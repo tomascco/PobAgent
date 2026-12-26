@@ -1,6 +1,7 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
 -- headless: the working directory it needs, its `#@` first line, its log and
--- its start-up prompt. Everything else talks to the handle returned by boot().
+-- its start-up prompt. Everything else talks to the handle returned by boot(),
+-- or takes a table from data() when PoB does not have to run.
 -- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
@@ -19,6 +20,31 @@ end
 -- those two bytes with a comment so line numbers do not move.
 local function neutralized(text)
 	return (text:gsub("^#@", "--", 1))
+end
+
+-- Reads through io.open, so that the guard sees every PoB file loaded here.
+local function load_neutralized(path)
+	local text, err = file.read(path)
+	if not text then
+		error("cannot open '" .. path .. "': " .. tostring(err))
+	end
+	local chunk, load_err = loadstring(neutralized(text), "@" .. path)
+	if not chunk then
+		error(load_err)
+	end
+	return chunk
+end
+
+-- Standard output holds only the tool's JSON document, so what PoB prints goes
+-- to standard error.
+local function print_to_stderr()
+	print = function(...)
+		local parts = {}
+		for index = 1, select("#", ...) do
+			parts[index] = tostring(select(index, ...))
+		end
+		io.stderr:write(table.concat(parts, "\t"), "\n")
+	end
 end
 
 -- PoB's Main reads Settings.xml (where the GUI keeps its login token) from
@@ -44,12 +70,10 @@ local function take_prompt()
 	return message
 end
 
-function loader.boot(root)
+-- The folder of PoB's sources, or the error to report when it is not there.
+local function find_sources(root)
 	local src = root .. "/pob/src"
-	local runtime = root .. "/pob/runtime/lua"
-	local wrapper = src .. "/HeadlessWrapper.lua"
-
-	local probe = io.open(wrapper, "r")
+	local probe = io.open(src .. "/HeadlessWrapper.lua", "r")
 	if not probe then
 		return nil, {
 			code = "pob_missing",
@@ -57,6 +81,37 @@ function loader.boot(root)
 		}
 	end
 	probe:close()
+	return src
+end
+
+-- Reads some of PoB's plain data files, named as under its Data folder, without
+-- booting PoB. Returns what each file returns, by name.
+function loader.data(root, names)
+	local src, err = find_sources(root)
+	if not src then
+		return nil, err
+	end
+	print_to_stderr()
+	local data = {}
+	for _, name in ipairs(names) do
+		local ok, content = pcall(function()
+			return load_neutralized(src .. "/Data/" .. name .. ".lua")()
+		end)
+		if not ok then
+			return nil, { code = "pob_data_failed", message = "cannot read PoB's data: " .. tostring(content) }
+		end
+		data[name] = content
+	end
+	return data
+end
+
+function loader.boot(root)
+	local src, sources_err = find_sources(root)
+	if not src then
+		return nil, sources_err
+	end
+	local runtime = root .. "/pob/runtime/lua"
+	local wrapper = src .. "/HeadlessWrapper.lua"
 
 	package.path = src .. "/?.lua;" .. runtime .. "/?.lua;" .. runtime .. "/?/init.lua;" .. package.path
 
@@ -65,30 +120,12 @@ function loader.boot(root)
 	local saved_arg = arg
 	local loaded = {}
 
-	print = function(...)
-		local parts = {}
-		for index = 1, select("#", ...) do
-			parts[index] = tostring(select(index, ...))
-		end
-		io.stderr:write(table.concat(parts, "\t"), "\n")
-	end
+	print_to_stderr()
 
 	-- The headless wrapper waits for a key after a start-up failure. There is
 	-- nobody to press it, so make the read return immediately.
 	io.read = function()
 		return nil
-	end
-
-	local function load_neutralized(path)
-		local text, err = file.read(path)
-		if not text then
-			error("cannot open '" .. path .. "': " .. tostring(err))
-		end
-		local chunk, load_err = loadstring(neutralized(text), "@" .. path)
-		if not chunk then
-			error(load_err)
-		end
-		return chunk
 	end
 
 	dofile = function(path)
