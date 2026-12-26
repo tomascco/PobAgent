@@ -47,5 +47,15 @@ timestamp: 2026-12-26T00:00:00Z
   os pesos: o dono quer os resultados para escolher.
 - As três moedas, e não só divine como no PoB, são decisão do dono: com poucos chaos
   na mão, custo-benefício em divine não diz nada. Outras moedas podem vir depois.
+- O Runic Ward também fica fora do ganho ponderado, a menos que o pedido tenha
+  `includeRunicWard: true`; o do item substituído não conta como perda. A lista de stats
+  que mudaram mostra o que o PoB calcula, com ele.
+- **Anoint** (decisão do dono, ainda fora do código, ticket 33): o amuleto que ainda
+  aceita anoint é avaliado com o anoint do amuleto equipado, porque o dono o refaz depois
+  da compra. Corrompido, mirrored ou sanctified não aceita, então é avaliado como está à
+  venda. Hoje todos são avaliados como estão à venda, e um amuleto parece pior do que
+  ficaria.
+- **Runas e qualidade**: como estão à venda. A janela do PoB sobe a qualidade e pode
+  copiar as runas atuais antes de avaliar, então os números podem diferir dos dela.
 - Ordenado pelo ganho ponderado. A recomendação final é do Claude, com o contexto da
   conversa.

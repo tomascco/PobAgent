@@ -24,6 +24,11 @@
 - Primeiras buscas reais, de anel e de arma no `curses`: funcionam sem mudar o código. O
   site devolve só 50 ids por busca e conta até 2000
   ([pipeline de trade](pob/trade-pipeline.md)). As respostas viraram fixtures protegidas.
+- `pob-agent trade` avalia cada anúncio no build: ganho, stats que mudam e requisitos que
+  deixam de ser atendidos ([CLI](design/cli-first.md),
+  [calculadora](pob/misc-calculator.md)). O dono decidiu que o amuleto conta com o anoint
+  atual quando ainda aceita um ([saída da busca](design/trade-search-defaults.md)); falta
+  o código.
 
 # 2026-12-20
 
