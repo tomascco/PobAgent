@@ -8,6 +8,10 @@ local guard = require("guard")
 
 local http = {}
 
+-- The one site PoB sends its login and its token to. Every request here has a secret in
+-- it, so none goes anywhere else.
+local site = "https://www.pathofexile.com/"
+
 local curl_failures = {
 	[6] = "could not resolve the host",
 	[7] = "could not connect",
@@ -19,18 +23,15 @@ local curl_failures = {
 
 local escapes = { ["\\"] = "\\\\", ['"'] = '\\"', ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
--- The configuration file for one request, with what PoB sets for its own.
-local function configuration(user_agent, url, params)
+-- The configuration file for one POST, with what PoB sets for its own. Unlike PoB's, it
+-- does not follow redirects: one may send the body, and the secrets of the login in it,
+-- to another host.
+local function configuration(user_agent, url, body)
 	local lines = {
 		"silent",
 		"include",
 		"compressed",
 	}
-	if not params.body then
-		-- Only for a GET: a redirect may send the body of a POST, and the secrets of the
-		-- login in it, to another host.
-		lines[#lines + 1] = "location"
-	end
 	local function set(name, value)
 		lines[#lines + 1] = name .. ' = "' .. value:gsub('[\\"\n\r\t]', escapes) .. '"'
 	end
@@ -39,17 +40,12 @@ local function configuration(user_agent, url, params)
 	set("max-time", "60")
 	set("user-agent", user_agent)
 	set("url", url)
-	for header in (params.header or ""):gmatch("[^\r\n]+") do
-		set("header", header)
-	end
-	if params.body then
-		set("data-raw", params.body)
-	end
+	set("data-raw", body)
 	return table.concat(lines, "\n") .. "\n"
 end
 
--- What curl printed, as the headers and the body of the last answer: a proxy or a
--- redirect puts others before it.
+-- What curl printed, as the headers and the body of the last answer: a proxy
+-- puts others before it.
 local function split(output)
 	local header = ""
 	while true do
@@ -61,45 +57,75 @@ local function split(output)
 	end
 end
 
--- Runs curl with the configuration on its standard input. Returns its exit code and
--- what it printed, or nil and why it could not run. The configuration goes through a
--- named pipe, and so never to the disk.
-local function run_curl(config)
-	local ok, _, folder, err = utils.executeex(
-		'folder=$(mktemp -d) && mkfifo -m 600 "$folder/config" && printf %s "$folder"')
-	if not ok then
-		return nil, err
-	end
-	local fifo = folder .. "/config"
+-- Runs curl with its configuration going through the named pipe `fifo`. Returns what the
+-- shell printed, or nil and why curl could not run.
+local function run_through(fifo, config)
 	-- curl's own messages are dropped, since they could quote its options. `-q` ignores
 	-- the user's .curlrc, which could print the whole exchange.
-	local process = assert(io.popen("curl -q --config - <" .. utils.quote_arg(fifo)
-		.. " 2>/dev/null; printf '\\n%s\\n' $?"))
-	local input = assert(guard.open_for_writing(fifo))
-	input:write(config)
-	input:close()
-	local output = process:read("*a")
+	local process, process_err = io.popen("curl -q --config - <" .. utils.quote_arg(fifo)
+		.. " 2>/dev/null; printf '\\n%s\\n' $?")
+	if not process then
+		return nil, process_err
+	end
+	local input, input_err = guard.open_for_writing(fifo)
+	if input then
+		input:write(config)
+		input:close()
+	else
+		-- The shell waits for the other end of the pipe. This opens it, and removes the pipe
+		-- before closing it, so that the shell ends even if it had not opened its own yet.
+		local quoted = utils.quote_arg(fifo)
+		utils.execute("rm -f -- " .. quoted .. " 3<>" .. quoted)
+	end
+	local printed = process:read("*a")
 	process:close()
-	os.remove(fifo)
-	os.remove(folder)
-	local printed, exit_code = output:match("^(.*)\n(%d+)\n$")
-	return tonumber(exit_code), printed
+	return input and printed, input_err
 end
 
--- Returns a function that downloads a page. It takes and answers what PoB's
--- launch:DownloadPage does: `params` may have a `header`, with one header per line, and
--- a `body`, which makes it a POST. Returns the response (`header`, `body` and the HTTP
--- `status`, nil when there was no answer) and, when it failed, PoB's message for it.
+-- Runs curl with the configuration on its standard input. Returns its exit code and
+-- what it printed, or nil, nil and why it could not run. The configuration goes through a
+-- named pipe, and so never to the disk.
+local function run_curl(config)
+	local ok, _, folder, folder_err = utils.executeex(
+		'folder=$(mktemp -d) && mkfifo -m 600 "$folder/config" && printf %s "$folder"')
+	if not ok then
+		return nil, nil, folder_err
+	end
+	local fifo = folder .. "/config"
+	local printed, err = run_through(fifo, config)
+	os.remove(fifo)
+	os.remove(folder)
+	if not printed then
+		return nil, nil, err
+	end
+	local output, exit_code = printed:match("^(.*)\n(%d+)\n$")
+	if not exit_code then
+		return nil, nil, "its shell ended before it"
+	end
+	return tonumber(exit_code), output
+end
+
+local function no_response(message)
+	return { header = "", body = "" }, message
+end
+
+-- Returns a function that sends a POST. It takes and answers what PoB's
+-- launch:DownloadPage does: `params` has the `body`. Returns the response (`header`,
+-- `body` and the HTTP `status`, nil when there was no answer) and, when it failed, PoB's
+-- message for it.
 function http.downloader(user_agent)
 	return function(url, params)
-		local exit_code, printed = run_curl(configuration(user_agent, url, params or {}))
-		if not exit_code then
-			return { header = "", body = "" }, "cannot run curl: " .. printed
-		elseif exit_code ~= 0 then
-			return { header = "", body = "" }, "curl failed with exit code " .. exit_code .. ": "
-				.. (curl_failures[exit_code] or "see the exit codes in `man curl`")
+		if url:sub(1, #site) ~= site then
+			return no_response("refused to send the request: not a host of the trade site's login")
 		end
-		local response = split(printed)
+		local exit_code, output, run_err = run_curl(configuration(user_agent, url, params.body))
+		if not exit_code then
+			return no_response("cannot run curl: " .. run_err)
+		elseif exit_code ~= 0 then
+			return no_response("curl failed with exit code " .. exit_code .. ": "
+				.. (curl_failures[exit_code] or "see the exit codes in `man curl`"))
+		end
+		local response = split(output)
 		if response.status ~= 200 then
 			return response, "Response code: " .. (response.status or 0)
 		elseif response.body == "" then

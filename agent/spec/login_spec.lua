@@ -56,10 +56,45 @@ local function sandbox(answers)
 	}
 end
 
--- Starts the login and waits for the address it prints. Returns the run, the
--- address and its parameters.
-local function start_login(box, args)
-	local running = support.start({ "login", unpack(args or {}) }, { env = box.env, exe = box.exe })
+-- Runs a script against the tool's modules, for what no command reaches, in a process
+-- of its own with the guard on, as in the executable. The script has `root` and
+-- answers with `reply(value, err)`; this returns the arguments of support.run.
+local function script_run(box, lines)
+	local script = table.concat({
+		'local root = "' .. support.root .. '"',
+		'package.path = root .. "/agent/src/?.lua;" .. package.path',
+		'require("guard").install()',
+		'local function reply(value, err)',
+		'	io.write(require("json").encode({ value = value, error = err }))',
+		'end',
+		lines,
+	}, "\n")
+	return { "-e", script }, { exe = "luajit", env = box.env }
+end
+
+local function run_script(box, lines)
+	local result = support.run(script_run(box, lines))
+	assert.are.equal(0, result.code, result.stdout .. result.stderr)
+	return decode(result.stdout)
+end
+
+-- The login with a time limit of its own: the command always waits minutes.
+local function login_script(seconds)
+	return [[
+		reply(require("session").login({
+			sha2 = require("loader").library(root, "sha2"),
+			timeout = ]] .. seconds .. [[,
+			announce = function(address)
+				io.stderr:write(address, "\n")
+			end,
+		}))
+	]]
+end
+
+-- Starts the login, or the given run of it, and waits for the address it prints.
+-- Returns the run, the address and its parameters.
+local function start_login(box, args, options)
+	local running = support.start(args or { "login" }, options or { env = box.env, exe = box.exe })
 	local give_up = socket.gettime() + 20
 	repeat
 		local address = running.stderr():match("(https://%S+)\n")
@@ -244,27 +279,82 @@ describe("pob-agent login", function()
 	end)
 
 	it("gives up when the browser does not come back in time", function()
-		local box = sandbox()
-		local err = error_of(support.run({ "login", "--timeout", "1" }, { env = box.env, timeout = "10" }))
+		local err = run_script(sandbox(), login_script(1)).error
 		assert.are.equal("login_timeout", err.code)
 		assert.is_truthy(err.message:find("within 1 seconds", 1, true), err.message)
 	end)
 
 	it("keeps to the time limit when a connection sends its request slowly", function()
-		local box = sandbox()
-		local running, _, asked = start_login(box, { "--timeout", "3" })
+		local running, _, asked = start_login(nil, script_run(sandbox(), login_script(2)))
 		local started = socket.gettime()
+		-- Near the end, so that the time given to one connection goes past the limit.
+		socket.sleep(1.5)
 		local client = assert(socket.connect("127.0.0.1", tonumber(asked.redirect_uri:match("%d+$"))))
 		on_cleanup(function()
 			client:close()
 		end)
 		client:send("GET / HTTP/1.1\r\n")
 		repeat
-			socket.sleep(0.2)
+			socket.sleep(0.1)
 			client:send("X-Slow: 1\r\n")
 		until running.ended() or socket.gettime() > started + 10
-		assert.is_true(socket.gettime() < started + 6)
-		assert.are.equal("login_timeout", error_of(running.wait()).code)
+		assert.is_true(socket.gettime() < started + 3)
+		assert.are.equal("login_timeout", decode(running.wait().stdout).error.code)
+	end)
+
+	it("keeps what PoB's library prints out of standard output", function()
+		local box = sandbox({ token_answer(access_token, refresh_token) })
+		local root = support.temp_dir(on_cleanup)
+		box.exe = support.fake_root(root)
+		support.mkdir(root .. "/pob/runtime/lua")
+		support.shell("ln", "-s", support.root .. "/pob/src", root .. "/pob/src")
+		support.write(root .. "/pob/runtime/lua/sha2.lua",
+			'print("from the library")\n' .. support.read(support.root .. "/pob/runtime/lua/sha2.lua"))
+
+		local result = login(box)
+		assert.are.equal("valid", decode(result.stdout).session)
+		assert.is_truthy(result.stderr:find("from the library", 1, true), result.stderr)
+	end)
+
+	it("fails when there is no home folder to keep the token in", function()
+		for _, home in ipairs({ { "HOME=" }, { "-u", "HOME" } }) do
+			for _, args in ipairs({ { "login" }, { "login", "--status" } }) do
+				local command = { unpack(home) }
+				command[#command + 1] = support.exe
+				for _, arg in ipairs(args) do
+					command[#command + 1] = arg
+				end
+				local result = support.run(command, { exe = "env", timeout = "10" })
+				local err = error_of(result)
+				assert.are.equal("no_home", err.code)
+				assert.is_truthy(err.message:find("HOME", 1, true), err.message)
+				assert.are.equal("", result.stderr)
+			end
+		end
+	end)
+
+	it("reports what the system refuses to give it", function()
+		local cases = {
+			{ "no_random_source", "/dev/urandom", [[
+				local open = io.open
+				io.open = function(path, ...) -- the guard's
+					if path == "/dev/urandom" then
+						return nil, path .. ": Too many open files"
+					end
+					return open(path, ...)
+				end
+			]] },
+			{ "no_callback_port", "Too many open files", [[
+				require("socket").tcp4 = function()
+					return nil, "Too many open files"
+				end
+			]] },
+		}
+		for _, case in ipairs(cases) do
+			local err = run_script(sandbox(), case[3] .. login_script(1)).error
+			assert.are.equal(case[1], err.code)
+			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
+		end
 	end)
 
 	it("does not follow a redirect with the secrets of the login", function()
@@ -339,13 +429,22 @@ describe("pob-agent login", function()
 		end
 	end)
 
+	it("reports a shell that dies while curl runs", function()
+		local leak = '{"access_token":"' .. access_token .. '"}'
+		local box = sandbox({ { before = "kill -9 $PPID", response = http_response(200, leak) } })
+		local result = login(box)
+		local err = error_of(result)
+		assert.are.equal("token_request_failed", err.code)
+		assert.is_truthy(err.message:find("cannot run curl", 1, true), err.message)
+		assert_hidden({ access_token }, result, box.curl.requests())
+	end)
+
 	it("exits 2 on wrong usage", function()
-		local usage = "; usage: pob-agent login [--status | --timeout <seconds>]"
+		local usage = "; usage: pob-agent login [--status]"
 		local cases = {
 			{ { "login", "now" }, "unexpected argument 'now'" },
 			{ { "login", "--" }, "unknown option '--'" },
-			{ { "login", "--timeout", "0" }, "'--timeout' is not a whole number of seconds: '0'" },
-			{ { "login", "--timeout", "soon" }, "'--timeout' is not a whole number of seconds: 'soon'" },
+			{ { "login", "--timeout", "1" }, "unknown option '--timeout'" },
 		}
 		for _, case in ipairs(cases) do
 			local result = support.run(case[1], { env = sandbox().env, timeout = "10" })
@@ -395,20 +494,11 @@ describe("pob-agent login --status", function()
 	end)
 end)
 
--- No command searches yet, so this talks to the module the search will use, in a
--- process of its own with the guard on, as in the executable.
+-- No command searches yet, so this talks to the module the search will use.
 describe("the token for the search", function()
-	local script = table.concat({
-		'package.path = "' .. support.root .. '/agent/src/?.lua;" .. package.path',
-		'require("guard").install()',
-		'local token, err = require("session").token(require("http").downloader("Path of Building/test"))',
-		'print(require("json").encode({ token = token, error = err }))',
-	}, "\n")
-
 	local function ask(box)
-		local result = support.run({ "-e", script }, { exe = "luajit", env = box.env })
-		assert.are.equal(0, result.code, result.stdout .. result.stderr)
-		return decode(result.stdout)
+		local answer = run_script(box, 'reply(require("session").token(require("http").downloader("Path of Building/test")))')
+		return { token = answer.value, error = answer.error }
 	end
 
 	it("is the stored one while it is valid", function()
@@ -458,7 +548,7 @@ describe("the token for the search", function()
 		local box = sandbox()
 		sign_in(box, 3600)
 		os.rename(box.config .. "/token.json", box.home .. "/renewed")
-		support.fake_curl(box.home .. "/../curl", { {
+		box.curl.answer_with({ {
 			before = "mv " .. support.quote(box.home .. "/renewed") .. " " .. support.quote(box.config .. "/token.json"),
 			response = http_response(400, '{"error":"invalid_grant"}'),
 		} })
@@ -473,5 +563,48 @@ describe("the token for the search", function()
 		local err = ask(box).error
 		assert.are.equal("token_request_failed", err.code)
 		assert.is_truthy(err.message:find("could not resolve the host", 1, true), err.message)
+	end)
+end)
+
+describe("the transport", function()
+	it("sends nothing to a host PoB does not send its tokens to", function()
+		for _, address in ipairs({
+			"https://example.com/oauth/token",
+			"https://www.pathofexile.com.example.com/oauth/token",
+			"https://www.pathofexile.com@example.com/oauth/token",
+			"http://www.pathofexile.com/oauth/token",
+		}) do
+			local box = sandbox({ token_answer(access_token, refresh_token) })
+			local err = run_script(box, 'reply(select(2, require("http").downloader("test")("' .. address
+				.. '", { body = "refresh_token=secret" })))').value
+			assert.is_truthy(err and err:find("not a host of the trade site's login", 1, true), err)
+			assert.are.same({}, box.curl.requests())
+		end
+	end)
+
+	it("reports a pipe it cannot write to and leaves nothing behind", function()
+		local box = sandbox()
+		box.env.TMPDIR = box.home .. "/tmp"
+		support.mkdir(box.env.TMPDIR)
+		local err = run_script(box, [[
+			require("guard").open_for_writing = function()
+				return nil, "Too many open files"
+			end
+			reply(select(2, require("http").downloader("test")("https://www.pathofexile.com/oauth/token", { body = "" })))
+		]]).value
+		assert.are.equal("cannot run curl: Too many open files", err)
+		-- Fails when the folder is not empty.
+		assert.is_true(os.remove(box.env.TMPDIR))
+	end)
+end)
+
+describe("the guard", function()
+	it("does not open PoB's Settings.xml for writing either", function()
+		local box = sandbox()
+		local settings = box.home .. "/Settings.xml"
+		support.write(settings, "kept")
+		local err = run_script(box, 'reply(select(2, require("guard").open_for_writing("' .. settings .. '")))').value
+		assert.is_truthy(err and err:find("refused", 1, true), err)
+		assert.are.equal("kept", support.read(settings))
 	end)
 end)

@@ -23,9 +23,10 @@ local function answer(client, status, text)
 end
 
 -- The parameters of the request on a connection, empty when it is not a request for a
--- page. Takes no longer than request_timeout, however slowly the lines come.
-local function read_request(client)
-	local give_up = socket.gettime() + request_timeout
+-- page. Takes no longer than request_timeout and never goes past the deadline, however
+-- slowly the lines come.
+local function read_request(client, deadline)
+	local give_up = math.min(socket.gettime() + request_timeout, deadline)
 	local function next_line()
 		client:settimeout(math.max(0, give_up - socket.gettime()), "t")
 		return client:receive("*l")
@@ -47,8 +48,8 @@ local function read_request(client)
 end
 
 -- Decides the login by one request. Returns nothing when the request is not about it.
-local function decide(client, expected_state)
-	local parameters = read_request(client)
+local function decide(client, expected_state, deadline)
+	local parameters = read_request(client, deadline)
 	if not parameters.error and not parameters.code then
 		answer(client, "404 Not Found", "Nothing here.")
 		return nil
@@ -68,9 +69,13 @@ local function decide(client, expected_state)
 	return parameters.code
 end
 
+-- The listening socket and its port, or nil and why there is none.
 local function bind()
 	for _, port in ipairs(ports) do
-		local server = assert(socket.tcp4())
+		local server, err = socket.tcp4()
+		if not server then
+			return nil, "cannot open a socket for the browser to come back to: " .. tostring(err)
+		end
 		-- Without it a port stays taken for a minute after a login. On Linux it does not
 		-- let two programs listen on the same port.
 		server:setoption("reuseaddr", true)
@@ -79,19 +84,20 @@ local function bind()
 		end
 		server:close()
 	end
+	return nil, "no free port for the browser to come back to; the login needs one of "
+		.. table.concat(ports, ", ") .. " on localhost, so close the program that is using them"
 end
 
 -- Starts to listen. The result has the address to send the browser back to
 -- (`redirect_uri`), `wait_for_code(state, seconds)`, which returns the authorization
 -- code, and `close()`.
 function callback.listen()
-	local server, port = bind()
+	local server, port_or_err = bind()
 	if not server then
-		return failure("no_callback_port", "no free port for the browser to come back to; the login needs one of "
-			.. table.concat(ports, ", ") .. " on localhost, so close the program that is using them")
+		return failure("no_callback_port", port_or_err)
 	end
 
-	local listener = { redirect_uri = "http://localhost:" .. port }
+	local listener = { redirect_uri = "http://localhost:" .. port_or_err }
 
 	function listener.wait_for_code(state, seconds)
 		local deadline = socket.gettime() + seconds
@@ -99,7 +105,7 @@ function callback.listen()
 			server:settimeout(math.max(0, deadline - socket.gettime()))
 			local client = server:accept()
 			if client then
-				local code, err = decide(client, state)
+				local code, err = decide(client, state, deadline)
 				client:close()
 				if code or err then
 					return code, err

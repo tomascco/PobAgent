@@ -252,9 +252,10 @@ end
 -- Puts a fake `curl` in a folder. It gives the answers in order, one per call: each
 -- is the text of an HTTP response (`response`) or the exit code of a failure (`exit`),
 -- and may have a shell command to run before it (`before`).
--- Put `path` first on the PATH; `requests()` lists what each call received: its
--- `arguments`, one per line, the `configuration` on its standard input and the `options`
--- with a value in it.
+-- Put `path` first on the PATH; `answer_with(answers)` gives the answers of a fake that
+-- was made without them; `requests()` lists what each call received: its `arguments`,
+-- one per line, the `configuration` on its standard input and the `options` with a value
+-- in it.
 function support.fake_curl(folder, answers)
 	support.mkdir(folder .. "/bin")
 	local quoted = support.quote(folder)
@@ -269,13 +270,17 @@ function support.fake_curl(folder, answers)
 		"[ ! -e $call.exit ] || exit $(cat $call.exit)",
 	}, "\n") .. "\n")
 	support.shell("chmod", "+x", folder .. "/bin/curl")
-	for call, answer in ipairs(answers) do
-		for name, value in pairs(answer) do
-			support.write(folder .. "/" .. call .. "." .. name, tostring(value))
-		end
-	end
 
 	local fake = { path = folder .. "/bin:" .. os.getenv("PATH") }
+	function fake.answer_with(given)
+		for call, answer in ipairs(given) do
+			for name, value in pairs(answer) do
+				support.write(folder .. "/" .. call .. "." .. name, tostring(value))
+			end
+		end
+	end
+	fake.answer_with(answers)
+
 	function fake.requests()
 		local requests = {}
 		while path.exists(folder .. "/" .. #requests + 1 .. ".arguments") do

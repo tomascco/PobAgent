@@ -113,6 +113,7 @@ function loader.library(root, name)
 	if err then
 		return nil, err
 	end
+	print_to_stderr()
 	local ok, library = pcall(function()
 		return load_neutralized(root .. "/pob/runtime/lua/" .. name .. ".lua")()
 	end)

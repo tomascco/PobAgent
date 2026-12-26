@@ -9,10 +9,14 @@ local function is_settings(path)
 	return type(path) == "string" and path:lower():match("[^/\\]*$") == "settings.xml"
 end
 
+local function refuse_settings(path)
+	return nil, path .. ": refused, PoB keeps its login token in this file"
+end
+
 function guard.install()
 	io.open = function(path, mode, ...) -- luacheck: ignore 122
 		if is_settings(path) then
-			return nil, path .. ": refused, PoB keeps its login token in this file"
+			return refuse_settings(path)
 		end
 		mode = mode or "r"
 		if mode:find("[wa+]") then
@@ -25,6 +29,9 @@ end
 -- For the tool's own files: the token's and the pipe with the options of `curl`. The
 -- file must exist already, created with the mode it needs.
 function guard.open_for_writing(path)
+	if is_settings(path) then
+		return refuse_settings(path)
+	end
 	return real_open(path, "w")
 end
 

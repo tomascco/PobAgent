@@ -27,10 +27,10 @@ local usage = {
 	stats = "pob-agent stats <build> [--check]",
 	mods = "pob-agent mods <text> [--category <category>]",
 	trade = "pob-agent trade <build> --request <file> --query-only",
-	login = "pob-agent login [--status | --timeout <seconds>]",
+	login = "pob-agent login [--status]",
 }
 
--- How long the login waits for the browser, in seconds, unless --timeout says otherwise.
+-- How long the login waits for the browser, in seconds.
 local login_timeout = 300
 
 local function usage_error(message, command)
@@ -65,16 +65,7 @@ local function build_parser()
 	local trade = add_command(parser, "trade", "build")
 	trade:option("--request"):count(1):overwrite(false)
 	trade:flag("--query-only")
-	local login = add_command(parser, "login")
-	login:mutex(
-		login:flag("--status"),
-		login:option("--timeout"):overwrite(false):convert(function(value)
-			if not value:match("^[1-9]%d*$") then
-				return nil, "'--timeout' is not a whole number of seconds: '" .. value .. "'"
-			end
-			return tonumber(value)
-		end)
-	)
+	add_command(parser, "login"):flag("--status")
 	return parser
 end
 
@@ -214,25 +205,30 @@ local function run_trade(args, root)
 	return 0
 end
 
-local function run_login(args, root)
-	if args.status then
-		write_json(session.status())
-		return 0
-	end
+local function sign_in(root)
 	local sha2, sha2_err = loader.library(root, "sha2")
 	if not sha2 then
-		return fail(sha2_err.code, sha2_err.message, 1)
+		return nil, sha2_err
 	end
-	local result, login_err = session.login({
+	return session.login({
 		download = http.downloader("Path of Building/" .. loader.version(root)),
 		sha2 = sha2,
-		timeout = args.timeout or login_timeout,
+		timeout = login_timeout,
 		announce = function(address)
 			io.stderr:write("Open this address in a browser to sign in:\n", address, "\n")
 		end,
 	})
+end
+
+local function run_login(args, root)
+	local result, err
+	if args.status then
+		result, err = session.status()
+	else
+		result, err = sign_in(root)
+	end
 	if not result then
-		return fail(login_err.code, login_err.message, 1)
+		return fail(err.code, err.message, 1)
 	end
 	write_json(result)
 	return 0
