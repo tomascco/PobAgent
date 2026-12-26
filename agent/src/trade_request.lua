@@ -19,6 +19,9 @@ local function default_weights()
 	return { { stat = "FullDPS", weightMult = 1 }, { stat = "TotalEHP", weightMult = 0.5 } }
 end
 
+-- The switches that are on when the request does not say. The others are off.
+local on_by_default = { "includeCorrupted", "includeMirrored" }
+
 -- A check gets a value and the name of its field, and returns the message of what
 -- is wrong with it, if anything.
 
@@ -130,6 +133,7 @@ local request_fields = {
 	includeCorrupted = boolean,
 	includeRunes = boolean,
 	includeMirrored = boolean,
+	includeRunicWard = boolean,
 	jewelType = unsupported,
 	requiredMods = mods,
 	blockedMods = mods,
@@ -168,6 +172,11 @@ function trade_request.load(source)
 	end
 	request.statWeights = request.statWeights or default_weights()
 	request.limit = request.limit or 10
+	for _, name in ipairs(on_by_default) do
+		if request[name] == nil then
+			request[name] = true
+		end
+	end
 	return request
 end
 
