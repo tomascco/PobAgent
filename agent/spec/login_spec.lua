@@ -509,7 +509,7 @@ describe("pob-agent login", function()
 end)
 
 -- Leaves in the home folder a session that ends in the given number of seconds.
-local function sign_in(box, seconds)
+local function seed_session(box, seconds)
 	support.mkdir(box.config)
 	support.write(box.config .. "/token.json", string.format(
 		'{"accessToken":"%s","refreshToken":"%s","expiresAt":%d}', access_token, refresh_token, os.time() + seconds))
@@ -528,12 +528,12 @@ describe("pob-agent login --status", function()
 		local box = sandbox()
 		assert.are.same({ session = "none" }, status(box))
 
-		sign_in(box, 3600)
+		seed_session(box, 3600)
 		local valid = status(box)
 		assert.are.equal("valid", valid.session)
 		assert.is_truthy(valid.expiresAt:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$"), valid.expiresAt)
 
-		sign_in(box, -10)
+		seed_session(box, -10)
 		assert.are.equal("expired", status(box).session)
 
 		support.write(box.config .. "/token.json", "{ broken")
@@ -559,7 +559,7 @@ describe("the token for the search", function()
 
 	it("is the stored one while it is valid", function()
 		local box = sandbox()
-		sign_in(box, 3600)
+		seed_session(box, 3600)
 		assert.are.same({ token = access_token }, ask(box))
 		assert.are.same({}, box.curl.requests())
 	end)
@@ -569,7 +569,7 @@ describe("the token for the search", function()
 			token_answer("second-access", "second-refresh"),
 			token_answer("third-access", "third-refresh"),
 		})
-		sign_in(box, -10)
+		seed_session(box, -10)
 		assert.are.same({ token = "second-access" }, ask(box))
 		assert.are.same({ token = "second-access" }, ask(box))
 
@@ -594,7 +594,7 @@ describe("the token for the search", function()
 		assert.are.equal("login_required", none.code)
 		assert.is_truthy(none.message:find("pob-agent login", 1, true), none.message)
 
-		sign_in(box, -10)
+		seed_session(box, -10)
 		local refused = ask(box).error
 		assert.are.equal("login_required", refused.code)
 		assert.is_truthy(refused.message:find("pob-agent login", 1, true), refused.message)
@@ -605,7 +605,7 @@ describe("the token for the search", function()
 		local slow = token_answer("second-access", "second-refresh")
 		slow.before = "sleep 1"
 		local box = sandbox({ slow, { response = http_response(400, '{"error":"invalid_grant"}') } })
-		sign_in(box, -10)
+		seed_session(box, -10)
 		local first = support.start(script_run(box, ask_script))
 		assert.is_true(wait_until(function()
 			return #box.curl.requests() > 0
@@ -621,7 +621,7 @@ describe("the token for the search", function()
 		local cases = { { "Resource temporarily unavailable", true }, { "No locks available", false } }
 		for _, case in ipairs(cases) do
 			local box = sandbox()
-			sign_in(box, -10)
+			seed_session(box, -10)
 			local result = support.run(script_run(box, [[
 				local socket = require("socket")
 				local now = 0
@@ -646,7 +646,7 @@ describe("the token for the search", function()
 
 	it("keeps the old session when there is no room for a new one", function()
 		local box = sandbox({ token_answer("second-access", "second-refresh") })
-		sign_in(box, -10)
+		seed_session(box, -10)
 		local before = support.read(box.config .. "/token.json")
 		local err = run_script(box, [[
 			local guard = require("guard")
@@ -665,7 +665,7 @@ describe("the token for the search", function()
 
 	it("does not ask for a login when the site cannot be reached", function()
 		local box = sandbox({ { exit = 6 } })
-		sign_in(box, -10)
+		seed_session(box, -10)
 		local err = ask(box).error
 		assert.are.equal("token_request_failed", err.code)
 		assert.is_truthy(err.message:find("could not resolve the host", 1, true), err.message)
@@ -724,8 +724,7 @@ describe("the transport", function()
 			"http://www.pathofexile.com/oauth/token",
 		}) do
 			local box = sandbox({ token_answer(access_token, refresh_token) })
-			local err = run_script(box, 'reply(nil, (select(2, require("http").downloader("test")("' .. address
-				.. '", { body = "refresh_token=secret" }))))').error
+			local err = download(box, address, '{ body = "refresh_token=secret" }').error
 			assert.is_truthy(err and err:find("not an address of the trade site", 1, true), err)
 			assert.are.same({}, box.curl.requests())
 		end
