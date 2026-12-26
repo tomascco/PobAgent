@@ -123,12 +123,14 @@ local function send_next(requests, network)
 	if not token then
 		return nil, token_err
 	end
-	main.api.authToken = token
 	local sent
+	local saved_token, saved_download = main.api.authToken, launch.DownloadPage
+	main.api.authToken = token
 	launch.DownloadPage = function(_, url, callback, params)
 		sent = { kind = request.kind, url = url, callback = callback, params = params }
 	end
 	requests:ProcessQueue()
+	main.api.authToken, launch.DownloadPage = saved_token, saved_download
 	if not sent then
 		-- The clock that PoB reads has not reached the time yet.
 		return true

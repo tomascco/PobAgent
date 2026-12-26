@@ -165,6 +165,20 @@ function support.error_of(result)
 	return support.decode(result.stdout).error
 end
 
+-- Fails when a secret shows in what a run printed or in the arguments of its calls to
+-- curl, which are the `requests()` of the fake one.
+function support.assert_hidden(secrets, result, requests)
+	local seen = { result.stdout, result.stderr }
+	for _, request in ipairs(requests) do
+		seen[#seen + 1] = request.arguments
+	end
+	for _, secret in ipairs(secrets) do
+		for _, text in ipairs(seen) do
+			luassert.is_nil(text:find(secret, 1, true), "found " .. secret .. " in: " .. text)
+		end
+	end
+end
+
 -- The mods of an output by trade id, failing when one is listed twice.
 function support.by_id(mods)
 	local found = {}

@@ -106,14 +106,7 @@ local function search_all(cases)
 	end
 	local results = support.run_all(runs)
 	for index, result in ipairs(results) do
-		local seen = { result.stdout, result.stderr }
-		for _, request in ipairs(cases[index][1].curl.requests()) do
-			seen[#seen + 1] = request.arguments
-		end
-		for _, text in ipairs(seen) do
-			assert.is_nil(text:find(access_token, 1, true), text)
-			assert.is_nil(text:find(refresh_token, 1, true), text)
-		end
+		support.assert_hidden({ access_token, refresh_token }, result, cases[index][1].curl.requests())
 	end
 	return results
 end

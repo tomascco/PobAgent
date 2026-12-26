@@ -242,9 +242,10 @@ local function run_trade(args, root)
 		return fail(query_err.code, query_err.message, 1)
 	end
 	if not args.query_only then
-		result, query_err = search_trade(result, request, root, record)
+		local search_err
+		result, search_err = search_trade(result, request, root, record)
 		if not result then
-			return fail(query_err.code, query_err.message, 1)
+			return fail(search_err.code, search_err.message, 1)
 		end
 	end
 	result.build = { name = input.name }

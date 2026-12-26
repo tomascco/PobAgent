@@ -5,6 +5,7 @@ local url = require("socket.url")
 local utils = require("pl.utils")
 local support = require("support")
 local decode, error_of, on_cleanup = support.decode, support.error_of, support.on_cleanup
+local assert_hidden = support.assert_hidden
 
 local access_token = "access0123456789abcdef"
 local refresh_token = "refresh0123456789abcdef"
@@ -125,18 +126,6 @@ local function login(box)
 	local running, _, asked = start_login(box)
 	browse(asked.redirect_uri, "/?code=code123&state=" .. asked.state)
 	return running.wait(), asked
-end
-
-local function assert_hidden(secrets, result, requests)
-	local seen = { result.stdout, result.stderr }
-	for _, request in ipairs(requests) do
-		seen[#seen + 1] = request.arguments
-	end
-	for _, secret in ipairs(secrets) do
-		for _, text in ipairs(seen) do
-			assert.is_nil(text:find(secret, 1, true), "found " .. secret .. " in: " .. text)
-		end
-	end
 end
 
 local function mode_of(target)
