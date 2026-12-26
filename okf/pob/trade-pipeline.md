@@ -62,12 +62,39 @@ O que a ferramenta contorna no `TradeQueryRequests.lua`, em `agent/src/trade_sea
 
 Limites conhecidos:
 
-- Depois de uma busca com 10 mil ou mais, se as seguintes ainda acham de menos até a
-  quinta, o PoB completa com anúncios da anterior. `url` e `counts.found` são da última,
-  então `fetched` pode ser maior que `found`.
+- O site devolve no máximo **50 ids por busca**, e o PoB não pede mais páginas. Com `limit`
+  50, um anúncio que já saiu não tem substituto.
+- O `total` para em **2000**, com `inexact: true`. O PoB só sobe o peso mínimo a partir de
+  10 mil, então nunca o faz. Não prejudica: a busca vem ordenada pelo peso, e os
+  melhores estão entre os 50.
+- Uma busca sem resultado leva 5 pedidos, com o peso mínimo caindo pela metade a cada um,
+  e uns 10 s de espera pelo limitador.
+- Se o site voltar a contar até 10 mil: depois de uma busca assim, se as seguintes ainda
+  acham de menos até a quinta, o PoB completa com anúncios da anterior. `url` e
+  `counts.found` são da última, então `fetched` pode ser maior que `found`.
 - Um anúncio sem preço faz o parser do PoB falhar, e a busca toda termina em
   `invalid_response`. A query só pede compra instantânea, que deveria ter preço sempre.
-  Falta conferir contra o trade2.
+  Nos 130 anúncios conferidos em 2026-12-26, todos tinham.
+
+# O que o site responde (conferido em 2026-12-26)
+
+- **Limites por conta**: busca `3:5:60` (3 pedidos em 5 s, ou 60 s de bloqueio) e fetch
+  `6:4:10`. Há também limites por IP, com janelas de até 3 horas. O pedido das ligas não
+  traz cabeçalho de limite.
+- **Id da busca**: não é um código curto, e sim uns 800 a 1100 caracteres com a query
+  comprimida (gzip em base64). Por isso a `url` da saída é longa.
+- **Moedas dos preços**: além de `exalted`, `chaos` e `divine`, aparecem outras, como
+  `perfect-chaos-orb` e `perfect-exalted-orb`.
+- **Nomes das moedas**: `data/static`, grupo `Currency`. O PoB reconhece todos os nomes.
+- **Cotações**: `currency-exchange/poe2/<hora>`, com a hora cheia anterior em segundos. O
+  arquivo tem 4 MB e exatamente 5000 mercados, de todas as ligas; pode estar cortado, mas
+  tem os pares entre exalted, chaos e divine da liga atual. Não pede token.
+
+As respostas gravadas estão em `agent/spec/fixtures/trade/`: ligas, busca e fetch de um
+anel, de uma arma e de um anel corrompido, nomes das moedas e cotações. Vendedores,
+personagens, whispers, abas e ids dos anúncios foram trocados, e saíram os cabeçalhos que
+identificam o pedido. Os nomes das moedas só têm o grupo `Currency`, e as cotações, só os
+mercados entre essas moedas em três ligas.
 
 # Avaliação dos anúncios
 
@@ -114,7 +141,8 @@ Limites conhecidos:
   aparecem nos resultados nos dois casos. O `includeMirrored` desligado, sim, filtra os
   itens. Com `includeCorrupted: false`, a ferramenta põe o filtro que o PoB não escreve,
   `misc_filters.filters.corrupted = { option = "false" }`, no formato que o
-  `CompareBuySimilar.lua` usa para `foulborn_item`. Falta conferir contra o trade2.
+  `CompareBuySimilar.lua` usa para `foulborn_item`. Conferido no trade2 em
+  2026-12-26: exigindo um mod de corrupção num anel, 211 resultados sem o filtro e 0 com ele.
 - **Runic Ward infla o TotalEHP**: no `curses`, +35 no amuleto leva o TotalEHP de 15.450
   para 45.185, contra 15.594 com +35 de vida. O mod vira o de maior peso em `Weapon 1` e
   `Amulet`. Causa no `CalcDefence.lua` não investigada. Na 0.28.1 a tabela
