@@ -203,13 +203,14 @@ describe("pob-agent mods", function()
 		local rolls = 'weightKey = { "default" }, weightVal = { 1 }'
 		local exe = with_data(dir, {
 			ModVeiled = function(text)
-				return (text:gsub("return {", "return {\n"
+				return support.replace(text, "return {", "return {\n"
 					.. '["New1"] = { type = "Unheard", ' .. rolls .. ", tradeHashes = { [983749596] = {} } },\n"
 					.. '["New2"] = { ' .. rolls .. ", tradeHashes = { [983749596] = {} } },\n"
-					.. '["New3"] = { type = "Prefix", ' .. rolls .. " },\n", 1))
+					.. '["New3"] = { type = "Prefix", ' .. rolls .. " },\n")
 			end,
 			ModRunes = function(text)
-				return (text:gsub("return {", 'return {\n["New Rune"] = { armour = { type = "Rune" } },\n', 1))
+				return support.replace(text, "return {",
+					'return {\n["New Rune"] = { armour = { type = "Rune" } },\n')
 			end,
 		})
 		local result = support.run({ "mods", "maximum life" }, { cwd = dir, exe = exe })
