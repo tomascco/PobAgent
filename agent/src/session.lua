@@ -2,8 +2,8 @@
 -- else reads that file, and no message from here holds a token.
 local mime = require("mime")
 local file = require("pl.file")
+local url = require("pl.url")
 local utils = require("pl.utils")
-local socket_url = require("socket.url")
 local callback = require("callback")
 local guard = require("guard")
 local json = require("json")
@@ -43,33 +43,43 @@ local function read_tokens()
 	return nil
 end
 
--- Replaces the token's file in one step: the renewal that brought these tokens ended
--- the previous ones, so a half-written file would lose the session.
-local function store_tokens(tokens)
-	local folder = token_folder()
+local function not_stored(err)
+	return failure("token_not_stored", "cannot store the token in " .. token_folder() .. ": " .. tostring(err))
+end
+
+-- Creates the file that will replace the token's, readable only by the owner. Returns
+-- its path.
+local function create_token_file()
 	-- mktemp creates the file with mode 600.
 	local script = 'umask 077; mkdir -p -- "$1" && chmod 700 -- "$1" && mktemp -- "$1/token.XXXXXX"'
-	local ok, _, created, err = utils.executeex(utils.quote_arg({ "sh", "-c", script, "sh", folder }))
-	if ok then
-		local temporary = created:gsub("\n$", "")
-		local output
-		output, err = guard.open_for_writing(temporary)
-		if output then
-			ok, err = output:write(json.encode(tokens), "\n")
-			local closed, close_err = output:close()
-			if ok and not closed then
-				ok, err = closed, close_err
-			end
-			if ok then
-				ok, err = os.rename(temporary, token_path())
-			end
-			if ok then
-				return true
-			end
-		end
-		os.remove(temporary)
+	local ok, _, created, err = utils.executeex(utils.quote_arg({ "sh", "-c", script, "sh", token_folder() }))
+	if not ok then
+		return not_stored(err)
 	end
-	return failure("token_not_stored", "cannot store the token in " .. folder .. ": " .. tostring(err))
+	return (created:gsub("\n$", ""))
+end
+
+local function write_file(path, text)
+	local output, err = guard.open_for_writing(path)
+	if not output then
+		return nil, err
+	end
+	local written, write_err = output:write(text)
+	local closed, close_err = output:close()
+	return written and closed, write_err or close_err
+end
+
+-- Writes the tokens to the file from create_token_file() and puts it in place of the
+-- token's in one step, so that there is never a half-written one.
+local function store_tokens(created, tokens)
+	local ok, err = write_file(created, json.encode(tokens) .. "\n")
+	if ok then
+		ok, err = os.rename(created, token_path())
+	end
+	if not ok then
+		return not_stored(err)
+	end
+	return true
 end
 
 local function is_expired(tokens)
@@ -91,12 +101,12 @@ local function oauth_error(body)
 	return type(code) == "string" and code:match("^[%l_]+$")
 end
 
--- Asks the site for tokens and stores them. `fields` is a list of name and value pairs.
--- An error is `refused` when the site answered that the code or token is not valid.
-local function request_tokens(download, fields)
+-- Asks the site for tokens. `fields` is a list of name and value pairs. An error is
+-- `refused` when the site answered that the code or the token is not valid.
+local function ask_for_tokens(download, fields)
 	local form = {}
 	for index, field in ipairs(fields) do
-		form[index] = field[1] .. "=" .. socket_url.escape(field[2])
+		form[index] = field[1] .. "=" .. url.quote(field[2])
 	end
 	local response, download_err = download(token_url, { body = table.concat(form, "&") })
 	if download_err then
@@ -112,16 +122,31 @@ local function request_tokens(download, fields)
 		or type(answer.refresh_token) ~= "string" or type(answer.expires_in) ~= "number" then
 		return failure("token_request_failed", "the site gave no token: its answer is not the expected one")
 	end
-	local tokens = {
+	return {
 		accessToken = answer.access_token,
 		refreshToken = answer.refresh_token,
 		expiresAt = os.time() + math.floor(answer.expires_in),
 	}
-	local stored, store_err = store_tokens(tokens)
-	if not stored then
-		return nil, store_err
+end
+
+-- Asks the site for tokens and stores them. The file is created first: the answer to a
+-- renewal ends the previous tokens, so a folder that cannot be written to must show
+-- before it.
+local function request_tokens(download, fields)
+	local created, create_err = create_token_file()
+	if not created then
+		return nil, create_err
 	end
-	return tokens
+	local tokens, err = ask_for_tokens(download, fields)
+	if tokens then
+		local stored
+		stored, err = store_tokens(created, tokens)
+		if stored then
+			return tokens
+		end
+	end
+	os.remove(created)
+	return nil, err
 end
 
 local function base64url(bytes)
@@ -183,18 +208,22 @@ function session.token(download)
 	if not tokens then
 		return failure("login_required", "there is no session on the trade site; run `pob-agent login`")
 	elseif is_expired(tokens) then
-		local err
-		tokens, err = request_tokens(download, {
+		local renewed, err = request_tokens(download, {
 			{ "client_id", client_id },
 			{ "grant_type", "refresh_token" },
 			{ "refresh_token", tokens.refreshToken },
 		})
-		if not tokens then
-			if err.refused then
+		if not renewed and err.refused then
+			-- Another pob-agent may have renewed the session at the same time, which ends
+			-- the refresh token used here.
+			renewed = read_tokens()
+			if not renewed or is_expired(renewed) then
 				return failure("login_required", "the site refused to renew the session; run `pob-agent login`")
 			end
+		elseif not renewed then
 			return nil, err
 		end
+		tokens = renewed
 	end
 	return tokens.accessToken
 end

@@ -1,7 +1,8 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
 -- headless: the working directory it needs, its `#@` first line, its log and
 -- its start-up prompt. Everything else talks to the handle returned by boot(),
--- or takes a table from data() when PoB does not have to run.
+-- or takes what it needs from data(), library() and version() when PoB does not
+-- have to run.
 -- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
@@ -125,7 +126,14 @@ end
 -- has "?" when the file is not there.
 function loader.version(root)
 	local text = file.read(root .. "/pob/manifest.xml")
-	return text and text:match('<Version[^>]- number="([^"]*)"') or "?"
+	local xml = text and loader.library(root, "xml")
+	local manifest = xml and xml.ParseXML(text)
+	for _, node in ipairs(manifest and manifest[1] or {}) do
+		if node.elem == "Version" then
+			return node.attrib.number
+		end
+	end
+	return "?"
 end
 
 function loader.boot(root)

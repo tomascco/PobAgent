@@ -24,9 +24,13 @@ local function configuration(user_agent, url, params)
 	local lines = {
 		"silent",
 		"include",
-		"location",
 		"compressed",
 	}
+	if not params.body then
+		-- Only for a GET: a redirect may send the body of a POST, and the secrets of the
+		-- login in it, to another host.
+		lines[#lines + 1] = "location"
+	end
 	local function set(name, value)
 		lines[#lines + 1] = name .. ' = "' .. value:gsub('[\\"\n\r\t]', escapes) .. '"'
 	end
@@ -57,8 +61,9 @@ local function split(output)
 	end
 end
 
--- Runs curl with the configuration on its standard input. Returns what it printed and
--- its exit code. The configuration goes through a named pipe, and so never to the disk.
+-- Runs curl with the configuration on its standard input. Returns its exit code and
+-- what it printed, or nil and why it could not run. The configuration goes through a
+-- named pipe, and so never to the disk.
 local function run_curl(config)
 	local ok, _, folder, err = utils.executeex(
 		'folder=$(mktemp -d) && mkfifo -m 600 "$folder/config" && printf %s "$folder"')
@@ -78,7 +83,7 @@ local function run_curl(config)
 	os.remove(fifo)
 	os.remove(folder)
 	local printed, exit_code = output:match("^(.*)\n(%d+)\n$")
-	return printed, tonumber(exit_code)
+	return tonumber(exit_code), printed
 end
 
 -- Returns a function that downloads a page. It takes and answers what PoB's
@@ -87,9 +92,9 @@ end
 -- `status`, nil when there was no answer) and, when it failed, PoB's message for it.
 function http.downloader(user_agent)
 	return function(url, params)
-		local printed, exit_code = run_curl(configuration(user_agent, url, params or {}))
-		if not printed then
-			return { header = "", body = "" }, "cannot run curl: " .. exit_code
+		local exit_code, printed = run_curl(configuration(user_agent, url, params or {}))
+		if not exit_code then
+			return { header = "", body = "" }, "cannot run curl: " .. printed
 		elseif exit_code ~= 0 then
 			return { header = "", body = "" }, "curl failed with exit code " .. exit_code .. ": "
 				.. (curl_failures[exit_code] or "see the exit codes in `man curl`")

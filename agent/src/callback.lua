@@ -1,15 +1,15 @@
 -- The local server the browser is sent back to at the end of the login, as in PoB's
 -- LaunchServer.lua.
 local socket = require("socket")
-local socket_url = require("socket.url")
+local url = require("pl.url")
 
 local callback = {}
 
 -- The ports the site accepts for PoB's client id.
 local ports = { 49082, 49083, 49084 }
 
--- How long a connection may take to send its request. Browsers also open connections
--- they never use.
+-- How long a connection may take to send its request, in seconds. Browsers also open
+-- connections they never use.
 local request_timeout = 2
 
 local function failure(code, message)
@@ -22,28 +22,26 @@ local function answer(client, status, text)
 		.. #page .. "\r\nConnection: close\r\n\r\n" .. page)
 end
 
-local function unescape(text)
-	return socket_url.unescape((text:gsub("%+", " ")))
-end
-
--- The parameters of the request on a connection, empty when it is not a request for a page.
+-- The parameters of the request on a connection, empty when it is not a request for a
+-- page. Takes no longer than request_timeout, however slowly the lines come.
 local function read_request(client)
-	client:settimeout(request_timeout, "t")
+	local give_up = socket.gettime() + request_timeout
+	local function next_line()
+		client:settimeout(math.max(0, give_up - socket.gettime()), "t")
+		return client:receive("*l")
+	end
 	local parameters = {}
-	local target = (client:receive("*l") or ""):match("^GET (%S+) HTTP/")
+	local target = (next_line() or ""):match("^GET (%S+) HTTP/")
 	if not target then
 		return parameters
 	end
 	-- Closing with headers still unread would reset the connection before the browser
 	-- shows the page.
-	for _ = 1, 200 do
-		local line = client:receive("*l")
-		if not line or line == "" then
-			break
-		end
-	end
+	repeat
+		local line = next_line()
+	until not line or line == ""
 	for name, value in (target:match("%?([^#]*)") or ""):gmatch("([^&=]+)=([^&]+)") do
-		parameters[unescape(name)] = unescape(value)
+		parameters[url.unquote(name)] = url.unquote(value)
 	end
 	return parameters
 end
@@ -51,20 +49,20 @@ end
 -- Decides the login by one request. Returns nothing when the request is not about it.
 local function decide(client, expected_state)
 	local parameters = read_request(client)
-	if parameters.error then
-		answer(client, "200 OK", "The authorization was refused. You can close this page.")
-		local reason = parameters.error
-		if parameters.error_description then
-			reason = reason .. ": " .. parameters.error_description
-		end
-		return failure("authorization_refused", "the site refused the authorization: " .. reason)
-	elseif not parameters.code then
+	if not parameters.error and not parameters.code then
 		answer(client, "404 Not Found", "Nothing here.")
 		return nil
 	elseif parameters.state ~= expected_state then
 		answer(client, "400 Bad Request", "This page does not belong to the login in progress.")
 		return failure("state_mismatch", "the browser came back with the wrong state, so the answer may not be"
 			.. " from this login; run `pob-agent login` again")
+	elseif parameters.error then
+		answer(client, "200 OK", "The authorization was refused. You can close this page.")
+		local reason = parameters.error
+		if parameters.error_description then
+			reason = reason .. ": " .. parameters.error_description
+		end
+		return failure("authorization_refused", "the site refused the authorization: " .. reason)
 	end
 	answer(client, "200 OK", "Authorization received. You can close this page and go back to pob-agent.")
 	return parameters.code

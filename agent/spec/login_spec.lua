@@ -58,8 +58,8 @@ end
 
 -- Starts the login and waits for the address it prints. Returns the run, the
 -- address and its parameters.
-local function start_login(box)
-	local running = support.start({ "login" }, { env = box.env, exe = box.exe })
+local function start_login(box, args)
+	local running = support.start({ "login", unpack(args or {}) }, { env = box.env, exe = box.exe })
 	local give_up = socket.gettime() + 20
 	repeat
 		local address = running.stderr():match("(https://%S+)\n")
@@ -198,7 +198,7 @@ describe("pob-agent login", function()
 	end)
 
 	it("refuses an answer with the wrong state", function()
-		for _, query in ipairs({ "code=code123&state=other", "code=code123" }) do
+		for _, query in ipairs({ "code=code123&state=other", "code=code123", "error=access_denied&state=other" }) do
 			local box = sandbox()
 			local running, _, asked = start_login(box)
 			browse(asked.redirect_uri, "/?" .. query)
@@ -250,6 +250,30 @@ describe("pob-agent login", function()
 		assert.is_truthy(err.message:find("within 1 seconds", 1, true), err.message)
 	end)
 
+	it("keeps to the time limit when a connection sends its request slowly", function()
+		local box = sandbox()
+		local running, _, asked = start_login(box, { "--timeout", "3" })
+		local started = socket.gettime()
+		local client = assert(socket.connect("127.0.0.1", tonumber(asked.redirect_uri:match("%d+$"))))
+		on_cleanup(function()
+			client:close()
+		end)
+		client:send("GET / HTTP/1.1\r\n")
+		repeat
+			socket.sleep(0.2)
+			client:send("X-Slow: 1\r\n")
+		until running.ended() or socket.gettime() > started + 10
+		assert.is_true(socket.gettime() < started + 6)
+		assert.are.equal("login_timeout", error_of(running.wait()).code)
+	end)
+
+	it("does not follow a redirect with the secrets of the login", function()
+		local box = sandbox({ { response = http_response(307, "") } })
+		local err = error_of((login(box)))
+		assert.is_truthy(err.message:find("Response code: 307", 1, true), err.message)
+		assert.is_nil(box.curl.requests()[1].configuration:find("location", 1, true))
+	end)
+
 	it("stores the token where only the owner can read it", function()
 		local box = sandbox({
 			token_answer(access_token, refresh_token),
@@ -282,12 +306,12 @@ describe("pob-agent login", function()
 		assert.are.same({ ".", "..", "token.json" }, names)
 	end)
 
-	it("reports a token it cannot store", function()
+	it("reports a folder it cannot store the token in before asking for one", function()
 		local box = sandbox({ token_answer(access_token, refresh_token) })
 		support.write(box.home .. "/.config", "not a folder")
 		local result = login(box)
 		assert.are.equal("token_not_stored", error_of(result).code)
-		assert_hidden({ access_token, refresh_token }, result, box.curl.requests())
+		assert.are.same({}, box.curl.requests())
 	end)
 
 	it("reports a failed exchange without showing a token", function()
@@ -310,7 +334,8 @@ describe("pob-agent login", function()
 			assert.are.equal("token_request_failed", err.code)
 			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
 			assert_hidden({ access_token, refresh_token, "code123" }, result, box.curl.requests())
-			assert.is_nil(lfs.attributes(box.config .. "/token.json"))
+			-- Nor is anything left in the folder.
+			assert.is_true(os.remove(box.config))
 		end
 	end)
 
@@ -427,6 +452,19 @@ describe("the token for the search", function()
 		local refused = ask(box).error
 		assert.are.equal("login_required", refused.code)
 		assert.is_truthy(refused.message:find("pob-agent login", 1, true), refused.message)
+	end)
+
+	it("is the one another process has just renewed when this renewal is refused", function()
+		local box = sandbox()
+		sign_in(box, 3600)
+		os.rename(box.config .. "/token.json", box.home .. "/renewed")
+		support.fake_curl(box.home .. "/../curl", { {
+			before = "mv " .. support.quote(box.home .. "/renewed") .. " " .. support.quote(box.config .. "/token.json"),
+			response = http_response(400, '{"error":"invalid_grant"}'),
+		} })
+		sign_in(box, -10)
+		assert.are.same({ token = access_token }, ask(box))
+		assert.are.equal(1, #box.curl.requests())
 	end)
 
 	it("does not ask for a login when the site cannot be reached", function()
