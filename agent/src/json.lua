@@ -52,4 +52,30 @@ function json.encode(value)
 	return dkjson.encode(prepare(value))
 end
 
+-- Reads one JSON document. A null is kept as a value, so that a field set to null
+-- is not taken for one that is absent.
+function json.decode(text)
+	local value, position, err = dkjson.decode(text, 1, dkjson.null)
+	if err then
+		return nil, err
+	elseif text:find("%S", position) then
+		return nil, "unexpected text after the document, at character " .. text:find("%S", position)
+	end
+	return value
+end
+
+-- dkjson marks what it decodes, which tells an empty list from an empty object.
+local function has_type(value, name)
+	local meta = type(value) == "table" and getmetatable(value)
+	return meta and meta.__jsontype == name or false
+end
+
+function json.is_object(value)
+	return has_type(value, "object")
+end
+
+function json.is_array(value)
+	return has_type(value, "array")
+end
+
 return json

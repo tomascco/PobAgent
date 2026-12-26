@@ -1,0 +1,239 @@
+-- Drives PoB's trade query generator for one slot of a loaded build and returns
+-- the query with the weight of each mod. Nothing here reaches the network.
+-- luacheck: globals data new LoadModule
+local mod_sources = require("mod_sources")
+local trade_request = require("trade_request")
+
+local trade_query = {}
+
+-- PoB's group of mods for each kind.
+local groups = {
+	explicit = "Explicit",
+	implicit = "Implicit",
+	rune = "Rune",
+	corrupted = "Corrupted",
+}
+
+local function failure(code, message)
+	return nil, { code = code, message = message }
+end
+
+-- The slots PoB's trade pane offers for the build and its generator can search,
+-- with the item category of each. Jewels are not supported yet.
+local function searchable_slots(items_tab, helpers)
+	local names, categories = {}, {}
+	for _, slot in ipairs(items_tab.orderedSlots) do
+		local _, category = helpers.getTradeCategory(slot.slotName, items_tab.items[slot.selItemId])
+		if category and category ~= "Jewel" and slot.shown() then
+			names[#names + 1] = slot.slotName
+			categories[slot.slotName] = category
+		end
+	end
+	return names, categories
+end
+
+-- PoB's own entries for the requested stats: some carry a transform, for stats
+-- where lower is better.
+local function resolve_weights(requested)
+	local known, names = {}, {}
+	for _, entry in ipairs(data.powerStatList) do
+		if entry.stat then
+			known[entry.stat] = entry
+			names[#names + 1] = entry.stat
+		end
+	end
+	local weights = {}
+	for position, weight in ipairs(requested) do
+		local entry = known[weight.stat]
+		if not entry then
+			return trade_request.failure("unknown stat '" .. weight.stat .. "' in 'statWeights[" .. position - 1
+				.. "].stat'; stats: " .. table.concat(names, ", "))
+		end
+		weights[position] = {
+			stat = entry.stat,
+			label = entry.label,
+			transform = entry.transform,
+			weightMult = weight.weightMult,
+		}
+	end
+	return weights
+end
+
+local function site_texts(helpers)
+	local texts = {}
+	for _, section in ipairs(helpers.getTradeStats()) do
+		for _, entry in ipairs(section.entries) do
+			texts[entry.id] = entry.text
+		end
+	end
+	return texts
+end
+
+local function unknown_mod(request, texts)
+	for _, field in ipairs({ "requiredMods", "blockedMods" }) do
+		for position, mod in ipairs(request[field] or {}) do
+			if not texts[mod.tradeId] then
+				return "unknown trade id '" .. mod.tradeId .. "' in '" .. field .. "[" .. position - 1
+					.. "].tradeId'; find it with `pob-agent mods <text>`"
+			end
+		end
+	end
+end
+
+-- Adds to the generator's table the mods it lacks for one category. PoB computes
+-- the range of values of each, in a table of its own: what PoB already listed for
+-- the category stays as it is, and so does its weight.
+local function complete_table(generator, helpers, category, mod_files)
+	local members = {}
+	for _, member in ipairs(mod_sources.members_of_category[category] or { category }) do
+		members[member] = true
+	end
+	local listed = generator.modData
+	local found = {}
+	for _, group in pairs(groups) do
+		found[group] = {}
+	end
+	generator.modData = found
+	mod_sources.each(mod_files, function(kind, hash, member, lines)
+		if not members[member] then
+			return
+		end
+		local group = groups[kind]
+		generator:ProcessMod({ type = group, tradeHashes = { [hash] = lines } }, nil, { [category] = true })
+		local entry = found[group][tostring(hash)]
+		if entry and not entry[category] then
+			-- The site writes this mod with a number and the game without one ("Always
+			-- Poison on Hit" is a chance of 100%), so there is no range in its text.
+			local _, value = helpers.findTradeHash(table.concat(lines, " "))
+			if value then
+				entry[category] = { min = value, max = value }
+			end
+		end
+	end)
+	generator.modData = listed
+
+	for group, entries in pairs(found) do
+		for hash, entry in pairs(entries) do
+			local known = listed[group][hash]
+			if entry[category] and not (known and known[category]) then
+				-- Under a key of its own, since PoB may list the mod for other categories.
+				listed[group]["missing " .. hash] = entry
+			end
+		end
+	end
+end
+
+-- Advances PoB's generator to the end. PoB does it once per frame and drops an
+-- error raised in the coroutine, going on with the weights it has so far; here
+-- the error is raised to the caller.
+local function generate(generator, slot, options)
+	local query, message
+	generator.requesterCallback = function(_, ...)
+		query, message = ...
+	end
+	generator:StartQuery(slot, options)
+	local context = generator.calcContext
+	if not context.co then
+		error("PoB did not start the query", 0)
+	end
+	repeat
+		local ok, err = coroutine.resume(context.co, generator)
+		if not ok then
+			error(err, 0)
+		end
+	until coroutine.status(context.co) == "dead"
+	context.co = nil
+	-- PoB orders by contribution and cuts what does not fit in the query. Ordered by
+	-- id before that, mods that contribute the same do not change places between runs.
+	table.sort(generator.modWeights, function(a, b)
+		return a.tradeModId < b.tradeModId
+	end)
+	generator:FinishQuery()
+	-- A mod required or blocked at any value has an empty table for its limits, which
+	-- would be printed as a list.
+	for _, stat_group in ipairs(query.stats) do
+		for _, filter in ipairs(stat_group.filters) do
+			if next(filter.value) == nil then
+				filter.value = nil
+			end
+		end
+	end
+	return query, message
+end
+
+-- The query for the request, as the trade site takes it, and its weighted mods.
+-- `mod_files` holds PoB's data files named in mod_sources.files.
+function trade_query.build(build, request, mod_files)
+	local helpers = LoadModule("Classes/TradeHelpers")
+	local items_tab = build.itemsTab
+	local slot_names, categories = searchable_slots(items_tab, helpers)
+	local category = categories[request.slot]
+	if not category then
+		return trade_request.failure("unknown or unsupported 'slot' '" .. request.slot .. "'; slots: "
+			.. table.concat(slot_names, ", "))
+	end
+	local weights, weights_err = resolve_weights(request.statWeights)
+	if not weights then
+		return nil, weights_err
+	end
+	local texts = site_texts(helpers)
+	local mod_message = unknown_mod(request, texts)
+	if mod_message then
+		return trade_request.failure(mod_message)
+	end
+
+	local generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = items_tab })
+	-- The first sale type is the one PoB's trade pane starts with.
+	generator.tradeTypeIndex = 1
+	local ok, query, message = pcall(function()
+		complete_table(generator, helpers, category, mod_files)
+		return generate(generator, items_tab.slots[request.slot], {
+			statWeights = weights,
+			maxPrice = request.maxPrice,
+			maxPriceType = request.maxPriceType,
+			maxLevel = request.maxLevel,
+			sockets = request.sockets,
+			includeCorrupted = request.includeCorrupted,
+			includeRunes = request.includeRunes,
+			includeMirrored = request.includeMirrored,
+			requiredMods = request.requiredMods,
+			blockedMods = request.blockedMods,
+		})
+	end)
+	if not ok then
+		return failure("query_failed", "PoB failed to generate the query: " .. tostring(query))
+	elseif #generator.modWeights == 0 then
+		return failure("no_weighted_mods", "no mod on '" .. request.slot
+			.. "' improves the stats in 'statWeights' in this build")
+	elseif #query.stats[1].filters == 0 then
+		return trade_request.failure("'requiredMods' and 'blockedMods' leave no room in the query for weighted mods")
+	elseif message then
+		return failure("query_failed", "PoB failed to generate the query: " .. message)
+	end
+
+	local contributions = {}
+	for _, weight in ipairs(generator.modWeights) do
+		contributions[weight.tradeModId] = weight.meanStatDiff
+	end
+	local mods = {}
+	for index, filter in ipairs(query.stats[1].filters) do
+		mods[index] = {
+			tradeId = filter.id,
+			text = texts[filter.id],
+			weight = filter.value.weight,
+			contribution = contributions[filter.id],
+		}
+	end
+
+	local result = { slot = request.slot, query = query, mods = mods, statWeights = {} }
+	for index, weight in ipairs(weights) do
+		result.statWeights[index] = { stat = weight.stat, weightMult = weight.weightMult }
+		if weight.stat == "FullDPS" then
+			-- With no skill counted in Full DPS, PoB weighs the main skill's damage instead.
+			result.fullDpsSource = generator.calcContext.baseOutput.FullDPS and "fullDps" or "mainSkill"
+		end
+	end
+	return result
+end
+
+return trade_query

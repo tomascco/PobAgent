@@ -144,11 +144,7 @@ function support.decode(text)
 	return value
 end
 
--- Runs the executable and returns its exit code and both streams. Every run
--- has a timeout so a PoB prompt cannot hang the suite. With stdin_open, the
--- standard input is a pipe that never ends, so a read from it blocks.
-function support.run(args, options)
-	options = options or {}
+local function command_line(args, options)
 	local command = { "cd", support.quote(options.cwd or support.root), "&&", "env" }
 	for key, value in pairs(options.env or {}) do
 		command[#command + 1] = support.quote(key .. "=" .. value)
@@ -158,20 +154,74 @@ function support.run(args, options)
 	for _, arg in ipairs(args) do
 		command[#command + 1] = support.quote(arg)
 	end
+	return table.concat(command, " ")
+end
+
+-- Runs the executable and returns its exit code and both streams. Every run
+-- has a timeout so a PoB prompt cannot hang the suite. With stdin_open, the
+-- standard input is a pipe that never ends, so a read from it blocks; with stdin,
+-- it is that text.
+function support.run(args, options)
+	options = options or {}
+	local command = command_line(args, options)
 	local fifo
 	if options.stdin_open then
 		fifo = path.tmpname()
 		os.remove(fifo)
 		support.shell("mkfifo", fifo)
 		-- Opened for reading and writing: the process itself keeps a writer.
-		command[#command + 1] = "0<>" .. support.quote(fifo)
+		command = command .. " 0<>" .. support.quote(fifo)
+	end
+	local input
+	if options.stdin then
+		input = path.tmpname()
+		support.write(input, options.stdin)
+		command = command .. " <" .. support.quote(input)
 	end
 
-	local _, code, stdout, stderr = utils.executeex(table.concat(command, " "))
+	local _, code, stdout, stderr = utils.executeex(command)
 	if fifo then
 		os.remove(fifo)
 	end
+	if input then
+		os.remove(input)
+	end
 	return { code = code, stdout = stdout, stderr = stderr }
+end
+
+-- Runs the executable once per entry of `runs` ({ args, options }), a few at a time,
+-- and returns the results in the same order. For runs that load a build, which take
+-- seconds each and do not depend on each other.
+function support.run_all(runs)
+	local at_once = 4
+	local results, handles = {}, {}
+	local folder = support.temp_dir()
+	local function collect(index)
+		-- The end of the output means that the shell, and so the run, is over.
+		handles[index]:read("*a")
+		handles[index]:close()
+		local prefix = folder .. "/" .. index
+		results[index] = {
+			code = tonumber(support.read(prefix .. ".code")),
+			stdout = support.read(prefix .. ".out"),
+			stderr = support.read(prefix .. ".err"),
+		}
+	end
+	for index, run in ipairs(runs) do
+		if index > at_once then
+			collect(index - at_once)
+		end
+		local options = run[2] or {}
+		assert(not options.stdin_open and not options.stdin, "run_all gives no standard input")
+		local prefix = support.quote(folder .. "/" .. index)
+		handles[index] = assert(io.popen("{ " .. command_line(run[1], options) .. "; } </dev/null >" .. prefix
+			.. ".out 2>" .. prefix .. ".err; echo $? >" .. prefix .. ".code"))
+	end
+	for index = math.max(1, #runs - at_once + 1), #runs do
+		collect(index)
+	end
+	support.remove(folder)
+	return results
 end
 
 return support
