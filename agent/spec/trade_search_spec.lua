@@ -26,6 +26,11 @@ local leagues = answer({ result = {
 	{ id = "Standard", realm = "poe2", text = "Standard" },
 } })
 
+-- A response of the real site, recorded on 2026-12-26 without what identifies the sellers.
+local function recorded(name)
+	return { response = support.read(support.root .. "/agent/spec/fixtures/trade/" .. name .. ".http") }
+end
+
 -- The ids "<prefix>1" to "<prefix><count>".
 local function ids(count, prefix)
 	local list = {}
@@ -96,12 +101,16 @@ local function sandbox(answers, seconds)
 end
 
 -- Runs one search per case, `{ box, fields }`: `fields` is the rest of the request, as
--- JSON text. No run may show the token.
+-- JSON text, and may name another slot. No run may show the token.
 local function search_all(cases)
 	local runs = {}
 	for index, case in ipairs(cases) do
 		local request = case[1].folder .. "/request.json"
-		support.write(request, '{"slot": "Ring 1"' .. (case[2] and ", " .. case[2] or "") .. "}")
+		local fields = case[2] or ""
+		if not fields:find('"slot"', 1, true) then
+			fields = '"slot": "Ring 1"' .. (fields ~= "" and ", " .. fields or "")
+		end
+		support.write(request, "{" .. fields .. "}")
 		runs[index] = { { "trade", support.fixture, "--request", request }, { env = case[1].env } }
 	end
 	local results = support.run_all(runs)
@@ -168,6 +177,35 @@ describe("pob-agent trade", function()
 		for _, request in ipairs(requests) do
 			assert.is_truthy(request.configuration:find('"Authorization: Bearer ' .. access_token .. '"', 1, true))
 			assert.is_truthy(request.options["user-agent"]:match("^Path of Building/"))
+		end
+	end)
+
+	it("reads the recorded responses of the real site", function()
+		local function real_box(name)
+			return sandbox({ recorded("leagues"), recorded(name .. "-search"), recorded(name .. "-fetch") })
+		end
+		local results = search_all({
+			{ real_box("ring") },
+			{ real_box("weapon"), '"slot": "Weapon 1"' },
+			{ real_box("corrupted-ring"), '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
+		})
+		local ring, weapon, corrupted = output_of(results[1]), output_of(results[2]), output_of(results[3])
+		for _, output in ipairs({ ring, weapon, corrupted }) do
+			assert.are.equal("Conquerors of Wraeclast", output.league)
+			assert.are.equal(10, output.counts.fetched)
+			for _, listing_found in ipairs(output.listings) do
+				assert.is_truthy(listing_found.seller:match("^Seller%d+#0000$"))
+				assert.is_truthy(listing_found.price.amount > 0)
+			end
+		end
+		assert.are.equal(2000, ring.counts.found)
+		assert.are.same({ amount = 625, currency = "divine" }, ring.listings[1].price)
+		assert.is_truthy(ring.listings[1].item:find("\nArmageddon Band\nGold Ring\n", 1, true))
+		assert.are.equal("Weapon 1", weapon.slot)
+		assert.is_truthy(weapon.listings[1].item:find("\nAgony Gnarl\nSiphoning Wand\n", 1, true))
+		assert.are.equal("perfect-chaos-orb", weapon.listings[3].price.currency)
+		for _, listing_found in ipairs(corrupted.listings) do
+			assert.is_truthy(listing_found.item:find("Corrupted$"))
 		end
 	end)
 

@@ -13,7 +13,7 @@
   [padrões](design/trade-search-defaults.md) de corrompidos, mirrored e Runic Ward.
 - `pob-agent login` entra no trade com a conta do dono e guarda a sessão
   ([login](design/trade-auth.md)). A rede passa a existir, só pelo `curl`
-  ([runtime](design/headless-runtime.md)). Ainda não foi testado contra o site real.
+  ([runtime](design/headless-runtime.md)). Testado contra o site real no mesmo dia.
 - Os padrões de corrompidos, mirrored e Runic Ward entram no código, com
   `includeRunicWard` no pedido ([padrões](design/trade-search-defaults.md)).
 - O dono pediu preço e ganho por orb em exalted, chaos e divine, não só em divine
@@ -21,6 +21,9 @@
 - `pob-agent trade` busca no trade2 e lista os anúncios, ainda sem avaliar no build
   ([CLI](design/cli-first.md), [rede](design/headless-runtime.md)). Testado só com
   respostas falsas.
+- Primeiras buscas reais, de anel e de arma no `curses`: funcionam sem mudar o código. O
+  site devolve só 50 ids por busca e conta até 2000
+  ([pipeline de trade](pob/trade-pipeline.md)). As respostas viraram fixtures protegidas.
 
 # 2026-12-20
 

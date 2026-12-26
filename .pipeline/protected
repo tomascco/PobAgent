@@ -9,6 +9,8 @@ pob
 .gitmodules
 # The build saved by the GUI: its stats are the expected values of the tests.
 agent/spec/fixtures/gui-build.xml
+# The recorded responses of the trade site: real ones, without the sellers' identity.
+agent/spec/fixtures/trade/
 # What the guardrails run and the config that decides their verdict.
 .busted
 .luacheckrc
