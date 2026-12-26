@@ -199,39 +199,105 @@ function support.run(args, options)
 	return { code = code, stdout = stdout, stderr = stderr }
 end
 
+-- Starts the executable without waiting for it, for a test that has to act while
+-- it runs. `stderr()` is what it has printed so far; `ended()` tells whether it is over;
+-- `wait()` returns the same as run().
+function support.start(args, options)
+	options = options or {}
+	assert(not options.stdin_open and not options.stdin, "start gives no standard input")
+	local folder = support.temp_dir()
+	local prefix = support.quote(folder .. "/run")
+	local handle = assert(io.popen("{ " .. command_line(args, options) .. "; } </dev/null >" .. prefix
+		.. ".out 2>" .. prefix .. ".err; echo $? >" .. prefix .. ".code"))
+	local running = {}
+	function running.stderr()
+		return file.read(folder .. "/run.err") or ""
+	end
+	function running.ended()
+		return path.exists(folder .. "/run.code") and true or false
+	end
+	function running.wait()
+		-- The end of the output means that the shell, and so the run, is over.
+		handle:read("*a")
+		handle:close()
+		local result = {
+			code = tonumber(support.read(folder .. "/run.code")),
+			stdout = support.read(folder .. "/run.out"),
+			stderr = support.read(folder .. "/run.err"),
+		}
+		support.remove(folder)
+		return result
+	end
+	return running
+end
+
 -- Runs the executable once per entry of `runs` ({ args, options }), a few at a time,
 -- and returns the results in the same order. For runs that load a build, which take
 -- seconds each and do not depend on each other.
 function support.run_all(runs)
 	local at_once = 4
-	local results, handles = {}, {}
-	local folder = support.temp_dir()
-	local function collect(index)
-		-- The end of the output means that the shell, and so the run, is over.
-		handles[index]:read("*a")
-		handles[index]:close()
-		local prefix = folder .. "/" .. index
-		results[index] = {
-			code = tonumber(support.read(prefix .. ".code")),
-			stdout = support.read(prefix .. ".out"),
-			stderr = support.read(prefix .. ".err"),
-		}
-	end
+	local results, started = {}, {}
 	for index, run in ipairs(runs) do
 		if index > at_once then
-			collect(index - at_once)
+			results[index - at_once] = started[index - at_once].wait()
 		end
-		local options = run[2] or {}
-		assert(not options.stdin_open and not options.stdin, "run_all gives no standard input")
-		local prefix = support.quote(folder .. "/" .. index)
-		handles[index] = assert(io.popen("{ " .. command_line(run[1], options) .. "; } </dev/null >" .. prefix
-			.. ".out 2>" .. prefix .. ".err; echo $? >" .. prefix .. ".code"))
+		started[index] = support.start(run[1], run[2])
 	end
 	for index = math.max(1, #runs - at_once + 1), #runs do
-		collect(index)
+		results[index] = started[index].wait()
 	end
-	support.remove(folder)
 	return results
+end
+
+-- Puts a fake `curl` in a folder. It gives the answers in order, one per call: each
+-- is the text of an HTTP response (`response`) or the exit code of a failure (`exit`),
+-- and may have a shell command to run before it (`before`).
+-- Put `path` first on the PATH; `answer_with(answers)` gives the answers of a fake that
+-- was made without them; `requests()` lists what each call received: its `arguments`,
+-- one per line, the `configuration` on its standard input and the `options` with a value
+-- in it.
+function support.fake_curl(folder, answers)
+	support.mkdir(folder .. "/bin")
+	local quoted = support.quote(folder)
+	support.write(folder .. "/bin/curl", table.concat({
+		"#!/bin/sh",
+		"cd " .. quoted .. " || exit 99",
+		"call=1; while [ -e $call.arguments ]; do call=$((call + 1)); done",
+		"printf '%s\\n' \"$@\" >$call.arguments",
+		"[ -e $call.exit ] || cat >$call.config",
+		"[ ! -e $call.before ] || . ./$call.before",
+		"[ -e $call.response ] && cat $call.response",
+		"[ ! -e $call.exit ] || exit $(cat $call.exit)",
+	}, "\n") .. "\n")
+	support.shell("chmod", "+x", folder .. "/bin/curl")
+
+	local fake = { path = folder .. "/bin:" .. os.getenv("PATH") }
+	function fake.answer_with(given)
+		for call, answer in ipairs(given) do
+			for name, value in pairs(answer) do
+				support.write(folder .. "/" .. call .. "." .. name, tostring(value))
+			end
+		end
+	end
+	fake.answer_with(answers)
+
+	function fake.requests()
+		local requests = {}
+		while path.exists(folder .. "/" .. #requests + 1 .. ".arguments") do
+			local prefix = folder .. "/" .. #requests + 1
+			local configuration, options = file.read(prefix .. ".config") or "", {}
+			for name, value in configuration:gmatch('([%w-]+) = "([^\n]*)"\n') do
+				options[name] = value:gsub("\\(.)", "%1")
+			end
+			requests[#requests + 1] = {
+				arguments = support.read(prefix .. ".arguments"),
+				configuration = configuration,
+				options = options,
+			}
+		end
+		return requests
+	end
+	return fake
 end
 
 return support

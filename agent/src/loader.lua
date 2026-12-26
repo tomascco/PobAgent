@@ -1,7 +1,8 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
 -- headless: the working directory it needs, its `#@` first line, its log and
 -- its start-up prompt. Everything else talks to the handle returned by boot(),
--- or takes a table from data() when PoB does not have to run.
+-- or takes what it needs from data(), library() and version() when PoB does not
+-- have to run.
 -- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
@@ -103,6 +104,37 @@ function loader.data(root, names)
 		data[name] = content
 	end
 	return data
+end
+
+-- One of the libraries PoB carries, named as under its runtime/lua folder, without
+-- booting PoB.
+function loader.library(root, name)
+	local _, err = find_sources(root)
+	if err then
+		return nil, err
+	end
+	print_to_stderr()
+	local ok, library = pcall(function()
+		return load_neutralized(root .. "/pob/runtime/lua/" .. name .. ".lua")()
+	end)
+	if not ok then
+		return nil, { code = "pob_library_failed", message = "cannot load PoB's library: " .. tostring(library) }
+	end
+	return library
+end
+
+-- PoB's version, read from the same file and with the same result as Launch.lua, which
+-- has "?" when the file is not there.
+function loader.version(root)
+	local text = file.read(root .. "/pob/manifest.xml")
+	local xml = text and loader.library(root, "xml")
+	local manifest = xml and xml.ParseXML(text)
+	for _, node in ipairs(manifest and manifest[1] or {}) do
+		if node.elem == "Version" then
+			return node.attrib.number
+		end
+	end
+	return "?"
 end
 
 function loader.boot(root)
