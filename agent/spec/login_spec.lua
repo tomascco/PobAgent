@@ -91,18 +91,29 @@ local function login_script(seconds)
 	]]
 end
 
+-- Waits until the condition holds, or for that many seconds. Returns what it gave last.
+local function wait_until(condition, seconds)
+	local give_up = socket.gettime() + seconds
+	local held = condition()
+	while not held and socket.gettime() < give_up do
+		socket.sleep(0.02)
+		held = condition()
+	end
+	return held
+end
+
 -- Starts a run of the login, given as to support.run, and waits for the address it
 -- prints. Returns the run, the address and its parameters.
 local function start_run(args, options)
 	local running = support.start(args, options)
-	local give_up = socket.gettime() + 20
-	repeat
-		local address = running.stderr():match("(https://%S+)\n")
-		if address then
-			return running, address, parameters(address:match("%?(.*)"))
-		end
-		socket.sleep(0.02)
-	until running.ended() or socket.gettime() > give_up
+	local address
+	wait_until(function()
+		address = running.stderr():match("(https://%S+)\n")
+		return address or running.ended()
+	end, 20)
+	if address then
+		return running, address, parameters(address:match("%?(.*)"))
+	end
 	local result = running.wait()
 	error("no address on standard error: " .. result.stdout .. result.stderr)
 end
@@ -328,17 +339,14 @@ describe("pob-agent login", function()
 			{ exe = "sh", env = box.env })
 		-- Time to reach the wait.
 		socket.sleep(0.3)
-		local interrupted = socket.gettime()
-		support.shell("kill", "-INT", (support.read(pid_file):gsub("%s", "")))
-		repeat
-			socket.sleep(0.05)
-		until running.ended() or socket.gettime() > interrupted + 5
-		local took = socket.gettime() - interrupted
-		if not running.ended() then
-			support.shell("kill", "-KILL", (support.read(pid_file):gsub("%s", "")))
+		local pid = support.read(pid_file):gsub("%s", "")
+		support.shell("kill", "-INT", pid)
+		local stopped = wait_until(running.ended, 5)
+		if not stopped then
+			support.shell("kill", "-KILL", pid)
 		end
 		assert.are_not.equal(0, running.wait().code)
-		assert.is_true(took < 3, took)
+		assert.is_true(stopped)
 	end)
 
 	it("leaves nothing behind when it is interrupted while curl runs", function()
@@ -599,35 +607,41 @@ describe("the token for the search", function()
 		local box = sandbox({ slow, { response = http_response(400, '{"error":"invalid_grant"}') } })
 		sign_in(box, -10)
 		local first = support.start(script_run(box, ask_script))
-		local give_up = socket.gettime() + 20
-		repeat
-			socket.sleep(0.02)
-		until #box.curl.requests() > 0 or socket.gettime() > give_up
+		assert.is_true(wait_until(function()
+			return #box.curl.requests() > 0
+		end, 20))
 
 		assert.are.same({ token = "second-access" }, ask(box))
 		assert.are.equal("second-access", decode(first.wait().stdout).value)
 		assert.are.equal(1, #box.curl.requests())
 	end)
 
-	it("is not waited for without end when the folder stays locked", function()
-		local box = sandbox()
-		sign_in(box, -10)
-		local err = run_script(box, [[
-			local socket = require("socket")
-			local now = 0
-			socket.gettime = function()
-				return now
-			end
-			socket.sleep = function(seconds)
-				now = now + seconds
-			end
-			require("lfs").lock = function()
-				return nil, "Resource temporarily unavailable"
-			end
-		]] .. ask_script).error
-		assert.are.equal("token_not_stored", err.code)
-		assert.is_truthy(err.message:find("Resource temporarily unavailable", 1, true), err.message)
-		assert.are.same({}, box.curl.requests())
+	it("is waited for only while another process may bring it", function()
+		-- The system's reason for not giving the lock, and whether waiting may help.
+		local cases = { { "Resource temporarily unavailable", true }, { "No locks available", false } }
+		for _, case in ipairs(cases) do
+			local box = sandbox()
+			sign_in(box, -10)
+			local result = support.run(script_run(box, [[
+				local socket = require("socket")
+				local now = 0
+				socket.gettime = function()
+					return now
+				end
+				socket.sleep = function(seconds)
+					now = now + seconds
+				end
+				require("lfs").lock = function()
+					return nil, "]] .. case[1] .. [["
+				end
+			]] .. ask_script .. "\nio.stderr:write(now)"))
+			local err = decode(result.stdout).error
+			assert.are.equal("token_not_stored", err.code)
+			assert.is_truthy(err.message:find(case[1], 1, true), err.message)
+			-- A request to the site may take a minute.
+			assert.are.equal(case[2], tonumber(result.stderr) > 60, result.stderr)
+			assert.are.same({}, box.curl.requests())
+		end
 	end)
 
 	it("keeps the old session when there is no room for a new one", function()

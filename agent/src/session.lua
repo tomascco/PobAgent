@@ -27,6 +27,9 @@ local expiry_margin = 60
 -- than a request to the site may take.
 local lock_timeout = 90
 
+-- What the system says when another process has the lock.
+local lock_taken = "Resource temporarily unavailable"
+
 -- The room taken on the disk for the tokens before asking for them, in bytes: many times
 -- what they need.
 local reserved_size = 4096
@@ -83,7 +86,7 @@ local function with_lock(folder, action)
 			local locked, lock_err = lfs.lock(lock, "w")
 			if locked then
 				return action()
-			elseif socket.gettime() >= give_up then
+			elseif lock_err ~= lock_taken or socket.gettime() >= give_up then
 				return not_stored(folder, "cannot lock it: " .. lock_err)
 			end
 			socket.sleep(0.1)
