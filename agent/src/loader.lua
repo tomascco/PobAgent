@@ -59,15 +59,20 @@ local function find_sources(root)
 	return src
 end
 
--- Reads one of PoB's plain data files, such as QueryMods, without booting PoB.
-function loader.data(root, name)
+-- Reads some of PoB's plain data files, named as under its Data folder, without
+-- booting PoB. Returns what each file returns, by name.
+function loader.data(root, names)
 	local src, err = find_sources(root)
 	if not src then
 		return nil, err
 	end
-	local ok, data = pcall(dofile, src .. "/Data/" .. name .. ".lua")
-	if not ok then
-		return nil, { code = "pob_data_failed", message = "cannot read PoB's data: " .. tostring(data) }
+	local data = {}
+	for _, name in ipairs(names) do
+		local ok, content = pcall(dofile, src .. "/Data/" .. name .. ".lua")
+		if not ok then
+			return nil, { code = "pob_data_failed", message = "cannot read PoB's data: " .. tostring(content) }
+		end
+		data[name] = content
 	end
 	return data
 end

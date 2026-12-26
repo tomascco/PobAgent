@@ -59,12 +59,14 @@ local function run_mods(args, root)
 	if not args.text:find("%S") then
 		return usage_error("missing text", "mods")
 	end
-	local query_mods, data_err = loader.data(root, "QueryMods")
-	if not query_mods then
+	local data, data_err = loader.data(root, mods.files)
+	if not data then
 		return fail(data_err.code, data_err.message, 1)
 	end
-	local found, search_err = mods.search(query_mods, args.text, args.category)
-	if not found then
+	local ok, found, search_err = pcall(mods.search, data, args.text, args.category)
+	if not ok then
+		return fail("pob_data_failed", "cannot understand PoB's trade mods: " .. tostring(found), 1)
+	elseif not found then
 		return fail(search_err.code, search_err.message, 1)
 	end
 	write_json({ mods = found })

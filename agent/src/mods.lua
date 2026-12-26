@@ -1,6 +1,9 @@
 -- Finds trade mods by their text in the table PoB weighs its trade searches
 -- with (Data/QueryMods.lua): the id the trade site uses for each mod and the
--- item categories the mod can appear on.
+-- item categories the mod can appear on. That table misses some categories,
+-- which are filled in from the files PoB makes it from.
+local tablex = require("pl.tablex")
+
 local mods = {}
 
 -- PoB's groups of mods and the kind each one is printed as. The mods of the
@@ -17,6 +20,32 @@ local kinds = {
 	Corrupted = "corrupted",
 }
 
+-- The bases PoB fails to match when it makes QueryMods: it looks for the types
+-- "Targe" and "Staff: Warstaff", but files them as "Targe: Armour/Evasion" and
+-- "Quarterstaff". The mods that roll on them lack these categories there.
+local shield_bases = {
+	["Bases/targe"] = { "Targe", "Shield" },
+	["Bases/towershield"] = { "TowerShield", "Shield" },
+	["Bases/crestshield"] = { "CrestShield", "Shield" },
+	["Bases/buckler"] = { "Buckler", "Shield" },
+}
+local unmatched_bases = tablex.union(shield_bases, {
+	["Bases/quarterstaff"] = { "Quarterstaff", "2HWeapon" },
+})
+
+local rolled_mods = { "ModItem", "ModVeiled", "ModBloodmarked", "ModCorrupted" }
+local groups_of_type = {
+	Prefix = "Explicit",
+	Suffix = "Explicit",
+	Corrupted = "Corrupted",
+	SpecialCorrupted = "Corrupted",
+}
+
+-- The PoB data files that search() needs, for loader.data().
+mods.files = tablex.keys(unmatched_bases)
+tablex.insertvalues(mods.files, rolled_mods)
+tablex.insertvalues(mods.files, { "QueryMods", "ModRunes" })
+
 -- Beside its own fields, an entry has one field per item category, holding the
 -- range of values the mod has there.
 local function is_category(value)
@@ -24,17 +53,62 @@ local function is_category(value)
 end
 
 local function sorted_keys(set)
-	local keys = {}
-	for key in pairs(set) do
-		keys[#keys + 1] = key
-	end
+	local keys = tablex.keys(set)
 	table.sort(keys)
 	return keys
 end
 
+-- A mod rolls on a base when the first of its weight keys that the base has as
+-- a tag has a weight above zero.
+local function can_roll(mod, base)
+	for position, key in ipairs(mod.weightKey) do
+		if base.tags[key] then
+			return mod.weightVal[position] > 0
+		end
+	end
+	return false
+end
+
+-- Calls add(group, hash, category) for each category missing from QueryMods.
+local function each_missing(data, add)
+	local function add_all(group, mod, categories)
+		for hash in pairs(mod.tradeHashes) do
+			for _, category in ipairs(categories) do
+				add(group, tostring(hash), category)
+			end
+		end
+	end
+
+	for file, categories in pairs(unmatched_bases) do
+		local bases = {}
+		data[file](bases)
+		for _, mod_file in ipairs(rolled_mods) do
+			for _, mod in pairs(data[mod_file]) do
+				for _, base in pairs(bases) do
+					if not base.hidden and can_roll(mod, base) then
+						add_all(groups_of_type[mod.type], mod, categories)
+					end
+				end
+			end
+		end
+	end
+
+	-- The runes for any armour or any shield are under Shield only.
+	for _, slots in pairs(data.ModRunes) do
+		for _, slot in ipairs({ "armour", "shield" }) do
+			if slots[slot] then
+				for _, categories in pairs(shield_bases) do
+					add_all("Rune", slots[slot], categories)
+				end
+			end
+		end
+	end
+end
+
 -- One entry per trade id, with its categories as a set, and the set of all
 -- the categories in the data.
-local function index(query_mods)
+local function index(data)
+	local query_mods = data.QueryMods
 	local by_id, all_categories = {}, {}
 	for group, kind in pairs(kinds) do
 		for _, entry in pairs(query_mods[group]) do
@@ -48,6 +122,13 @@ local function index(query_mods)
 			end
 		end
 	end
+	each_missing(data, function(group, hash, category)
+		local entry = query_mods[group][hash]
+		if entry then
+			by_id[entry.tradeMod.id].categories[category] = true
+			all_categories[category] = true
+		end
+	end)
 	return by_id, all_categories
 end
 
@@ -66,8 +147,8 @@ end
 -- The mods whose text has all the given words, ordered by text; with a
 -- category, only those that can appear on it. A mod PoB knows no category for
 -- has an empty list of categories.
-function mods.search(query_mods, words, category)
-	local by_id, all_categories = index(query_mods)
+function mods.search(data, words, category)
+	local by_id, all_categories = index(data)
 	if category and not all_categories[category] then
 		return nil, {
 			code = "unknown_category",

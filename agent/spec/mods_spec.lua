@@ -26,7 +26,8 @@ describe("pob-agent mods", function()
 			tradeId = "explicit.stat_3299347043",
 			text = "# to maximum Life",
 			kind = "explicit",
-			categories = { "Amulet", "Belt", "Boots", "Chest", "Gloves", "Helmet", "Ring" },
+			categories = { "Amulet", "Belt", "Boots", "Buckler", "Chest", "CrestShield", "Gloves", "Helmet", "Ring",
+				"Shield", "Targe", "TowerShield" },
 		}, found["explicit.stat_3299347043"])
 		assert.are.equal("implicit", found["implicit.stat_3299347043"].kind)
 		assert.are.equal("rune", found["rune.stat_3299347043"].kind)
@@ -44,6 +45,29 @@ describe("pob-agent mods", function()
 			assert.are.same(all[id], mod)
 			assert.is_truthy(tablex.find(mod.categories, "Ring"), id)
 		end
+	end)
+
+	-- PoB's own table lacks the mods that roll on these bases, and lists the runes
+	-- for any armour under Shield but not under each type of shield.
+	it("knows the mods of shields and quarterstaves", function()
+		local shields = { "Buckler", "CrestShield", "Shield", "Targe", "TowerShield" }
+		local block = by_id(search("block chance (local)"))["explicit.stat_2481353198"]
+		assert.are.same(shields, block.categories)
+		for _, category in ipairs(shields) do
+			local found = by_id(search("maximum life", "--category", category))
+			assert.is_not_nil(found["explicit.stat_3299347043"], category)
+			assert.is_not_nil(found["rune.stat_3299347043"], category)
+			assert.is_nil(found["explicit.stat_983749596"], category)
+		end
+
+		-- A buckler is an evasion shield: it cannot roll Energy Shield.
+		local buckler = by_id(search("maximum energy shield", "--category", "Buckler"))
+		local crest = by_id(search("maximum energy shield", "--category", "CrestShield"))
+		assert.is_nil(buckler["explicit.stat_4052037485"])
+		assert.is_not_nil(crest["explicit.stat_4052037485"])
+
+		local speed = by_id(search("attack speed (local)", "--category", "Quarterstaff"))
+		assert.is_not_nil(speed["explicit.stat_210067635"])
 	end)
 
 	it("exits 1 on an unknown category and lists the valid ones", function()
@@ -106,11 +130,11 @@ describe("pob-agent mods", function()
 		end
 	end)
 
-	it("reads PoB's own data file, and says so when it cannot", function()
+	it("needs only PoB's own data files, and says so when it cannot read them", function()
 		local dir = support.temp_dir(finally)
 		local exe = support.fake_root(dir)
 		local function run()
-			local result = support.run({ "mods", "made up" }, { cwd = dir, exe = exe })
+			local result = support.run({ "mods", "maximum life" }, { cwd = dir, exe = exe })
 			return result.code, decode(result.stdout)
 		end
 
@@ -124,22 +148,11 @@ describe("pob-agent mods", function()
 		assert.are.equal(1, code)
 		assert.are.equal("pob_data_failed", output.error.code)
 
-		support.write(dir .. "/pob/src/Data/QueryMods.lua", [[return {
-			Explicit = { ["1"] = {
-				Ring = { min = 1, max = 2 },
-				specialCaseData = {},
-				tradeMod = { id = "explicit.stat_1", text = "# to a made up Stat", type = "explicit" },
-			} },
-			Implicit = {}, Corrupted = {}, Rune = {},
-			HeartOfTheWell = {}, AgainstTheDarkness = {}, PaleSovereignsDemand = {},
-		}]])
+		-- Nothing of PoB but its data files.
+		assert(os.remove(dir .. "/pob/src/Data"))
+		support.shell("ln", "-s", support.root .. "/pob/src/Data", dir .. "/pob/src/Data")
 		code, output = run()
 		assert.are.equal(0, code)
-		assert.are.same({ {
-			tradeId = "explicit.stat_1",
-			text = "# to a made up Stat",
-			kind = "explicit",
-			categories = { "Ring" },
-		} }, output.mods)
+		assert.are.same(search("maximum life"), output.mods)
 	end)
 end)
