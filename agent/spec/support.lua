@@ -234,4 +234,76 @@ function support.run_all(runs)
 	return results
 end
 
+-- Starts the executable without waiting for it, for a test that has to act while
+-- it runs. `stderr()` is what it has printed so far; `ended()` tells whether it is over;
+-- `wait()` returns the same as run().
+function support.start(args, options)
+	local folder = support.temp_dir()
+	local prefix = support.quote(folder .. "/run")
+	local handle = assert(io.popen("{ " .. command_line(args, options or {}) .. "; } </dev/null >" .. prefix
+		.. ".out 2>" .. prefix .. ".err; echo $? >" .. prefix .. ".code"))
+	local running = {}
+	function running.stderr()
+		return file.read(folder .. "/run.err") or ""
+	end
+	function running.ended()
+		return path.exists(folder .. "/run.code") and true or false
+	end
+	function running.wait()
+		-- The end of the output means that the shell, and so the run, is over.
+		handle:read("*a")
+		handle:close()
+		local result = {
+			code = tonumber(support.read(folder .. "/run.code")),
+			stdout = support.read(folder .. "/run.out"),
+			stderr = support.read(folder .. "/run.err"),
+		}
+		support.remove(folder)
+		return result
+	end
+	return running
+end
+
+-- Puts a fake `curl` in a folder. It gives the answers in order, one per call: each
+-- is the text of an HTTP response (`response`) or the exit code of a failure (`exit`).
+-- Put `path` first on the PATH; `requests()` lists what each call received: its
+-- `arguments`, one per line, and the options of the configuration on its standard input.
+function support.fake_curl(folder, answers)
+	support.mkdir(folder .. "/bin")
+	local quoted = support.quote(folder)
+	support.write(folder .. "/bin/curl", table.concat({
+		"#!/bin/sh",
+		"cd " .. quoted .. " || exit 99",
+		"call=1; while [ -e $call.arguments ]; do call=$((call + 1)); done",
+		"printf '%s\\n' \"$@\" >$call.arguments",
+		"[ -e $call.exit ] || cat >$call.config",
+		"[ -e $call.response ] && cat $call.response",
+		"[ ! -e $call.exit ] || exit $(cat $call.exit)",
+	}, "\n") .. "\n")
+	support.shell("chmod", "+x", folder .. "/bin/curl")
+	for call, answer in ipairs(answers) do
+		if answer.response then
+			support.write(folder .. "/" .. call .. ".response", answer.response)
+		end
+		if answer.exit then
+			support.write(folder .. "/" .. call .. ".exit", tostring(answer.exit))
+		end
+	end
+
+	local fake = { path = folder .. "/bin:" .. os.getenv("PATH") }
+	function fake.requests()
+		local requests = {}
+		while path.exists(folder .. "/" .. #requests + 1 .. ".arguments") do
+			local prefix = folder .. "/" .. #requests + 1
+			local options = {}
+			for name, value in (file.read(prefix .. ".config") or ""):gmatch('([%w-]+) = "([^\n]*)"\n') do
+				options[name] = value:gsub("\\(.)", "%1")
+			end
+			requests[#requests + 1] = { arguments = support.read(prefix .. ".arguments"), options = options }
+		end
+		return requests
+	end
+	return fake
+end
+
 return support

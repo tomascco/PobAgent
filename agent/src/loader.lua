@@ -105,6 +105,29 @@ function loader.data(root, names)
 	return data
 end
 
+-- One of the libraries PoB carries, named as under its runtime/lua folder, without
+-- booting PoB.
+function loader.library(root, name)
+	local _, err = find_sources(root)
+	if err then
+		return nil, err
+	end
+	local ok, library = pcall(function()
+		return load_neutralized(root .. "/pob/runtime/lua/" .. name .. ".lua")()
+	end)
+	if not ok then
+		return nil, { code = "pob_library_failed", message = "cannot load PoB's library: " .. tostring(library) }
+	end
+	return library
+end
+
+-- PoB's version, read from the same file and with the same result as Launch.lua, which
+-- has "?" when the file is not there.
+function loader.version(root)
+	local text = file.read(root .. "/pob/manifest.xml")
+	return text and text:match('<Version[^>]- number="([^"]*)"') or "?"
+end
+
 function loader.boot(root)
 	local src, sources_err = find_sources(root)
 	if not src then

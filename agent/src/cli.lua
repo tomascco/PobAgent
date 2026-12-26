@@ -2,9 +2,11 @@
 -- document. A future MCP server would be another layer at this same level.
 local argparse = require("argparse")
 local build_input = require("build_input")
+local http = require("http")
 local json = require("json")
 local loader = require("loader")
 local mods = require("mods")
+local session = require("session")
 local stats = require("stats")
 local trade_query = require("trade_query")
 local trade_request = require("trade_request")
@@ -25,23 +27,29 @@ local usage = {
 	stats = "pob-agent stats <build> [--check]",
 	mods = "pob-agent mods <text> [--category <category>]",
 	trade = "pob-agent trade <build> --request <file> --query-only",
+	login = "pob-agent login [--status | --timeout <seconds>]",
 }
 
+-- How long the login waits for the browser, in seconds, unless --timeout says otherwise.
+local login_timeout = 300
+
 local function usage_error(message, command)
-	local all = table.concat({ usage.stats, usage.mods, usage.trade }, " | ")
+	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.login }, " | ")
 	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
 end
 
--- A command that takes exactly one argument. argparse answers to a second one
--- only with "too many arguments", so a catch-all names it instead.
+-- A command that takes exactly one argument, or none without `argument`. argparse
+-- answers to one too many only with "too many arguments", so a catch-all names it instead.
 local function add_command(parser, name, argument)
 	local command = parser:command(name):add_help(false)
-	command:argument(argument):convert(function(value)
-		if value == "" then
-			return nil, "missing " .. argument
-		end
-		return value
-	end)
+	if argument then
+		command:argument(argument):convert(function(value)
+			if value == "" then
+				return nil, "missing " .. argument
+			end
+			return value
+		end)
+	end
 	command:argument("extra"):args("*"):convert(function(value)
 		return nil, "unexpected argument '" .. value .. "'"
 	end)
@@ -57,6 +65,16 @@ local function build_parser()
 	local trade = add_command(parser, "trade", "build")
 	trade:option("--request"):count(1):overwrite(false)
 	trade:flag("--query-only")
+	local login = add_command(parser, "login")
+	login:mutex(
+		login:flag("--status"),
+		login:option("--timeout"):overwrite(false):convert(function(value)
+			if not value:match("^[1-9]%d*$") then
+				return nil, "'--timeout' is not a whole number of seconds: '" .. value .. "'"
+			end
+			return tonumber(value)
+		end)
+	)
 	return parser
 end
 
@@ -66,7 +84,7 @@ end
 local function refused_dash(argv)
 	if argv[1] == "--" then
 		return "unknown command '--'"
-	elseif argv[1] == "stats" or argv[1] == "trade" then
+	elseif usage[argv[1]] and argv[1] ~= "mods" then
 		for position, argument in ipairs(argv) do
 			local is_request = argument == "-" and argv[position - 1] == "--request"
 			if (argument == "-" or argument == "--") and not is_request then
@@ -196,7 +214,31 @@ local function run_trade(args, root)
 	return 0
 end
 
-local commands = { stats = run_stats, mods = run_mods, trade = run_trade }
+local function run_login(args, root)
+	if args.status then
+		write_json(session.status())
+		return 0
+	end
+	local sha2, sha2_err = loader.library(root, "sha2")
+	if not sha2 then
+		return fail(sha2_err.code, sha2_err.message, 1)
+	end
+	local result, login_err = session.login({
+		download = http.downloader("Path of Building/" .. loader.version(root)),
+		sha2 = sha2,
+		timeout = args.timeout or login_timeout,
+		announce = function(address)
+			io.stderr:write("Open this address in a browser to sign in:\n", address, "\n")
+		end,
+	})
+	if not result then
+		return fail(login_err.code, login_err.message, 1)
+	end
+	write_json(result)
+	return 0
+end
+
+local commands = { stats = run_stats, mods = run_mods, trade = run_trade, login = run_login }
 
 function cli.main(argv, root)
 	local refused = refused_dash(argv)
