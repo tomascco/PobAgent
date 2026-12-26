@@ -3,15 +3,16 @@ local tablex = require("pl.tablex")
 local decode = support.decode
 
 -- Runs `trade --query-only` once per case: the request, as JSON text, and the build
--- (the fixture by default). Returns the results in the same order.
-local function run_all(cases)
+-- (the fixture by default). Returns the results in the same order. `exe` is another
+-- executable to run.
+local function run_all(cases, exe)
 	local dir = support.temp_dir(finally)
 	local runs = {}
 	for index, case in ipairs(cases) do
 		local request, build = dir .. "/" .. index .. ".json", dir .. "/" .. index .. ".xml"
 		support.write(request, case[1])
 		support.write(build, case[2] or support.fixture_xml)
-		runs[index] = { { "trade", build, "--request", request, "--query-only" } }
+		runs[index] = { { "trade", build, "--request", request, "--query-only" }, { exe = exe } }
 	end
 	return support.run_all(runs)
 end
@@ -43,6 +44,19 @@ end
 
 local by_id = support.by_id
 
+-- The executable on a copy of PoB with one file of its `src` changed by `patch`.
+local function patched_pob(name, patch)
+	local dir = support.temp_dir(finally)
+	local exe = support.fake_root(dir)
+	assert(support.mkdir(dir .. "/pob"))
+	support.shell("cp", "-rsH", support.root .. "/pob/src", support.root .. "/pob/runtime", dir .. "/pob")
+	local target = dir .. "/pob/src/" .. name
+	local text = support.read(target)
+	assert(os.remove(target))
+	support.write(target, patch(text))
+	return exe
+end
+
 describe("pob-agent trade --query-only", function()
 	it("prints the query and its weighted mods, ordered by contribution", function()
 		local output = generate('{"slot": "Ring 1"}')
@@ -62,7 +76,7 @@ describe("pob-agent trade --query-only", function()
 			assert.are.equal(weights.filters[index].value.weight, mod.weight)
 			assert.is_true(index == 1 or mod.contribution <= output.mods[index - 1].contribution)
 		end
-		assert.are.equal("# to maximum Life", by_id(output.mods)["explicit.stat_3299347043"].text)
+		assert.are.equal("#% increased Spell Damage", by_id(output.mods)["explicit.stat_2974417149"].text)
 	end)
 
 	it("weighs Full DPS and Total EHP by default, from the main skill when no skill is in Full DPS", function()
@@ -83,8 +97,8 @@ describe("pob-agent trade --query-only", function()
 
 	it("gives other weights for other stats", function()
 		local default, only_life = unpack(generate_all({
-			{ '{"slot": "Ring 1"}' },
-			{ '{"slot": "Ring 1", "statWeights": [{"stat": "Life", "weightMult": 1}]}' },
+			{ '{"slot": "Ring 1", "includeCorrupted": false}' },
+			{ '{"slot": "Ring 1", "includeCorrupted": false, "statWeights": [{"stat": "Life", "weightMult": 1}]}' },
 		}))
 		local damage, life = by_id(default.mods), by_id(only_life.mods)
 		assert.is_nil(only_life.fullDpsSource)
@@ -125,7 +139,21 @@ describe("pob-agent trade --query-only", function()
 		assert.are.same({ max = 5 }, query.filters.trade_filters.filters.price)
 	end)
 
-	it("weighs corrupted mods and runes when the request asks for them", function()
+	it("searches corrupted and mirrored items unless the request leaves them out", function()
+		local default, explicit, no_corrupted, neither = unpack(generate_all({
+			{ '{"slot": "Weapon 1"}' },
+			{ '{"slot": "Weapon 1", "includeCorrupted": true, "includeMirrored": true}' },
+			{ '{"slot": "Weapon 1", "includeCorrupted": false}' },
+			{ '{"slot": "Weapon 1", "includeCorrupted": false, "includeMirrored": false}' },
+		}))
+		assert.are.same(explicit, default)
+		assert.is_nil(default.query.filters.misc_filters)
+		assert.are.same({ corrupted = { option = "false" } }, no_corrupted.query.filters.misc_filters.filters)
+		assert.are.same({ corrupted = { option = "false" }, mirrored = false },
+			neither.query.filters.misc_filters.filters)
+	end)
+
+	it("weighs runes when the request asks for them, and corrupted mods unless it does not want them", function()
 		local function kinds(output)
 			local found = {}
 			for _, mod in ipairs(output.mods) do
@@ -137,13 +165,121 @@ describe("pob-agent trade --query-only", function()
 		local gloves, runes, wand, corrupted = unpack(generate_all({
 			{ '{"slot": "Gloves"}' },
 			{ '{"slot": "Gloves", "includeRunes": true}' },
+			{ '{"slot": "Weapon 1", "includeCorrupted": false}' },
 			{ '{"slot": "Weapon 1"}' },
-			{ '{"slot": "Weapon 1", "includeCorrupted": true}' },
 		}))
 		assert.is_nil(kinds(gloves).rune)
 		assert.is_true(kinds(runes).rune)
 		assert.is_nil(kinds(wand).enchant)
 		assert.is_true(kinds(corrupted).enchant)
+	end)
+
+	-- The mods of an output about Runic Ward, and the others.
+	local function split_runic_ward(output)
+		local ward, others = {}, {}
+		for _, mod in ipairs(output.mods) do
+			table.insert(mod.text:find("Runic Ward", 1, true) and ward or others, mod)
+		end
+		return ward, others
+	end
+
+	it("gives the room of the Runic Ward mods to the next ones unless the request includes them", function()
+		local cases = {
+			{ slot = "Amulet", ward = { "implicit.stat_3336230913" } },
+			{ slot = "Body Armour", ward = { "rune.stat_774059442", "rune.stat_386720106" } },
+		}
+		local requests = {}
+		for _, case in ipairs(cases) do
+			local request = '{"slot": "' .. case.slot .. '", "includeRunes": true'
+			tablex.insertvalues(requests, {
+				{ request .. "}" },
+				{ request .. ', "includeRunicWard": false}' },
+				{ request .. ', "includeRunicWard": true}' },
+			})
+		end
+		local outputs = generate_all(requests)
+		for index, case in ipairs(cases) do
+			local default, without, with = unpack(outputs, index * 3 - 2, index * 3)
+			assert.are.same(without, default)
+			assert.are.same({}, (split_runic_ward(default)))
+
+			local ward, others = split_runic_ward(with)
+			assert.are.equal(#case.ward, #ward, case.slot)
+			for _, id in ipairs(case.ward) do
+				assert.is_not_nil(by_id(ward)[id], id)
+			end
+			-- Both queries are full, and the other mods keep their weights. Those that
+			-- contribute exactly the same may change places.
+			assert.are.equal(#with.mods, #default.mods, case.slot)
+			local kept = by_id(default.mods)
+			for _, mod in ipairs(others) do
+				assert.are.same(mod, kept[mod.tradeId])
+			end
+		end
+	end)
+
+	-- PoB's table has explicit Runic Ward mods with no category and no corrupted one, so
+	-- this gives the amulet one of each. The site has no id for a corrupted one either:
+	-- that of the crafted mod stands in for it.
+	it("leaves out the explicit and corrupted Runic Ward mods too", function()
+		local range = '["Amulet"] = { ["min"] = 30, ["max"] = 40 }, '
+		local exe = patched_pob("Data/QueryMods.lua", function(text)
+			text = support.replace(text, '["Corrupted"] = {', '["Corrupted"] = { ["3336230913"] = { ' .. range
+				.. '["specialCaseData"] = {}, ["usePositiveSign"] = true, ["tradeMod"] = { ["type"] = "crafted", '
+				.. '["id"] = "crafted.stat_3336230913", ["text"] = "# to maximum Runic Ward" } },')
+			local explicit = text:find('["Explicit"] = {', 1, true)
+			local key = '["3336230913"] = {'
+			return text:sub(1, explicit - 1) .. support.replace(text:sub(explicit), key, key .. " " .. range)
+		end)
+		local with, default = unpack(tablex.imap(function(result)
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+			return decode(result.stdout)
+		end, run_all({ { '{"slot": "Amulet", "includeRunicWard": true}' }, { '{"slot": "Amulet"}' } }, exe)))
+		local weighed = by_id(with.mods)
+		for _, kind in ipairs({ "explicit", "implicit", "crafted" }) do
+			assert.is_not_nil(weighed[kind .. ".stat_3336230913"], kind)
+		end
+		assert.are.same({}, (split_runic_ward(default)))
+	end)
+
+	it("keeps the Runic Ward mods the request requires or blocks", function()
+		local request = [[{"slot": "Amulet", "includeRunicWard": %s,
+			"requiredMods": [{"tradeId": "implicit.stat_3336230913", "value": 35}],
+			"blockedMods": [{"tradeId": "implicit.stat_4273473110"}]}]]
+		for _, output in ipairs(generate_all({ { request:format("false") }, { request:format("true") } })) do
+			assert.are.same({ { id = "implicit.stat_3336230913", value = { min = 35 } } }, output.query.stats[2].filters)
+			assert.are.same({ { id = "implicit.stat_4273473110" } }, output.query.stats[3].filters)
+		end
+	end)
+
+	it("says that Runic Ward is not weighed when only its mods improve the build", function()
+		local ward = '{"slot": "Amulet", "statWeights": [{"stat": "Ward", "weightMult": 1}]'
+		local result, weighed = unpack(run_all({ { ward .. "}" }, { ward .. ', "includeRunicWard": true}' } }))
+		assert.are.equal(1, result.code, result.stdout)
+		local error_output = decode(result.stdout).error
+		assert.are.equal("no_weighted_mods", error_output.code)
+		assert.is_truthy(error_output.message:find("'includeRunicWard'", 1, true), error_output.message)
+		assert.are.equal(0, weighed.code, weighed.stdout .. weighed.stderr)
+	end)
+
+	-- PoB asks for half of the score of the current item. With its Runic Ward in the
+	-- score and out of the weights, no listing would reach it.
+	it("does not count the current item's Runic Ward in the minimum when it is not weighed", function()
+		local amulet_line = "Take 102 Fire Damage when you Ignite an Enemy"
+		local with_ward = support.replace(support.fixture_xml, amulet_line,
+			amulet_line .. "\n+35 to maximum Runic Ward")
+		local request = '{"slot": "Amulet", "statWeights": [{"stat": "Ward", "weightMult": 1}, '
+			.. '{"stat": "Life", "weightMult": 1}]'
+		local plain, without, with = unpack(generate_all({
+			{ request .. "}" },
+			{ request .. "}", with_ward },
+			{ request .. ', "includeRunicWard": true}', with_ward },
+		}))
+		local function minimum(output)
+			return output.query.stats[1].value.min
+		end
+		assert.is_true(math.abs(minimum(without) - minimum(plain)) < 1e-6)
+		assert.is_true(minimum(with) > minimum(without) + 1)
 	end)
 
 	it("generates a query for every other equipment slot, also when it is empty", function()
@@ -254,7 +390,11 @@ describe("pob-agent trade --query-only", function()
 				["explicit.stat_809229260"] = 0.017989317,
 			},
 		}
-		local outputs = generate_all({ { '{"slot": "Ring 1"}' }, { '{"slot": "Belt"}' } })
+		-- Without the corrupted mods, which take the room of some of these.
+		local outputs = generate_all({
+			{ '{"slot": "Ring 1", "includeCorrupted": false}' },
+			{ '{"slot": "Belt", "includeCorrupted": false}' },
+		})
 		for index, weights in ipairs(expected) do
 			local slot, mods = outputs[index].slot, by_id(outputs[index].mods)
 			for id, weight in pairs(weights) do
@@ -297,6 +437,8 @@ describe("pob-agent trade request errors", function()
 			{ '{"slot": "Ring 1", "sockets": 1.5}', "'sockets' must be a whole number" },
 			{ '{"slot": "Ring 1", "includeMirrored": "yes"}', "'includeMirrored' must be true or false" },
 			{ '{"slot": "Ring 1", "includeCorrupted": 1}', "'includeCorrupted' must be true or false" },
+			{ '{"slot": "Ring 1", "includeRunicWard": "no"}', "'includeRunicWard' must be true or false" },
+			{ '{"slot": "Ring 1", "includeRunicWard": null}', "'includeRunicWard' must be true or false" },
 			{ '{"slot": "Ring 1", "includeRunes": 1}', "'includeRunes' must be true or false" },
 			{ '{"slot": "Ring 1", "limit": 0}', "'limit' must be a whole number from 1 to 50" },
 			{ '{"slot": "Ring 1", "limit": 51}', "'limit' must be a whole number from 1 to 50" },
@@ -386,15 +528,10 @@ describe("pob-agent trade errors", function()
 	-- PoB drops an error raised while it weighs the mods and goes on with those it
 	-- already has. This one is raised after the explicit mods have their weights.
 	it("reports an error inside PoB's generation instead of a partial query", function()
-		local dir = support.temp_dir(finally)
-		local exe = support.fake_root(dir)
-		assert(support.mkdir(dir .. "/pob"))
-		support.shell("cp", "-rsH", support.root .. "/pob/src", support.root .. "/pob/runtime", dir .. "/pob")
-		local target = dir .. "/pob/src/Classes/TradeQueryGenerator.lua"
-		local text = support.read(target)
-		assert(os.remove(target))
 		local weigh_implicits = 'self:GenerateModWeights(self.modData["Implicit"])'
-		support.write(target, support.replace(text, weigh_implicits, 'error("broken weights")'))
+		local exe = patched_pob("Classes/TradeQueryGenerator.lua", function(text)
+			return support.replace(text, weigh_implicits, 'error("broken weights")')
+		end)
 
 		local result = support.run({ "trade", support.fixture, "--request", "-", "--query-only" },
 			{ exe = exe, stdin = '{"slot": "Ring 1"}' })

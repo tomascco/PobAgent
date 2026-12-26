@@ -1,6 +1,7 @@
 -- Drives PoB's trade query generator for one slot of a loaded build and returns
 -- the query with the weight of each mod. Nothing here reaches the network.
 -- luacheck: globals data new LoadModule
+local tablex = require("pl.tablex")
 local mod_sources = require("mod_sources")
 
 local trade_query = {}
@@ -119,10 +120,54 @@ local function complete_table(generator, helpers, category, mod_files)
 	end
 end
 
+-- The entries of a list whose text, given by `text_of`, is not about Runic Ward.
+local function without_runic_ward(list, text_of)
+	return tablex.filter(list, function(entry)
+		return not text_of(entry):find("Runic Ward", 1, true)
+	end)
+end
+
+-- Takes the mods about Runic Ward out of the weighted ones: PoB overrates what they add
+-- to Total EHP. Returns whether there was any.
+local function unweigh_runic_ward(generator, texts)
+	local weighed = #generator.modWeights
+	generator.modWeights = without_runic_ward(generator.modWeights, function(weight)
+		return texts[weight.tradeModId]
+	end)
+	return #generator.modWeights < weighed
+end
+
+-- Takes Runic Ward out of the score of the current item, which gives the query its
+-- minimum. FinishQuery gets a stand-in for the item with all that it reads of it, since
+-- the build's own must not change.
+local function unscore_runic_ward(generator, slot)
+	local item = generator.itemsTab.items[slot.selItemId]
+	if not item then
+		return
+	end
+	local function line_text(mod_line)
+		return mod_line.line
+	end
+	generator.itemsTab = { items = { [slot.selItemId] = {
+		explicitModLines = without_runic_ward(item.explicitModLines, line_text),
+		implicitModLines = without_runic_ward(item.implicitModLines, line_text),
+	} } }
+end
+
+-- Leaves corrupted items out of the results. PoB's own option only decides whether the
+-- corruption mods are weighed. The filter costs 3 of the site's limit of complexity, and
+-- PoB stops adding mods with at least 4 left.
+local function exclude_corrupted(query)
+	local filters = query.filters
+	filters.misc_filters = filters.misc_filters or { disabled = false, filters = {} }
+	filters.misc_filters.filters.corrupted = { option = "false" }
+end
+
 -- Advances PoB's generator to the end. PoB does it once per frame and drops an
 -- error raised in the coroutine, going on with the weights it has so far; here
--- the error is raised to the caller.
-local function generate(generator, slot, options)
+-- the error is raised to the caller. Returns the query, PoB's message when it has no
+-- mods, and whether Runic Ward mods were left out.
+local function generate(generator, slot, options, texts)
 	local query, message
 	generator.requesterCallback = function(_, ...)
 		query, message = ...
@@ -139,12 +184,20 @@ local function generate(generator, slot, options)
 		end
 	until coroutine.status(context.co) == "dead"
 	context.co = nil
+	local left_out = false
+	if not options.includeRunicWard then
+		left_out = unweigh_runic_ward(generator, texts)
+		unscore_runic_ward(generator, slot)
+	end
 	-- PoB orders by contribution and cuts what does not fit in the query. Ordered by
 	-- id before that, mods that contribute the same do not change places between runs.
 	table.sort(generator.modWeights, function(a, b)
 		return a.tradeModId < b.tradeModId
 	end)
 	generator:FinishQuery()
+	if not options.includeCorrupted then
+		exclude_corrupted(query)
+	end
 	-- A mod required or blocked at any value has an empty table for its limits, which
 	-- would be printed as a list.
 	for _, stat_group in ipairs(query.stats) do
@@ -154,7 +207,7 @@ local function generate(generator, slot, options)
 			end
 		end
 	end
-	return query, message
+	return query, message, left_out
 end
 
 -- The query with what the reader needs to understand it: its mods, with their text
@@ -209,7 +262,7 @@ function trade_query.build(build, request, mod_files)
 	local generator = new("TradeQueryGenerator"):TradeQueryGenerator({ itemsTab = items_tab })
 	-- The first sale type is the one PoB's trade pane starts with.
 	generator.tradeTypeIndex = 1
-	local ok, query, message = pcall(function()
+	local ok, query, message, left_out = pcall(function()
 		complete_table(generator, helpers, category, mod_files)
 		return generate(generator, items_tab.slots[request.slot], {
 			statWeights = weights,
@@ -220,15 +273,17 @@ function trade_query.build(build, request, mod_files)
 			includeCorrupted = request.includeCorrupted,
 			includeRunes = request.includeRunes,
 			includeMirrored = request.includeMirrored,
+			includeRunicWard = request.includeRunicWard,
 			requiredMods = request.requiredMods,
 			blockedMods = request.blockedMods,
-		})
+		}, texts)
 	end)
 	if not ok then
 		return failure("query_failed", "PoB failed to generate the query: " .. tostring(query))
 	elseif #generator.modWeights == 0 then
 		return failure("no_weighted_mods", "no mod on '" .. request.slot
-			.. "' improves the stats in 'statWeights' in this build")
+			.. "' improves the stats in 'statWeights' in this build"
+			.. (left_out and ", besides those of Runic Ward, which 'includeRunicWard' weighs" or ""))
 	elseif #query.stats[1].filters == 0 then
 		return invalid("'requiredMods' and 'blockedMods' leave no room in the query for weighted mods")
 	elseif message then
