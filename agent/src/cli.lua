@@ -4,7 +4,6 @@ local argparse = require("argparse")
 local build_input = require("build_input")
 local json = require("json")
 local loader = require("loader")
-local mod_sources = require("mod_sources")
 local mods = require("mods")
 local stats = require("stats")
 local trade_query = require("trade_query")
@@ -108,8 +107,8 @@ local function run_mods(args, root)
 	return 0
 end
 
--- Boots PoB for the build named on the command line. Returns PoB's handle, the
--- build's file and its parsed Build element.
+-- Boots PoB for the build named on the command line. Returns PoB's handle (`pob`),
+-- the build's file (`input`) and its parsed Build element (`element`).
 local function open_build(argument, root)
 	local input, input_err = build_input.load(argument)
 	if not input then
@@ -123,18 +122,19 @@ local function open_build(argument, root)
 	if not build_element then
 		return nil, check_err
 	end
-	return pob, input, build_element
+	return { pob = pob, input = input, element = build_element }
 end
 
 local function run_stats(args, root)
-	local pob, input, build_element = open_build(args.build, root)
-	if not pob then
-		return fail(input.code, input.message, 1)
+	local opened, open_err = open_build(args.build, root)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
 	end
+	local input = opened.input
 
 	local saved, check_err
 	if args.check then
-		saved, check_err = stats.saved(build_element)
+		saved, check_err = stats.saved(opened.element)
 		if not saved then
 			return fail(check_err.code, check_err.message .. ": " .. input.path, 1)
 		end
@@ -144,7 +144,7 @@ local function run_stats(args, root)
 		end
 	end
 
-	local build, load_err = pob.load(input.xml, input.name)
+	local build, load_err = opened.pob.load(input.xml, input.name)
 	if not build then
 		return fail(load_err.code, load_err.message, 1)
 	end
@@ -174,15 +174,16 @@ local function run_trade(args, root)
 	if not request then
 		return fail(request_err.code, request_err.message, 1)
 	end
-	local pob, input = open_build(args.build, root)
-	if not pob then
-		return fail(input.code, input.message, 1)
+	local opened, open_err = open_build(args.build, root)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
 	end
-	local mod_files, files_err = loader.data(root, mod_sources.files)
+	local input = opened.input
+	local mod_files, files_err = loader.data(root, trade_query.files)
 	if not mod_files then
 		return fail(files_err.code, files_err.message, 1)
 	end
-	local build, load_err = pob.load(input.xml, input.name)
+	local build, load_err = opened.pob.load(input.xml, input.name)
 	if not build then
 		return fail(load_err.code, load_err.message, 1)
 	end

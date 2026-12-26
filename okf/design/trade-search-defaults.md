@@ -3,7 +3,7 @@ type: Decision
 title: Contrato e padrões da busca no trade
 description: As opções da busca seguem o StartQuery do PoB mais restrições; padrões de liga, tipo de venda e pesos; saída com o delta de cada stat por anúncio.
 tags: [trade, cli]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Entrada
@@ -24,6 +24,13 @@ timestamp: 2026-12-19T00:00:00Z
 - **Tipo de venda**: o padrão do PoB.
 - **Pesos**: FullDPS ×1 + TotalEHP ×0,5 (o padrão do PoB); o Claude ajusta pelo
   pedido ("quero mais defesa").
+- **Corrompidos e mirrored**: entram na busca por padrão, como na janela do PoB, e o
+  pedido pode desligar cada um. Desligar os corrompidos tira os itens da busca, não só o
+  peso dos mods de corrupção, que é o que a opção do PoB faz.
+- **Runic Ward**: fica fora dos pesos por padrão, porque o PoB
+  [infla o EHP](../pob/trade-pipeline.md) com ele; o pedido pode religar.
+- Estes dois padrões foram decididos em 2026-12-26 e ainda não estão no código: o
+  `trade` deixa corrompidos e mirrored desligados e pesa o Runic Ward.
 
 # Saída
 

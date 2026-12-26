@@ -41,14 +41,7 @@ local function generate(request, build_xml)
 	return generate_all({ { request, build_xml } })[1]
 end
 
-local function by_id(mods)
-	local found = {}
-	for _, mod in ipairs(mods) do
-		assert.is_nil(found[mod.tradeId], "listed twice: " .. mod.tradeId)
-		found[mod.tradeId] = mod
-	end
-	return found
-end
+local by_id = support.by_id
 
 describe("pob-agent trade --query-only", function()
 	it("prints the query and its weighted mods, ordered by contribution", function()

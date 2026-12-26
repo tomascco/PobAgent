@@ -5,6 +5,9 @@ local mod_sources = require("mod_sources")
 
 local trade_query = {}
 
+-- The PoB data files that build() needs, for loader.data().
+trade_query.files = mod_sources.files
+
 -- PoB's group of mods for each kind.
 local groups = {
 	explicit = "Explicit",
@@ -183,7 +186,7 @@ local function describe(generator, query, slot, weights, texts)
 end
 
 -- The query for the request, as the trade site takes it, and its weighted mods.
--- `mod_files` holds PoB's data files named in mod_sources.files.
+-- `mod_files` holds PoB's data files named in trade_query.files.
 function trade_query.build(build, request, mod_files)
 	local helpers = LoadModule("Classes/TradeHelpers")
 	local items_tab = build.itemsTab

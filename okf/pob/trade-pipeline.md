@@ -80,6 +80,22 @@ resource: pob/src/Classes/TradeQueryGenerator.lua
 - Faltam também as runas que só vão em luvas, os implícitos das bases com uma linha
   `Grants Skill:`, as categorias de mods cujo texto não tem número e as de mods de
   frasco e charm que saem pelo peso padrão.
-- O comando `mods` ([CLI](../design/cli-first.md)) completa tudo isso a partir dos
-  arquivos de bases e de mods do PoB. A query ponderada do PoB continua com as lacunas,
-  e quem a gera precisa completá-las em memória.
+- O `mods` e o `trade` ([CLI](../design/cli-first.md)) completam tudo isso em memória, a
+  partir dos arquivos de bases e de mods do PoB (`agent/src/mod_sources.lua`). No
+  `trade`, o `ProcessMod` do PoB calcula as faixas de valor, e o peso de um mod que o
+  PoB já listava não muda. Só que a query leva uns 32 mods, e os acrescentados podem
+  tirar dela os que menos contribuem.
+- Continuam de fora os mods que os escudos só ganham por essência.
+
+# Limites do gerador
+
+- **Charms**: o `getTradeCategory` não devolve categoria para eles, então o PoB não os
+  busca.
+- **Flasks**: um mod de flask só ganha peso se o flask estiver ativo e o build usar a
+  recuperação dele em algum stat. No `curses` nenhum ganha.
+- **`includeCorrupted`** só decide se os mods de corrupção ganham peso. Itens corrompidos
+  aparecem nos resultados nos dois casos. O `includeMirrored` desligado, sim, filtra os
+  itens.
+- **Runic Ward infla o TotalEHP**: no `curses`, +35 no amuleto leva o TotalEHP de 15.450
+  para 45.185, contra 15.594 com +35 de vida. O mod vira o de maior peso em `Weapon 1` e
+  `Amulet`. Causa no `CalcDefence.lua` não investigada.

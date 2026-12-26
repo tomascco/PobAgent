@@ -144,6 +144,16 @@ function support.decode(text)
 	return value
 end
 
+-- The mods of an output by trade id, failing when one is listed twice.
+function support.by_id(mods)
+	local found = {}
+	for _, mod in ipairs(mods) do
+		assert(not found[mod.tradeId], "listed twice: " .. mod.tradeId)
+		found[mod.tradeId] = mod
+	end
+	return found
+end
+
 local function command_line(args, options)
 	local command = { "cd", support.quote(options.cwd or support.root), "&&", "env" }
 	for key, value in pairs(options.env or {}) do

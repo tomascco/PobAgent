@@ -8,6 +8,9 @@
   pelo `lua51-argparse` ([CLI](design/cli-first.md)). O `QueryMods.lua` do PoB não tem
   os mods de escudos e quase nenhum de quarterstaff; causa e alcance em
   [pipeline de trade](pob/trade-pipeline.md).
+- `pob-agent trade --query-only` imprime a query ponderada de um slot, também para
+  escudos e quarterstaff ([CLI](design/cli-first.md)). O dono decidiu os
+  [padrões](design/trade-search-defaults.md) de corrompidos, mirrored e Runic Ward.
 
 # 2026-12-20
 
