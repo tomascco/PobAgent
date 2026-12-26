@@ -3,7 +3,7 @@ type: Playbook
 title: Paridade com a GUI
 description: Antes de ligar o trade, a ferramenta precisa calcular Life, EHP e DPS iguais aos da GUI para o mesmo build.
 tags: [verification, workflow]
-timestamp: 2026-12-20T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Por quê
@@ -50,3 +50,10 @@ Por isso um build salvo por uma versão anterior não serve para conferir parida
 salve de novo na GUI da versão fixada antes de rodar o `--check`.
 
 Com a fixture salva de novo pela GUI 0.27, já com os nós de quest, os 117 stats batem.
+
+Em 2026-12-26, ao mover o submodule para a 0.28.1 (`60e8e7c4b`, com `Classes`, `Data` e
+`Modules` idênticos aos do portable), os 99 stats do `curses`, salvo pela GUI 0.28.1,
+batem. Ele passa a ser a fixture, sem o `lastCharacterHash` do `Import`, que
+identifica o personagem e não entra no cálculo. A fixture anterior, salva pela 0.27,
+divergia em 8 dos 117 stats, todos de dano e velocidade: o hit caiu 0,8% e o DPS subiu
+2,7%. A causa exata no PoB não foi isolada.
