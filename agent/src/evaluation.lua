@@ -4,6 +4,7 @@
 local tablex = require("pl.tablex")
 local finally = require("finally")
 local stats = require("stats")
+local trade_query = require("trade_query")
 
 local evaluation = {}
 
@@ -105,28 +106,42 @@ local function read_item(build, slot, text)
 	return item
 end
 
--- Judges the listings of trade_search.run() in a slot of the build. `options` has the
--- `slot`, the `weights` from trade_query.resolve_weights() and `includeRunicWard`.
--- Returns the listings that can be equipped, best first, and how many were dropped by
--- reason. Each gains `gainPercent`, `changes` and, if there is any, `unmet`.
-function evaluation.judge(build, listings, options)
-	local calcs = build.calcsTab.calcs
+-- Whether a judged listing comes before another: by gain, then in the site's order. One
+-- whose gain is not a number (nan) comes after all that have one.
+local function comes_before(a, b)
+	local left, right = a.listing.gainPercent, b.listing.gainPercent
+	local left_is_nan, right_is_nan = left ~= left, right ~= right
+	if left_is_nan ~= right_is_nan then
+		return right_is_nan
+	elseif not left_is_nan and left ~= right then
+		return left > right
+	end
+	return a.position < b.position
+end
+
+-- The listings that can be equipped, judged and in order, and how many were dropped by
+-- reason. `weights` are PoB's entries for the stats of the score.
+local function judge_listings(build, listings, request, weights)
 	local calculator = build.calcsTab:GetMiscCalculator()
-	local score_calculator, score_base = calcs.getMiscCalculator(
-		options.includeRunicWard and build or without_runic_ward(build))
 	local before, output_before = read_stats(build, calculator)
+	-- The score needs calculations of its own only to leave Runic Ward out.
+	local score_calculator, score_base
+	if not request.includeRunicWard then
+		score_calculator, score_base = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
+	end
 	-- PoB's trade pane, only for the functions of its score, which read nothing else of it.
 	-- Its constructor is left out on purpose: it changes the build's items tab.
 	local pane = new("TradeQuery")
-	pane.statSortSelectionList = options.weights
+	pane.statSortSelectionList = weights
 
 	local judged, dropped = {}, { unparsed = 0, wrongSlot = 0 }
 	for position, listing in ipairs(listings) do
-		local item, reason = read_item(build, options.slot, listing.item)
+		local item, reason = read_item(build, request.slot, listing.item)
 		if item then
-			local override = { repSlotName = options.slot, repItem = item }
+			local override = { repSlotName = request.slot, repItem = item }
 			local after, output_after = read_stats(build, calculator, override)
-			local details = pane:ComputeStatDetails(score_base, score_calculator(override))
+			local details = pane:ComputeStatDetails(score_base or output_before,
+				score_calculator and score_calculator(override) or output_after)
 			judged[#judged + 1] = {
 				position = position,
 				listing = tablex.merge(listing, {
@@ -139,16 +154,30 @@ function evaluation.judge(build, listings, options)
 			dropped[reason] = dropped[reason] + 1
 		end
 	end
-	-- Listings with the same gain stay in the site's order.
-	table.sort(judged, function(a, b)
-		if a.listing.gainPercent ~= b.listing.gainPercent then
-			return a.listing.gainPercent > b.listing.gainPercent
-		end
-		return a.position < b.position
-	end)
+	table.sort(judged, comes_before)
 	return tablex.imap(function(entry)
 		return entry.listing
 	end, judged), dropped
+end
+
+-- Judges what trade_search.run() found in the build, for the request of the search.
+-- Returns the result with only the listings that can be equipped, best first, and with how
+-- many were dropped by reason in `counts.dropped`; or nil and the error. Each listing gains
+-- `gainPercent`, `changes` and, if there is any, `unmet`.
+function evaluation.judge(build, result, request)
+	local weights, weights_err = trade_query.resolve_weights(request.statWeights)
+	if not weights then
+		return nil, weights_err
+	end
+	local ok, listings, dropped = pcall(judge_listings, build, result.listings, request, weights)
+	if not ok then
+		return nil, { code = "evaluation_failed", message = "could not judge the listings in the build: "
+			.. tostring(listings) }
+	end
+	return tablex.merge(result, {
+		listings = listings,
+		counts = tablex.merge(result.counts, { dropped = dropped }, true),
+	}, true)
 end
 
 return evaluation

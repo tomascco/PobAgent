@@ -147,6 +147,20 @@ function support.fake_root(folder)
 	return exe
 end
 
+-- The executable on a copy of PoB with one file of its `src` changed by `patch`. A spec
+-- that uses it needs `after_each(support.clean_up)`.
+function support.patched_pob(name, patch)
+	local folder = support.temp_dir(support.on_cleanup)
+	local exe = support.fake_root(folder)
+	assert(support.mkdir(folder .. "/pob"))
+	support.shell("cp", "-rsH", support.root .. "/pob/src", support.root .. "/pob/runtime", folder .. "/pob")
+	local target = folder .. "/pob/src/" .. name
+	local text = support.read(target)
+	assert(os.remove(target))
+	support.write(target, patch(text))
+	return exe
+end
+
 -- Decodes one JSON document, rejecting anything after it.
 function support.decode(text)
 	local value, position, err = dkjson.decode(text, 1, nil)

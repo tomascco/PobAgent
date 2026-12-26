@@ -1,5 +1,8 @@
+local tablex = require("pl.tablex")
 local support = require("support")
 local decode = support.decode
+
+after_each(support.clean_up)
 
 -- The saved stats are the expected values of the check: they come from the GUI,
 -- not from our own run. Variations are made from the fixture in a temporary
@@ -276,6 +279,30 @@ describe("pob-agent stats --check", function()
 		assert.is_nil(by_part["Another Part"].ours)
 		assert.is_nil(by_part[ours.skillPart or ""].gui)
 		assert.are.equal(ours.dps, by_part[ours.skillPart or ""].ours)
+	end)
+
+	it("does not pair a skill that PoB gives no name with a saved entry of an empty name", function()
+		local dir = support.temp_dir(support.on_cleanup)
+		local build = support.with_full_dps()
+		local ours = computed_stats(dir, build).fullDpsSkills[1]
+		local path = dir .. "/unnamed.xml"
+		support.write(path, with_saved(build, {
+			string.format('\t\t<FullDPSSkill stat="" value="%s" skillPart="%s" source="%s"/>',
+				saved_text(ours.dps), ours.skillPart, ours.source),
+		}))
+		local exe = support.patched_pob("Modules/Build.lua", function(text)
+			return support.replace(text, "attrib = { stat = lhsString, ", "attrib = { ")
+		end)
+
+		local result = support.run({ "stats", path, "--check" }, { exe = exe })
+		assert.are.equal(3, result.code, result.stdout .. result.stderr)
+		local skills = tablex.filter(decode(result.stdout).check.mismatches, function(mismatch)
+			return mismatch.kind == "fullDps"
+		end)
+		assert.are.same({
+			{ kind = "fullDps", skillPart = ours.skillPart, source = ours.source, ours = ours.dps },
+			{ kind = "fullDps", stat = "", skillPart = ours.skillPart, source = ours.source, gui = as_saved(ours.dps) },
+		}, skills)
 	end)
 
 	it("counts each FullDPSSkill entry compared, so mismatches never exceed it", function()

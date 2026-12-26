@@ -105,9 +105,9 @@ function trade_site.recorded_box(name)
 end
 
 -- Runs one search per case, `{ box, fields, build }`: `fields` is the rest of the request,
--- as JSON text, and may name another slot; `build` is the fixture unless given. No run may
--- show the token.
-function trade_site.search_all(cases)
+-- as JSON text, and may name another slot; `build` is the fixture unless given. `exe` is
+-- another executable to run. No run may show the token.
+function trade_site.search_all(cases, exe)
 	local runs = {}
 	for index, case in ipairs(cases) do
 		local request = case[1].folder .. "/request.json"
@@ -116,7 +116,7 @@ function trade_site.search_all(cases)
 			fields = '"slot": "Ring 1"' .. (fields ~= "" and ", " .. fields or "")
 		end
 		support.write(request, "{" .. fields .. "}")
-		runs[index] = { { "trade", case[3] or support.fixture, "--request", request }, { env = case[1].env } }
+		runs[index] = { { "trade", case[3] or support.fixture, "--request", request }, { env = case[1].env, exe = exe } }
 	end
 	local results = support.run_all(runs)
 	for index, result in ipairs(results) do

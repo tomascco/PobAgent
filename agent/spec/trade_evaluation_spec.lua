@@ -94,6 +94,16 @@ describe("a listing", function()
 		end
 	end)
 
+	it("has the small differences of large stats too", function()
+		local build = support.with_custom_mod("+40000000 to maximum Life")
+		local output = output_of(search_all({ { handmade_box({ trade_site.listing("ring") }), nil, build_file(build) } })[1])
+		local listing = output.listings[1]
+		local printed = stats_of({ build, with_item("Ring 1", listing.item, build) })
+		local before, after = printed[1].stats.Life, printed[2].stats.Life
+		assert.is_true(before ~= after and near(before, after))
+		assert.are.same({ kind = "player", stat = "Life", before = before, after = after }, changes_by_stat(listing).Life)
+	end)
+
 	it("counts the minion, the skills in Full DPS and the increases that PoB sums for the sidebar", function()
 		local life = trade_site.listing("life", { explicitMods = {
 			{ description = "10% increased maximum Life" }, { description = "30% increased Chaos Damage" },
@@ -143,6 +153,24 @@ describe("a listing", function()
 			end
 		end
 		assert.is_true(only_ehp[10].gainPercent < 0)
+	end)
+
+	it("comes last, in the site's order, when PoB gives no number for its gain", function()
+		local function with_life(id, amount)
+			return trade_site.listing(id, { explicitMods = { { description = "+" .. amount .. " to maximum Life" } } })
+		end
+		local exe = support.patched_pob("Classes/TradeQuery.lua", function(text)
+			return support.replace(text, "local percentChange = (statRatio - 1) * 100",
+				"local percentChange = newOutput.Life > 2600 and 0 / 0 or (statRatio - 1) * 100")
+		end)
+		local box = handmade_box({
+			with_life("none 1", 200), with_life("worse", 10), with_life("none 2", 300), with_life("better", 60),
+			with_life("none 3", 200),
+		})
+		local listings = output_of(search_all({ { box } }, exe)[1]).listings
+		assert.are.same({ "better", "worse", "none 1", "none 2", "none 3" }, tablex.imap(function(listing)
+			return (listing.seller:gsub("^Seller of ", ""))
+		end, listings))
 	end)
 
 	it("gains nothing with Runic Ward unless the request includes it", function()

@@ -2,6 +2,8 @@ local support = require("support")
 local tablex = require("pl.tablex")
 local decode = support.decode
 
+after_each(support.clean_up)
+
 -- Runs `trade --query-only` once per case: the request, as JSON text, and the build
 -- (the fixture by default). Returns the results in the same order. `exe` is another
 -- executable to run.
@@ -43,19 +45,6 @@ local function generate(request, build_xml)
 end
 
 local by_id = support.by_id
-
--- The executable on a copy of PoB with one file of its `src` changed by `patch`.
-local function patched_pob(name, patch)
-	local dir = support.temp_dir(finally)
-	local exe = support.fake_root(dir)
-	assert(support.mkdir(dir .. "/pob"))
-	support.shell("cp", "-rsH", support.root .. "/pob/src", support.root .. "/pob/runtime", dir .. "/pob")
-	local target = dir .. "/pob/src/" .. name
-	local text = support.read(target)
-	assert(os.remove(target))
-	support.write(target, patch(text))
-	return exe
-end
 
 describe("pob-agent trade --query-only", function()
 	it("prints the query and its weighted mods, ordered by contribution", function()
@@ -223,7 +212,7 @@ describe("pob-agent trade --query-only", function()
 	-- that of the crafted mod stands in for it.
 	it("leaves out the explicit and corrupted Runic Ward mods too", function()
 		local range = '["Amulet"] = { ["min"] = 30, ["max"] = 40 }, '
-		local exe = patched_pob("Data/QueryMods.lua", function(text)
+		local exe = support.patched_pob("Data/QueryMods.lua", function(text)
 			text = support.replace(text, '["Corrupted"] = {', '["Corrupted"] = { ["3336230913"] = { ' .. range
 				.. '["specialCaseData"] = {}, ["usePositiveSign"] = true, ["tradeMod"] = { ["type"] = "crafted", '
 				.. '["id"] = "crafted.stat_3336230913", ["text"] = "# to maximum Runic Ward" } },')
@@ -521,7 +510,7 @@ describe("pob-agent trade errors", function()
 	-- already has. This one is raised after the explicit mods have their weights.
 	it("reports an error inside PoB's generation instead of a partial query", function()
 		local weigh_implicits = 'self:GenerateModWeights(self.modData["Implicit"])'
-		local exe = patched_pob("Classes/TradeQueryGenerator.lua", function(text)
+		local exe = support.patched_pob("Classes/TradeQueryGenerator.lua", function(text)
 			return support.replace(text, weigh_implicits, 'error("broken weights")')
 		end)
 
