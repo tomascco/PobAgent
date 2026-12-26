@@ -22,6 +22,31 @@ local function neutralized(text)
 	return (text:gsub("^#@", "--", 1))
 end
 
+-- Reads through io.open, so that the guard sees every PoB file loaded here.
+local function load_neutralized(path)
+	local text, err = file.read(path)
+	if not text then
+		error("cannot open '" .. path .. "': " .. tostring(err))
+	end
+	local chunk, load_err = loadstring(neutralized(text), "@" .. path)
+	if not chunk then
+		error(load_err)
+	end
+	return chunk
+end
+
+-- Standard output holds only the tool's JSON document, so what PoB prints goes
+-- to standard error.
+local function print_to_stderr()
+	print = function(...)
+		local parts = {}
+		for index = 1, select("#", ...) do
+			parts[index] = tostring(select(index, ...))
+		end
+		io.stderr:write(table.concat(parts, "\t"), "\n")
+	end
+end
+
 -- PoB's Main reads Settings.xml (where the GUI keeps its login token) from
 -- inside main:Init and saves it on the way out. Stub those methods on the Main
 -- object before launch:OnInit runs Init, so the settings are neither loaded
@@ -66,9 +91,12 @@ function loader.data(root, names)
 	if not src then
 		return nil, err
 	end
+	print_to_stderr()
 	local data = {}
 	for _, name in ipairs(names) do
-		local ok, content = pcall(dofile, src .. "/Data/" .. name .. ".lua")
+		local ok, content = pcall(function()
+			return load_neutralized(src .. "/Data/" .. name .. ".lua")()
+		end)
 		if not ok then
 			return nil, { code = "pob_data_failed", message = "cannot read PoB's data: " .. tostring(content) }
 		end
@@ -92,30 +120,12 @@ function loader.boot(root)
 	local saved_arg = arg
 	local loaded = {}
 
-	print = function(...)
-		local parts = {}
-		for index = 1, select("#", ...) do
-			parts[index] = tostring(select(index, ...))
-		end
-		io.stderr:write(table.concat(parts, "\t"), "\n")
-	end
+	print_to_stderr()
 
 	-- The headless wrapper waits for a key after a start-up failure. There is
 	-- nobody to press it, so make the read return immediately.
 	io.read = function()
 		return nil
-	end
-
-	local function load_neutralized(path)
-		local text, err = file.read(path)
-		if not text then
-			error("cannot open '" .. path .. "': " .. tostring(err))
-		end
-		local chunk, load_err = loadstring(neutralized(text), "@" .. path)
-		if not chunk then
-			error(load_err)
-		end
-		return chunk
 	end
 
 	dofile = function(path)

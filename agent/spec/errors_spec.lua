@@ -27,6 +27,31 @@ describe("pob-agent errors", function()
 		end
 	end)
 
+	it("refuses a bare dash or double dash in stats", function()
+		local cases = {
+			{ { "stats", "a.xml", "--" }, "unknown option '--'" },
+			{ { "stats", "--", "a.xml" }, "unknown option '--'" },
+			{ { "stats", "-" }, "unknown option '-'" },
+			{ { "stats", "a.xml", "-" }, "unknown option '-'" },
+		}
+		for _, case in ipairs(cases) do
+			local result = support.run(case[1])
+			assert.are.equal(2, result.code, result.stdout)
+			assert.are.same({
+				code = "usage",
+				message = case[2] .. "; usage: pob-agent stats <build> [--check]",
+			}, error_of(result))
+		end
+	end)
+
+	it("refuses a double dash in place of the command", function()
+		local result = support.run({ "--", "stats", "a.xml" })
+		assert.are.equal(2, result.code, result.stdout)
+		local error_output = error_of(result)
+		assert.are.equal("usage", error_output.code)
+		assert.is_truthy(error_output.message:find("unknown command '--'", 1, true), error_output.message)
+	end)
+
 	it("exits 1 when the file does not exist", function()
 		local result = support.run({ "stats", support.root .. "/does not exist.xml" })
 		assert.are.equal(1, result.code)

@@ -70,8 +70,13 @@ local function can_roll(mod, base)
 end
 
 -- Calls add(group, hash, category) for each category missing from QueryMods.
+-- A mod of a type in no group, or without trade hashes, has no entry there to
+-- fill in, so it is skipped.
 local function each_missing(data, add)
 	local function add_all(group, mod, categories)
+		if not group or not mod.tradeHashes then
+			return
+		end
 		for hash in pairs(mod.tradeHashes) do
 			for _, category in ipairs(categories) do
 				add(group, tostring(hash), category)

@@ -35,8 +35,6 @@ local function add_command(parser, name, argument)
 	command:argument(argument):convert(function(value)
 		if value == "" then
 			return nil, "missing " .. argument
-		elseif value == "-" then
-			return nil, "unknown option '-'"
 		end
 		return value
 	end)
@@ -53,6 +51,22 @@ local function build_parser()
 	add_command(parser, "stats", "build"):flag("--check")
 	add_command(parser, "mods", "text"):option("--category"):overwrite(false)
 	return parser
+end
+
+-- argparse takes "--" as the end of the options and "-" as a plain argument.
+-- Neither can stand for the command or be given to `stats`; `mods` takes both,
+-- to search for a text that starts with a dash.
+local function refused_dash(argv)
+	if argv[1] == "--" then
+		return "unknown command '--'"
+	elseif argv[1] == "stats" then
+		for _, argument in ipairs(argv) do
+			if argument == "-" or argument == "--" then
+				return "unknown option '" .. argument .. "'"
+			end
+		end
+	end
+	return nil
 end
 
 local function run_mods(args, root)
@@ -126,8 +140,13 @@ end
 local commands = { stats = run_stats, mods = run_mods }
 
 function cli.main(argv, root)
+	local refused = refused_dash(argv)
+	if refused then
+		return usage_error(refused, argv[1])
+	end
 	local ok, args = build_parser():pparse(argv)
 	if not ok then
+		-- No option comes before the command, so the command is always argv[1].
 		-- argparse says "missing argument 'build'" and puts its tips on a new line.
 		local message = args:gsub("^missing argument '(.-)'$", "missing %1"):gsub("\n", "; ")
 		return usage_error(message, argv[1])

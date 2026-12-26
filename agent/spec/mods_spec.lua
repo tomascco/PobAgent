@@ -17,6 +17,23 @@ local function by_id(mods)
 	return found
 end
 
+-- An executable whose PoB has only its data files, some of them replaced: a
+-- replacement gets the text of the real file and returns the new one.
+local function with_data(dir, replacements)
+	local exe = support.fake_root(dir)
+	local data = dir .. "/pob/src/Data"
+	assert(support.mkdir(dir .. "/pob/src"))
+	support.write(dir .. "/pob/src/HeadlessWrapper.lua", "")
+	support.shell("cp", "-rs", support.root .. "/pob/src/Data", data)
+	for name, replace in pairs(replacements) do
+		local target = data .. "/" .. name .. ".lua"
+		local text = support.read(target)
+		assert(os.remove(target))
+		support.write(target, replace(text))
+	end
+	return exe
+end
+
 -- The expected ids and texts are the trade site's own; the categories are where
 -- the mod rolls in the game.
 describe("pob-agent mods", function()
@@ -100,6 +117,16 @@ describe("pob-agent mods", function()
 		assert.are.same({}, search("maximum l.fe"))
 	end)
 
+	it("searches for a text that starts with a dash", function()
+		local dash = search("--", "-")
+		assert.is_true(#dash > 0)
+		for _, mod in ipairs(dash) do
+			assert.is_truthy(mod.text:find("-", 1, true), mod.text)
+		end
+		assert.are.same(dash, search("-"))
+		assert.are.same({}, search("--", "-no such modifier"))
+	end)
+
 	it("lists a mod shared with a special jewel once, with the categories of both", function()
 		local leech = by_id(search("leech is instant"))["explicit.stat_3561837752"]
 		assert.are.equal("explicit", leech.kind)
@@ -154,5 +181,39 @@ describe("pob-agent mods", function()
 		code, output = run()
 		assert.are.equal(0, code)
 		assert.are.same(search("maximum life"), output.mods)
+	end)
+
+	it("reads a data file that starts with #@ and prints, keeping one JSON document", function()
+		local dir = support.temp_dir(finally)
+		local exe = with_data(dir, {
+			QueryMods = function(text)
+				return "#@ SimpleGraphic\nprint('loading', 'mods')\n" .. text
+			end,
+		})
+		local result = support.run({ "mods", "maximum life" }, { cwd = dir, exe = exe })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.are.same(search("maximum life"), decode(result.stdout).mods)
+		assert.are.equal("loading\tmods\n", result.stderr)
+	end)
+
+	-- The added mods roll on targes: one type the tool does not know, one without
+	-- a type and one without trade ids.
+	it("skips the mods it cannot place in the trade data", function()
+		local dir = support.temp_dir(finally)
+		local rolls = 'weightKey = { "default" }, weightVal = { 1 }'
+		local exe = with_data(dir, {
+			ModVeiled = function(text)
+				return (text:gsub("return {", "return {\n"
+					.. '["New1"] = { type = "Unheard", ' .. rolls .. ", tradeHashes = { [983749596] = {} } },\n"
+					.. '["New2"] = { ' .. rolls .. ", tradeHashes = { [983749596] = {} } },\n"
+					.. '["New3"] = { type = "Prefix", ' .. rolls .. " },\n", 1))
+			end,
+			ModRunes = function(text)
+				return (text:gsub("return {", 'return {\n["New Rune"] = { armour = { type = "Rune" } },\n', 1))
+			end,
+		})
+		local result = support.run({ "mods", "maximum life" }, { cwd = dir, exe = exe })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.are.same(search("maximum life"), decode(result.stdout).mods)
 	end)
 end)
