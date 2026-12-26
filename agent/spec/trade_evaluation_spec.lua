@@ -1,0 +1,243 @@
+local dir = require("pl.dir")
+local path = require("pl.path")
+local tablex = require("pl.tablex")
+local support = require("support")
+local trade_site = require("trade_site")
+local recorded, search_all, output_of = trade_site.recorded, trade_site.search_all, trade_site.output_of
+
+after_each(support.clean_up)
+
+-- What the trade site says of each recorded search.
+local function recorded_box(name)
+	return trade_site.sandbox({ recorded("leagues"), recorded(name .. "-search"), recorded(name .. "-fetch") })
+end
+
+-- A search that finds the listings and nothing else.
+local function handmade_box(listings)
+	local found = trade_site.found(tablex.imap(function(listing)
+		return listing.id
+	end, listings), 50)
+	return trade_site.sandbox({ trade_site.leagues, found, trade_site.fetched(listings) })
+end
+
+-- The listings of an output by the id they were made with.
+local function by_seller(output)
+	local found = {}
+	for _, listing in ipairs(output.listings) do
+		found[listing.seller:match("^Seller of (.*)$")] = listing
+	end
+	return found
+end
+
+-- The path of a new build file with the text.
+local function build_file(text)
+	local target = support.temp_dir(support.on_cleanup) .. "/build.xml"
+	support.write(target, text)
+	return target
+end
+
+-- A copy of the fixture (or of the given build) with the item in the slot.
+local function with_item(slot, item, text)
+	local escaped = item:gsub("&", "&amp;"):gsub("<", "&lt;")
+	local changed = support.replace(text or support.fixture_xml, '<Item id="1">',
+		'<Item id="99">\n' .. escaped .. '\n</Item>\n<Item id="1">')
+	local count
+	changed, count = changed:gsub('itemId="%d+"( itemPbURL="" name="' .. slot .. '")', 'itemId="99"%1')
+	assert(count == 1, "no slot " .. slot .. " in the fixture")
+	return changed
+end
+
+-- What `stats` prints for each of the builds.
+local function stats_of(builds)
+	return tablex.imap(function(result)
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		return support.decode(result.stdout)
+	end, support.run_all(tablex.imap(function(text)
+		return { { "stats", build_file(text) } }
+	end, builds)))
+end
+
+local function near(left, right)
+	return left == right or type(left) == "number" and type(right) == "number"
+		and math.abs(left - right) <= 1e-6 * math.max(math.abs(left), math.abs(right))
+end
+
+local function assert_near(expected, value, name)
+	assert.is_true(near(expected, value), tostring(name) .. ": " .. tostring(value) .. " is not " .. tostring(expected))
+end
+
+-- The changes of a listing by stat, for the player or for the minion.
+local function changes_by_stat(listing, kind)
+	local found = {}
+	for _, change in ipairs(listing.changes) do
+		if change.kind == (kind or "player") then
+			assert.is_nil(found[change.stat], "listed twice: " .. change.stat)
+			found[change.stat] = change
+		end
+	end
+	return found
+end
+
+-- Fails unless the changes are the differences between two maps of stats, and only those.
+local function assert_changes(before, after, changes)
+	for stat in pairs(tablex.merge(before, after, true)) do
+		if near(before[stat], after[stat]) then
+			assert.is_nil(changes[stat], stat .. " did not change")
+		else
+			assert.is_truthy(changes[stat], stat .. " is missing")
+			assert_near(before[stat], changes[stat].before, stat)
+			assert_near(after[stat], changes[stat].after, stat)
+		end
+	end
+	for stat in pairs(changes) do
+		assert.is_truthy(before[stat] or after[stat], "`stats` does not print " .. stat)
+	end
+end
+
+describe("a listing", function()
+	it("has every stat that `stats` prints differently with the item equipped", function()
+		local results = search_all({ { recorded_box("ring") }, { recorded_box("weapon"), '"slot": "Weapon 1"' } })
+		local ring, weapon = output_of(results[1]).listings, output_of(results[2]).listings
+		local printed = stats_of({
+			support.fixture_xml,
+			with_item("Ring 1", ring[1].item), with_item("Ring 1", ring[10].item), with_item("Weapon 1", weapon[1].item),
+		})
+		for index, listing in ipairs({ ring[1], ring[10], weapon[1] }) do
+			assert_changes(printed[1].stats, printed[index + 1].stats, changes_by_stat(listing))
+		end
+	end)
+
+	it("counts the minion, the skills in Full DPS and the increases that PoB sums for the sidebar", function()
+		local life = trade_site.listing("life", { explicitMods = {
+			{ description = "10% increased maximum Life" }, { description = "30% increased Chaos Damage" },
+			{ description = "Minions have 20% increased maximum Life" },
+		} })
+		local minion, full_dps = support.with_minion(), support.with_full_dps()
+		local results = search_all({
+			{ handmade_box({ life }), nil, build_file(minion) },
+			{ handmade_box({ life }), nil, build_file(full_dps) },
+		})
+		local with_minion, with_full_dps = output_of(results[1]).listings[1], output_of(results[2]).listings[1]
+		local printed = stats_of({ minion, with_item("Ring 1", with_minion.item, minion),
+			full_dps, with_item("Ring 1", with_full_dps.item, full_dps) })
+
+		assert_changes(printed[1].stats, printed[2].stats, changes_by_stat(with_minion))
+		assert_changes(printed[1].minionStats, printed[2].minionStats, changes_by_stat(with_minion, "minion"))
+		assert.is_truthy(changes_by_stat(with_minion, "minion").Life)
+		assert.is_truthy(changes_by_stat(with_minion)["Spec:LifeInc"])
+
+		assert_changes(printed[3].stats, printed[4].stats, changes_by_stat(with_full_dps))
+		local skill = changes_by_stat(with_full_dps, "fullDps")["Essence Drain"]
+		assert_near(printed[3].fullDpsSkills[1].dps, skill.before)
+		assert_near(printed[4].fullDpsSkills[1].dps, skill.after)
+	end)
+
+	it("has as gain the average of what each weighted stat gains, and the best come first", function()
+		local results = search_all({
+			{ recorded_box("ring") },
+			{ recorded_box("ring"), '"statWeights": [{"stat": "TotalEHP", "weightMult": 3}]' },
+		})
+		local both, only_ehp = output_of(results[1]).listings, output_of(results[2]).listings
+		local printed = stats_of({ support.fixture_xml, with_item("Ring 1", both[1].item),
+			with_item("Ring 1", both[10].item), with_item("Ring 1", only_ehp[1].item) })
+		local function gain(after, stat)
+			return (after.stats[stat] / printed[1].stats[stat] - 1) * 100
+		end
+		-- By default, the damage weighs 1 and the Total EHP 0.5. No skill is in Full DPS.
+		for index, listing in ipairs({ both[1], both[10] }) do
+			local after = printed[index + 1]
+			assert_near((gain(after, "TotalDPS") + 0.5 * gain(after, "TotalEHP")) / 1.5, listing.gainPercent)
+		end
+		assert_near(gain(printed[4], "TotalEHP"), only_ehp[1].gainPercent)
+		for _, listings in ipairs({ both, only_ehp }) do
+			assert.are.equal(10, #listings)
+			for index = 2, #listings do
+				assert.is_true(listings[index - 1].gainPercent >= listings[index].gainPercent)
+			end
+		end
+		assert.is_true(only_ehp[10].gainPercent < 0)
+	end)
+
+	it("gains nothing with Runic Ward unless the request includes it", function()
+		local function with_ward(id, fields, amount)
+			local mods = { { description = "+50 to maximum Life" } }
+			if amount then
+				mods[2] = { description = "+" .. amount .. " to maximum [RunicWard|Runic Ward]" }
+			end
+			return trade_site.listing(id, tablex.merge({ explicitMods = mods }, fields, true))
+		end
+		local helmet = { typeLine = "Iron Crown", implicitMods = {} }
+		local rings = { with_ward("ward", {}, 35), with_ward("plain", {}) }
+		local helmets = { with_ward("ward", helmet, 35), with_ward("plain", helmet) }
+		-- A build that has Runic Ward already, on the item that the listing replaces.
+		local warded = build_file(with_item("Ring 1", table.concat({
+			"Rarity: Rare", "Doom Loop", "Sapphire Ring", "Implicits: 1", "+25% to Cold Resistance",
+			"+50 to maximum Life", "+35 to maximum Runic Ward",
+		}, "\n")))
+		local results = search_all({
+			{ handmade_box(rings) },
+			{ handmade_box(helmets), '"slot": "Helmet"' },
+			{ handmade_box(rings), nil, warded },
+			{ handmade_box(rings), '"includeRunicWard": true' },
+		})
+		for index, result in ipairs(results) do
+			local listings = by_seller(output_of(result))
+			local ward, plain = listings.ward, listings.plain
+			if index < 4 then
+				assert_near(plain.gainPercent, ward.gainPercent)
+			else
+				assert.is_true(ward.gainPercent > plain.gainPercent + 10)
+			end
+			-- The stats are as PoB computes them in every case.
+			if index ~= 3 then
+				assert.are.same({ kind = "player", stat = "Ward", before = 0, after = 35 }, changes_by_stat(ward).Ward)
+				assert.is_true(changes_by_stat(ward).TotalEHP.after > 2 * changes_by_stat(plain).TotalEHP.after)
+			end
+		end
+		-- The Runic Ward of the replaced item does not count as a loss either.
+		local replaced = by_seller(output_of(results[3]))
+		assert.are.same({}, replaced.ward.changes)
+		assert.are.equal(35, changes_by_stat(replaced.plain).Ward.before)
+		assert_near(0, replaced.plain.gainPercent)
+	end)
+
+	it("says which requirements the build stops meeting, but not those it did not meet before", function()
+		-- The ring in the slot gives 32 Intelligence, of the 186 in the build, which needs 137.
+		-- The amulet gives 12 Spirit, of which 1 is free.
+		local plain = trade_site.listing("plain")
+		local clever = trade_site.listing("clever", { explicitMods = { { description = "+40 to Intelligence" } } })
+		local amulet = trade_site.listing("amulet", { typeLine = "Amber Amulet", implicitMods = {} })
+		local results = search_all({
+			{ handmade_box({ plain, clever }), nil, build_file(support.with_custom_mod("-20 to Intelligence")) },
+			{ handmade_box({ plain }), nil, build_file(support.with_custom_mod("-60 to Intelligence")) },
+			{ handmade_box({ amulet }), '"slot": "Amulet"' },
+			{ handmade_box({ amulet }), '"slot": "Amulet"', build_file(support.with_custom_mod("-5 to Spirit")) },
+		})
+		local short = by_seller(output_of(results[1]))
+		assert.are.same({ "Intelligence" }, short.plain.unmet)
+		assert.is_nil(short.clever.unmet)
+		assert.is_nil(output_of(results[2]).listings[1].unmet)
+		assert.are.same({ "Spirit" }, output_of(results[3]).listings[1].unmet)
+		assert.is_nil(output_of(results[4]).listings[1].unmet)
+	end)
+
+	it("is dropped and counted when PoB cannot parse it or it does not fit the slot", function()
+		local box = handmade_box({
+			trade_site.listing("unknown", { typeLine = "Strange Hoop" }),
+			trade_site.listing("amulet", { typeLine = "Amber Amulet" }),
+			trade_site.listing("ring"),
+			trade_site.listing("helmet", { typeLine = "Iron Crown" }),
+		})
+		local output = output_of(search_all({ { box } })[1])
+		assert.are.same({ found = 50, fetched = 4, dropped = { unparsed = 1, wrongSlot = 2 } }, output.counts)
+		assert.are.equal(1, #output.listings)
+		assert.are.equal("Seller of ring", output.listings[1].seller)
+	end)
+
+	it("leaves the build file as it was", function()
+		local build = build_file(support.fixture_xml)
+		output_of(search_all({ { recorded_box("ring"), nil, build } })[1])
+		assert.are.equal(support.fixture_xml, support.read(build))
+		assert.are.same({ build }, dir.getfiles(path.dirname(build)))
+	end)
+end)

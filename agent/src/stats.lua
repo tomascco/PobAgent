@@ -1,5 +1,7 @@
 -- Turns a loaded PoB build into plain data. The set of stats comes from PoB's
 -- own code for saving a build, not from a list kept here.
+local tablex = require("pl.tablex")
+
 local stats = {}
 
 -- Save writes each value with tostring, which keeps 14 significant digits.
@@ -134,7 +136,12 @@ function stats.saved(build_element)
 						message = "the build file has a FullDPSSkill without a 'stat' or 'value' attribute",
 					}
 				end
-				saved.fullDps[#saved.fullDps + 1] = attrib
+				saved.fullDps[#saved.fullDps + 1] = {
+					name = attrib.stat,
+					dps = attrib.value,
+					skillPart = attrib.skillPart,
+					source = attrib.source,
+				}
 				saved.count = saved.count + 1
 			end
 		end
@@ -142,12 +149,13 @@ function stats.saved(build_element)
 	return saved
 end
 
--- A number matches when the relative difference is at most 1e-6. Infinity
--- matches only infinity of the same sign; nan matches nan.
-local function matches(gui, ours)
-	local left, right = tonumber(gui), tonumber(ours)
+-- Either value may be the text of a number. A number matches when the relative
+-- difference is at most 1e-6. Infinity matches only infinity of the same sign; nan
+-- matches nan.
+local function matches(left_value, right_value)
+	local left, right = tonumber(left_value), tonumber(right_value)
 	if left == nil or right == nil then
-		return gui == ours
+		return left_value == right_value
 	end
 	if left ~= left and right ~= right then
 		return true
@@ -161,31 +169,24 @@ local function matches(gui, ours)
 	return math.abs(left - right) <= 1e-6 * math.max(math.abs(left), math.abs(right))
 end
 
-local function compare_map(mismatches, kind, gui_stats, our_stats)
-	local names = {}
-	for name in pairs(gui_stats) do
-		names[name] = true
-	end
-	for name in pairs(our_stats) do
-		names[name] = true
-	end
-	local ordered = {}
-	for name in pairs(names) do
-		ordered[#ordered + 1] = name
-	end
-	table.sort(ordered)
-	for _, name in ipairs(ordered) do
-		local gui, ours = gui_stats[name], our_stats[name]
-		if gui == nil or ours == nil or not matches(gui, ours) then
-			mismatches[#mismatches + 1] = {
-				kind = kind,
-				stat = name,
-				gui = saved_value(gui),
-				ours = ours,
-			}
+-- One difference between two sides. `sides` has the names of the fields for their values,
+-- of which the one that is missing is left out.
+local function difference(entry, sides, left, right)
+	entry[sides[1]] = saved_value(left)
+	entry[sides[2]] = saved_value(right)
+	return entry
+end
+
+local function compare_map(differences, sides, kind, left_stats, right_stats)
+	local names = tablex.keys(tablex.merge(left_stats, right_stats, true))
+	table.sort(names)
+	for _, name in ipairs(names) do
+		local left, right = left_stats[name], right_stats[name]
+		if left == nil or right == nil or not matches(left, right) then
+			differences[#differences + 1] = difference({ kind = kind, stat = name }, sides, left, right)
 		end
 	end
-	return #ordered
+	return #names
 end
 
 -- Save writes one FullDPSSkill per skill counted in Full DPS: its name (with
@@ -195,57 +196,58 @@ end
 -- present on only one side is a mismatch, so there are never more mismatches
 -- than stats compared.
 local function full_dps_key(name, skill_part, source)
-	return table.concat({ name, skill_part or "", source or "" }, "\0")
+	return table.concat({ name or "", skill_part or "", source or "" }, "\0")
 end
 
-local function full_dps_mismatch(entry, gui, ours)
-	return {
+local function full_dps_difference(entry, sides, left, right)
+	return difference({
 		kind = "fullDps",
 		stat = entry.name,
 		skillPart = entry.skillPart or "",
 		source = entry.source or "",
-		gui = gui,
-		ours = ours,
-	}
+	}, sides, left, right)
 end
 
-local function compare_full_dps(mismatches, gui_entries, our_entries)
+local function compare_full_dps(differences, sides, left_entries, right_entries)
 	local groups, keys = {}, {}
-	local function group(key, entry)
-		if not groups[key] then
-			groups[key] = { entry = entry, gui = {}, ours = {} }
-			keys[#keys + 1] = key
-		end
-		return groups[key]
-	end
 	local compared = 0
-	for _, attrib in ipairs(gui_entries) do
-		local entry = { name = attrib.stat, skillPart = attrib.skillPart, source = attrib.source }
-		local list = group(full_dps_key(attrib.stat, attrib.skillPart, attrib.source), entry).gui
-		list[#list + 1] = saved_value(attrib.value)
-	end
-	for _, entry in ipairs(our_entries) do
-		if entry.name == nil then
-			-- Nothing in the file can name it, so it can only be one-sided.
-			compared = compared + 1
-			mismatches[#mismatches + 1] = full_dps_mismatch(entry, nil, entry.dps)
-		else
-			local list = group(full_dps_key(entry.name, entry.skillPart, entry.source), entry).ours
-			list[#list + 1] = entry.dps
+	for side, entries in ipairs({ left_entries, right_entries }) do
+		for _, entry in ipairs(entries) do
+			local key = full_dps_key(entry.name, entry.skillPart, entry.source)
+			if not groups[key] then
+				groups[key] = { entry = entry, {}, {} }
+				keys[#keys + 1] = key
+			end
+			table.insert(groups[key][side], entry.dps)
 		end
 	end
 	table.sort(keys)
 	for _, key in ipairs(keys) do
-		local current = groups[key]
-		for index = 1, math.max(#current.gui, #current.ours) do
-			local gui, ours = current.gui[index], current.ours[index]
+		local group = groups[key]
+		for index = 1, math.max(#group[1], #group[2]) do
+			local left, right = group[1][index], group[2][index]
 			compared = compared + 1
-			if gui == nil or ours == nil or not matches(gui, ours) then
-				mismatches[#mismatches + 1] = full_dps_mismatch(current.entry, gui, ours)
+			if left == nil or right == nil or not matches(left, right) then
+				differences[#differences + 1] = full_dps_difference(group.entry, sides, left, right)
 			end
 		end
 	end
 	return compared
+end
+
+-- Compares two sides, each with the maps `player` and `minion` and the list `fullDps`.
+-- Returns the differences and how many stats were compared.
+local function compare(left, right, sides)
+	local differences = {}
+	local compared = compare_map(differences, sides, "player", left.player, right.player)
+	compared = compared + compare_map(differences, sides, "minion", left.minion, right.minion)
+	compared = compared + compare_full_dps(differences, sides, left.fullDps, right.fullDps)
+	return differences, compared
+end
+
+-- What from_build() returned, as a side of compare().
+local function side_of(data)
+	return { player = data.stats, minion = data.minionStats or {}, fullDps = data.fullDpsSkills or {} }
 end
 
 -- Compares what we computed with what the GUI saved. A stat present on only
@@ -253,11 +255,14 @@ end
 -- the distinct player and minion stats and the Full DPS entries paired, not
 -- the tags the file happens to hold; each mismatch is one of them.
 function stats.check(data, saved)
-	local mismatches = {}
-	local compared = compare_map(mismatches, "player", saved.player, data.stats or {})
-	compared = compared + compare_map(mismatches, "minion", saved.minion, data.minionStats or {})
-	compared = compared + compare_full_dps(mismatches, saved.fullDps, data.fullDpsSkills or {})
+	local mismatches, compared = compare(saved, side_of(data), { "gui", "ours" })
 	return { compared = compared, mismatches = mismatches }
+end
+
+-- The stats that differ between two results of from_build(), as a list with the `kind` and
+-- the name (`stat`) of each and its value `before` and `after`.
+function stats.changes(before, after)
+	return (compare(side_of(before), side_of(after), { "before", "after" }))
 end
 
 return stats

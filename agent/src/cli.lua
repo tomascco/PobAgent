@@ -2,6 +2,7 @@
 -- document. A future MCP server would be another layer at this same level.
 local argparse = require("argparse")
 local build_input = require("build_input")
+local evaluation = require("evaluation")
 local http = require("http")
 local json = require("json")
 local loader = require("loader")
@@ -212,6 +213,22 @@ local function search_trade(generated, request, root, record)
 	return result
 end
 
+-- Replaces the listings of the search with the ones that fit the build, judged in it.
+local function judge_listings(result, build, request)
+	local ok, listings, dropped = pcall(evaluation.judge, build, result.listings, {
+		slot = request.slot,
+		weights = trade_query.resolve_weights(request.statWeights),
+		includeRunicWard = request.includeRunicWard,
+	})
+	if not ok then
+		return nil, { code = "evaluation_failed", message = "could not judge the listings in the build: "
+			.. tostring(listings) }
+	end
+	result.listings = listings
+	result.counts.dropped = dropped
+	return true
+end
+
 local function run_trade(args, root)
 	local request, request_err = trade_request.load(args.request)
 	if not request then
@@ -246,6 +263,10 @@ local function run_trade(args, root)
 		result, search_err = search_trade(result, request, root, record)
 		if not result then
 			return fail(search_err.code, search_err.message, 1)
+		end
+		local judged, judge_err = judge_listings(result, build, request)
+		if not judged then
+			return fail(judge_err.code, judge_err.message, 1)
 		end
 	end
 	result.build = { name = input.name }

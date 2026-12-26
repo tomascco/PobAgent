@@ -1,0 +1,151 @@
+-- Judges the listings of a search in the build: equips each one through PoB's what-if
+-- calculator and tells what changes. The build itself stays as it is.
+-- luacheck: globals new
+local tablex = require("pl.tablex")
+local finally = require("finally")
+local stats = require("stats")
+
+local evaluation = {}
+
+-- What the build has to meet, with what PoB says it asks for and has.
+local requirements = {
+	{ name = "Spirit", unmet = function(output)
+		return (output.SpiritUnreserved or 0) < 0
+	end },
+}
+for name, stat in pairs({ Strength = "Str", Dexterity = "Dex", Intelligence = "Int" }) do
+	requirements[#requirements + 1] = { name = name, unmet = function(output)
+		return (output["Req" .. stat] or 0) > (output[stat] or 0)
+	end }
+end
+table.sort(requirements, function(a, b)
+	return a.name < b.name
+end)
+
+-- A stand-in for a table: the given fields and, for the others, those of the table.
+local function with_fields(original, fields)
+	return setmetatable(fields, { __index = original })
+end
+
+-- A stand-in for the build where nothing gives Runic Ward. An override of 0 would not do:
+-- PoB still adds what each piece of armour has.
+local function without_runic_ward(build)
+	local mods = new("ModList"):ModList()
+	mods:AddList(build.configTab.modList)
+	mods:NewMod("Ward", "MORE", -100, "Runic Ward left out")
+	return with_fields(build, { configTab = with_fields(build.configTab, { modList = mods }) })
+end
+
+-- Runs PoB's calculator. Returns its output and the environment it came from, which the
+-- calculator keeps to itself: the first one that it passes to calcs.perform. The others
+-- are of the skills in Full DPS.
+local function calculate(calcs, calculator, override)
+	local perform = calcs.perform
+	local env
+	calcs.perform = function(performed, ...)
+		env = env or performed
+		return perform(performed, ...)
+	end
+	local output = finally(function()
+		return calculator(override)
+	end, function()
+		calcs.perform = perform
+	end)
+	return output, env
+end
+
+-- What PoB adds to the output of a loaded build, and `stats` prints, but the calculator
+-- leaves out. As in calcs.buildOutput.
+local function complete_output(output, env)
+	local tree = { source = "Tree" }
+	local function increased(config, ...)
+		return env.modDB:Sum("INC", config, ...)
+	end
+	return with_fields(output, {
+		SkillDPS = output.SkillDPS or {},
+		FullDPS = output.FullDPS or 0,
+		FullDotDPS = output.FullDotDPS or 0,
+		["Spec:LifeInc"] = increased(nil, "Life"),
+		["Spec:ManaInc"] = increased(tree, "Mana"),
+		["Spec:ArmourInc"] = increased(tree, "Armour", "ArmourAndEvasion"),
+		["Spec:EvasionInc"] = increased(tree, "Evasion", "ArmourAndEvasion"),
+		["Spec:EnergyShieldInc"] = increased(tree, "EnergyShield"),
+	})
+end
+
+-- The stats of the build with the override, or as it is without one, and PoB's output.
+local function read_stats(build, calculator, override)
+	local output, env = calculate(build.calcsTab.calcs, calculator, override)
+	local calcs_tab = with_fields(build.calcsTab, { mainOutput = complete_output(output, env), mainEnv = env })
+	return stats.from_build(with_fields(build, { calcsTab = calcs_tab })), output
+end
+
+local function unmet_requirements(before, after)
+	local names = {}
+	for _, requirement in ipairs(requirements) do
+		if requirement.unmet(after) and not requirement.unmet(before) then
+			names[#names + 1] = requirement.name
+		end
+	end
+	return #names > 0 and names or nil
+end
+
+-- PoB's item for the listing, or nil and why it is dropped.
+local function read_item(build, slot, text)
+	local ok, item = pcall(function()
+		return new("Item"):Item(text)
+	end)
+	if not ok or not item.base then
+		return nil, "unparsed"
+	elseif not build.itemsTab:IsItemValidForSlot(item, slot) then
+		return nil, "wrongSlot"
+	end
+	return item
+end
+
+-- Judges the listings of trade_search.run() in a slot of the build. `options` has the
+-- `slot`, the `weights` from trade_query.resolve_weights() and `includeRunicWard`.
+-- Returns the listings that can be equipped, best first, and how many were dropped by
+-- reason. Each gains `gainPercent`, `changes` and, if there is any, `unmet`.
+function evaluation.judge(build, listings, options)
+	local calcs = build.calcsTab.calcs
+	local calculator = build.calcsTab:GetMiscCalculator()
+	local score_calculator, score_base = calcs.getMiscCalculator(
+		options.includeRunicWard and build or without_runic_ward(build))
+	local before, output_before = read_stats(build, calculator)
+	-- PoB's trade pane, only for its score.
+	local pane = new("TradeQuery")
+	pane.statSortSelectionList = options.weights
+
+	local judged, dropped = {}, { unparsed = 0, wrongSlot = 0 }
+	for position, listing in ipairs(listings) do
+		local item, reason = read_item(build, options.slot, listing.item)
+		if item then
+			local override = { repSlotName = options.slot, repItem = item }
+			local after, output_after = read_stats(build, calculator, override)
+			local details = pane:ComputeStatDetails(score_base, score_calculator(override))
+			judged[#judged + 1] = {
+				position = position,
+				listing = tablex.merge(listing, {
+					gainPercent = pane:GetResultScorePercent({ statDetails = details }),
+					changes = stats.changes(before, after),
+					unmet = unmet_requirements(output_before, output_after),
+				}, true),
+			}
+		else
+			dropped[reason] = dropped[reason] + 1
+		end
+	end
+	-- Listings with the same gain stay in the site's order.
+	table.sort(judged, function(a, b)
+		if a.listing.gainPercent ~= b.listing.gainPercent then
+			return a.listing.gainPercent > b.listing.gainPercent
+		end
+		return a.position < b.position
+	end)
+	return tablex.imap(function(entry)
+		return entry.listing
+	end, judged), dropped
+end
+
+return evaluation
