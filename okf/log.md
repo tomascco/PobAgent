@@ -14,6 +14,8 @@
 - `pob-agent login` entra no trade com a conta do dono e guarda a sessão
   ([login](design/trade-auth.md)). A rede passa a existir, só pelo `curl`
   ([runtime](design/headless-runtime.md)). Ainda não foi testado contra o site real.
+- Os padrões de corrompidos, mirrored e Runic Ward entram no código, com
+  `includeRunicWard` no pedido ([padrões](design/trade-search-defaults.md)).
 
 # 2026-12-20
 

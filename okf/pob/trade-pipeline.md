@@ -95,7 +95,10 @@ resource: pob/src/Classes/TradeQueryGenerator.lua
   recuperação dele em algum stat. No `curses` nenhum ganha.
 - **`includeCorrupted`** só decide se os mods de corrupção ganham peso. Itens corrompidos
   aparecem nos resultados nos dois casos. O `includeMirrored` desligado, sim, filtra os
-  itens.
+  itens. Com `includeCorrupted: false`, a ferramenta põe o filtro que o PoB não escreve,
+  `misc_filters.filters.corrupted = { option = "false" }`, no formato que o
+  `CompareBuySimilar.lua` usa para `foulborn_item`. Falta conferir contra o trade2.
 - **Runic Ward infla o TotalEHP**: no `curses`, +35 no amuleto leva o TotalEHP de 15.450
   para 45.185, contra 15.594 com +35 de vida. O mod vira o de maior peso em `Weapon 1` e
-  `Amulet`. Causa no `CalcDefence.lua` não investigada.
+  `Amulet`. Causa no `CalcDefence.lua` não investigada. Na 0.28.1 a tabela
+  do PoB só tem esses mods como implícitos e runas, nunca explícitos ou de corrupção.
