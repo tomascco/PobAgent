@@ -26,14 +26,25 @@ function guard.install()
 	end
 end
 
--- For the tool's own files: the token's, its lock and the pipe with the options of
--- `curl`. The file must exist already, created with the mode it needs. `mode` is "w"
+-- For the tool's own files: the token's, its lock, the pipe with the options of `curl`
+-- and the recorded responses. The file must exist already, created with the mode it needs. `mode` is "w"
 -- unless given.
 function guard.open_for_writing(path, mode)
 	if is_settings(path) then
 		return refuse_settings(path)
 	end
 	return real_open(path, mode or "w")
+end
+
+-- Writes the text to such a file. The mode "r+" leaves the bytes after it as they are.
+function guard.write(path, text, mode)
+	local output, err = guard.open_for_writing(path, mode)
+	if not output then
+		return nil, err
+	end
+	local written, write_err = output:write(text)
+	local closed, close_err = output:close()
+	return written and closed, write_err or close_err
 end
 
 return guard

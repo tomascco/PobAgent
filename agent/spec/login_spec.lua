@@ -4,7 +4,8 @@ local socket = require("socket")
 local url = require("socket.url")
 local utils = require("pl.utils")
 local support = require("support")
-local decode = support.decode
+local decode, error_of, on_cleanup = support.decode, support.error_of, support.on_cleanup
+local assert_hidden = support.assert_hidden
 
 local access_token = "access0123456789abcdef"
 local refresh_token = "refresh0123456789abcdef"
@@ -29,19 +30,7 @@ local function parameters(query)
 	return found
 end
 
--- What to undo after each test. busted runs only the last `finally` of a test, and
--- some of these make several folders.
-local cleanups = {}
-local function on_cleanup(cleanup)
-	cleanups[#cleanups + 1] = cleanup
-end
-
-after_each(function()
-	for _, cleanup in ipairs(cleanups) do
-		cleanup()
-	end
-	cleanups = {}
-end)
+after_each(support.clean_up)
 
 -- An empty home folder and a `curl` with the given answers.
 local function sandbox(answers)
@@ -139,23 +128,6 @@ local function login(box)
 	return running.wait(), asked
 end
 
-local function error_of(result)
-	assert.are.equal(1, result.code, result.stdout .. result.stderr)
-	return decode(result.stdout).error
-end
-
-local function assert_hidden(secrets, result, requests)
-	local seen = { result.stdout, result.stderr }
-	for _, request in ipairs(requests) do
-		seen[#seen + 1] = request.arguments
-	end
-	for _, secret in ipairs(secrets) do
-		for _, text in ipairs(seen) do
-			assert.is_nil(text:find(secret, 1, true), "found " .. secret .. " in: " .. text)
-		end
-	end
-end
-
 local function mode_of(target)
 	return lfs.attributes(target, "permissions")
 end
@@ -170,10 +142,6 @@ local function names_in(folder)
 	table.sort(names)
 	return names
 end
-
--- For the fake curl: what Ctrl-C in a terminal does while curl runs. It reaches the
--- tool, the shell in between and curl itself.
-local interrupt = "kill -INT $(cut -d ' ' -f 4 /proc/$PPID/stat) $PPID; exit 130"
 
 describe("pob-agent login", function()
 	it("signs in through the browser and says when the token expires", function()
@@ -350,7 +318,7 @@ describe("pob-agent login", function()
 	end)
 
 	it("leaves nothing behind when it is interrupted while curl runs", function()
-		local box = sandbox({ { before = interrupt } })
+		local box = sandbox({ { before = support.interrupt } })
 		box.env.TMPDIR = box.home .. "/tmp"
 		support.mkdir(box.env.TMPDIR)
 		local result = login(box)

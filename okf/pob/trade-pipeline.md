@@ -52,6 +52,23 @@ resource: pob/src/Classes/TradeQueryGenerator.lua
 - `SearchWithQueryWeightAdjusted` refaz a busca subindo ou baixando o mínimo do peso
   quando vem resultado demais (10k) ou de menos (< 10).
 
+O que a ferramenta contorna no `TradeQueryRequests.lua`, em `agent/src/trade_search.lua`:
+
+- `FetchResults` nunca responde quando um anúncio já saiu do site (vem `null`). A
+  ferramenta troca essa função e completa a lista com os próximos ids da mesma busca.
+- `FetchLeagues` não passa pelo limitador; o pedido das ligas entra na fila do PoB.
+- Um total igual a `maxFetchPerSearch` conta como demais e refaz a busca; a ferramenta usa
+  `limit - 0.5`.
+
+Limites conhecidos:
+
+- Depois de uma busca com 10 mil ou mais, se as seguintes ainda acham de menos até a
+  quinta, o PoB completa com anúncios da anterior. `url` e `counts.found` são da última,
+  então `fetched` pode ser maior que `found`.
+- Um anúncio sem preço faz o parser do PoB falhar, e a busca toda termina em
+  `invalid_response`. A query só pede compra instantânea, que deveria ter preço sempre.
+  Falta conferir contra o trade2.
+
 # Avaliação dos anúncios
 
 - O JSON do fetch vira texto de item do PoB (`TradeQueryRequests.lua`), depois

@@ -59,13 +59,22 @@ Dois módulos de apoio: `shell.lua` roda um script curto de shell e devolve a sa
 motivo da falha, e `finally.lua` roda uma limpeza mesmo quando a ação falha ou leva
 Ctrl-C.
 
-Ficam para a busca no trade, ainda não implementados:
+O `launch:DownloadPage` do PoB usa lcurl dentro de `LaunchSubScript`, que é no-op no
+headless. Na busca, o `trade_search.lua` troca essa função e põe o token em
+`main.api.authToken` só enquanto o PoB despacha um pedido da fila, e desfaz os dois em
+seguida. Ele envia um pedido por vez pelo `http.downloader`, espera o que o limitador do
+PoB manda e avisa a espera no stderr ([pipeline de trade](../pob/trade-pipeline.md)).
 
-- **`Inflate`/`Deflate`**: retornam `""` no stub. Implementar com o `lua51-zlib` do
-  pacman, não com zlib via FFI.
-- **Rede**: `launch:DownloadPage` usa lcurl dentro de `LaunchSubScript`, que é
-  no-op. Ligar ao `http.downloader`, junto com as esperas do limitador de requisições e
-  a nova tentativa depois de um 429.
+Com `POB_AGENT_RECORD_DIR`, a busca grava cada resposta nessa pasta, para virar fixture:
+`NNN-leagues.http`, `NNN-search.http` e `NNN-fetch.http`, numerados depois dos que já
+existem, com a linha de status, os cabeçalhos e o corpo. O valor de `Set-Cookie` e
+qualquer repetição do token são apagados. Os pedidos do login e da renovação nunca são
+gravados.
+
+# Motor do PoB na busca
+
+- **`Inflate`/`Deflate`**: retornam `""` no stub, e nada na busca precisa deles até
+  agora. Se precisar, implementar com o `lua51-zlib` do pacman, não com zlib via FFI.
 - **Corrotinas**: o gerador de query do trade avança em `main.onFrameFuncs`
   ([pipeline de trade](../pob/trade-pipeline.md)); o loader roda `OnFrame` até a
   corrotina terminar.

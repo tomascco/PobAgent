@@ -6,10 +6,12 @@ local http = require("http")
 local json = require("json")
 local loader = require("loader")
 local mods = require("mods")
+local recorder = require("recorder")
 local session = require("session")
 local stats = require("stats")
 local trade_query = require("trade_query")
 local trade_request = require("trade_request")
+local trade_search = require("trade_search")
 
 local cli = {}
 
@@ -26,7 +28,7 @@ end
 local usage = {
 	stats = "pob-agent stats <build> [--check]",
 	mods = "pob-agent mods <text> [--category <category>]",
-	trade = "pob-agent trade <build> --request <file> --query-only",
+	trade = "pob-agent trade <build> --request <file> [--query-only]",
 	login = "pob-agent login [--status]",
 }
 
@@ -116,6 +118,11 @@ local function run_mods(args, root)
 	return 0
 end
 
+-- What sends the requests, under PoB's name and version.
+local function downloader(root)
+	return http.downloader("Path of Building/" .. loader.version(root))
+end
+
 -- Boots PoB for the build named on the command line. Returns PoB's handle (`pob`),
 -- the build's file (`input`) and its parsed Build element (`element`).
 local function open_build(argument, root)
@@ -175,13 +182,47 @@ local function run_stats(args, root)
 	return status
 end
 
-local function run_trade(args, root)
-	if not args.query_only then
-		return fail("search_unavailable", "the search is not available yet; add --query-only to print its query", 1)
+-- What records the responses of the search, when the environment asks for it.
+local function open_recorder()
+	local folder = os.getenv("POB_AGENT_RECORD_DIR")
+	if not folder or folder == "" then
+		return nil
 	end
+	return recorder.open(folder)
+end
+
+-- Runs the generated query on the trade site. `record` is what open_recorder() returned.
+local function search_trade(generated, request, root, record)
+	local download = downloader(root)
+	local result, err = trade_search.run(generated.query, request, {
+		download = download,
+		record = record,
+		token = function()
+			return session.token(download)
+		end,
+		announce = function(seconds)
+			io.stderr:write("Waiting ", seconds, " s: the trade site limits how often it can be asked\n")
+		end,
+	})
+	if not result then
+		return nil, err
+	end
+	result.slot = generated.slot
+	result.fullDpsSource = generated.fullDpsSource
+	return result
+end
+
+local function run_trade(args, root)
 	local request, request_err = trade_request.load(args.request)
 	if not request then
 		return fail(request_err.code, request_err.message, 1)
+	end
+	local record, record_err
+	if not args.query_only then
+		record, record_err = open_recorder()
+		if record_err then
+			return fail(record_err.code, record_err.message, 1)
+		end
 	end
 	local opened, open_err = open_build(args.build, root)
 	if not opened then
@@ -200,6 +241,13 @@ local function run_trade(args, root)
 	if not result then
 		return fail(query_err.code, query_err.message, 1)
 	end
+	if not args.query_only then
+		local search_err
+		result, search_err = search_trade(result, request, root, record)
+		if not result then
+			return fail(search_err.code, search_err.message, 1)
+		end
+	end
 	result.build = { name = input.name }
 	write_json(result)
 	return 0
@@ -211,7 +259,7 @@ local function sign_in(root)
 		return nil, sha2_err
 	end
 	return session.login({
-		download = http.downloader("Path of Building/" .. loader.version(root)),
+		download = downloader(root),
 		sha2 = sha2,
 		timeout = login_timeout,
 		announce = function(address)

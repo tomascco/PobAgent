@@ -2,6 +2,7 @@
 -- executable and looks only at standard output, standard error and the exit
 -- code; it never reaches into the loader or PoB's objects.
 local dkjson = require("dkjson")
+local luassert = require("luassert")
 local dir = require("pl.dir")
 local file = require("pl.file")
 local path = require("pl.path")
@@ -35,6 +36,20 @@ function support.copy(source_path, target_path)
 end
 
 support.fixture_xml = support.read(support.fixture)
+
+-- What to undo after each test. busted runs only the last `finally` of a test, and some
+-- make several folders. A spec that uses it needs `after_each(support.clean_up)`.
+local cleanups = {}
+function support.on_cleanup(cleanup)
+	cleanups[#cleanups + 1] = cleanup
+end
+
+function support.clean_up()
+	for _, cleanup in ipairs(cleanups) do
+		cleanup()
+	end
+	cleanups = {}
+end
 
 -- The PlayerStat entries the GUI saved in the fixture, stat name to the saved
 -- text. These are the expected values: they come from the GUI, not from us.
@@ -144,6 +159,26 @@ function support.decode(text)
 	return value
 end
 
+-- The error of a run that must have failed.
+function support.error_of(result)
+	luassert.are.equal(1, result.code, result.stdout .. result.stderr)
+	return support.decode(result.stdout).error
+end
+
+-- Fails when a secret shows in what a run printed or in the arguments of its calls to
+-- curl, which are the `requests()` of the fake one.
+function support.assert_hidden(secrets, result, requests)
+	local seen = { result.stdout, result.stderr }
+	for _, request in ipairs(requests) do
+		seen[#seen + 1] = request.arguments
+	end
+	for _, secret in ipairs(secrets) do
+		for _, text in ipairs(seen) do
+			luassert.is_nil(text:find(secret, 1, true), "found " .. secret .. " in: " .. text)
+		end
+	end
+end
+
 -- The mods of an output by trade id, failing when one is listed twice.
 function support.by_id(mods)
 	local found = {}
@@ -248,6 +283,10 @@ function support.run_all(runs)
 	end
 	return results
 end
+
+-- For the `before` of a fake curl: what Ctrl-C in a terminal does while curl runs. It
+-- reaches the tool, the shell in between and curl itself.
+support.interrupt = "kill -INT $(cut -d ' ' -f 4 /proc/$PPID/stat) $PPID; exit 130"
 
 -- Puts a fake `curl` in a folder. It gives the answers in order, one per call: each
 -- is the text of an HTTP response (`response`) or the exit code of a failure (`exit`),

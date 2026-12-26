@@ -500,14 +500,6 @@ describe("pob-agent trade errors", function()
 		end
 	end)
 
-	it("says that the search is not available yet without --query-only", function()
-		local result = support.run({ "trade", support.fixture, "--request", "-" }, { stdin = '{"slot": "Ring 1"}' })
-		assert.are.equal(1, result.code, result.stdout)
-		local error_output = decode(result.stdout).error
-		assert.are.equal("search_unavailable", error_output.code)
-		assert.is_truthy(error_output.message:find("not available yet", 1, true), error_output.message)
-	end)
-
 	it("exits 2 on wrong usage", function()
 		local cases = {
 			{ { "trade" }, "missing build" },
