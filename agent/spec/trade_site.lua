@@ -98,6 +98,12 @@ function trade_site.sandbox(answers, seconds)
 	}
 end
 
+-- The sandbox of a recorded search.
+function trade_site.recorded_box(name)
+	return trade_site.sandbox({ trade_site.recorded("leagues"), trade_site.recorded(name .. "-search"),
+		trade_site.recorded(name .. "-fetch") })
+end
+
 -- Runs one search per case, `{ box, fields, build }`: `fields` is the rest of the request,
 -- as JSON text, and may name another slot; `build` is the fixture unless given. No run may
 -- show the token.

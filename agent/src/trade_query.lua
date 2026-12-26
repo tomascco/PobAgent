@@ -40,7 +40,7 @@ local function searchable_slots(items_tab, helpers)
 end
 
 -- PoB's own entries for the requested stats: some carry a transform, for stats
--- where lower is better.
+-- where lower is better. Returns nil and the error for a stat that PoB does not know.
 function trade_query.resolve_weights(requested)
 	local known, names = {}, {}
 	for _, entry in ipairs(data.powerStatList) do

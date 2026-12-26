@@ -4,9 +4,9 @@ local path = require("pl.path")
 local tablex = require("pl.tablex")
 local support = require("support")
 local trade_site = require("trade_site")
-local decode, error_of = support.decode, support.error_of
+local decode, error_of, assert_near = support.decode, support.error_of, support.assert_near
 local access_token, refresh_token = trade_site.access_token, trade_site.refresh_token
-local answer, leagues, recorded = trade_site.answer, trade_site.leagues, trade_site.recorded
+local answer, leagues, recorded_box = trade_site.answer, trade_site.leagues, trade_site.recorded_box
 local ids, found, listing, fetched = trade_site.ids, trade_site.found, trade_site.listing, trade_site.fetched
 local sandbox, search_all, search = trade_site.sandbox, trade_site.search_all, trade_site.search
 local output_of, paths = trade_site.output_of, trade_site.paths
@@ -65,9 +65,6 @@ describe("pob-agent trade", function()
 	end)
 
 	it("reads the recorded responses of the real site", function()
-		local function real_box(name)
-			return sandbox({ recorded("leagues"), recorded(name .. "-search"), recorded(name .. "-fetch") })
-		end
 		local function listing_of(output, name)
 			for _, listing_found in ipairs(output.listings) do
 				if listing_found.item:find(name, 1, true) then
@@ -77,9 +74,9 @@ describe("pob-agent trade", function()
 			error("no listing of" .. name)
 		end
 		local results = search_all({
-			{ real_box("ring") },
-			{ real_box("weapon"), '"slot": "Weapon 1"' },
-			{ real_box("corrupted-ring"), '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
+			{ recorded_box("ring") },
+			{ recorded_box("weapon"), '"slot": "Weapon 1"' },
+			{ recorded_box("corrupted-ring"), '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
 		})
 		local ring, weapon, corrupted = output_of(results[1]), output_of(results[2]), output_of(results[3])
 		for _, output in ipairs({ ring, weapon, corrupted }) do
@@ -145,10 +142,6 @@ describe("pob-agent trade", function()
 			end
 		end
 		return list
-	end
-
-	local function assert_near(expected, value)
-		assert.is_true(math.abs(expected - value) < 1e-6 * math.max(1, math.abs(expected)), value .. " is not " .. expected)
 	end
 
 	it("lowers the minimum weight and searches again when it finds too few", function()

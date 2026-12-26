@@ -169,21 +169,21 @@ local function matches(left_value, right_value)
 	return math.abs(left - right) <= 1e-6 * math.max(math.abs(left), math.abs(right))
 end
 
--- One difference between two sides. `sides` has the names of the fields for their values,
--- of which the one that is missing is left out.
-local function difference(entry, sides, left, right)
-	entry[sides[1]] = saved_value(left)
-	entry[sides[2]] = saved_value(right)
+-- Completes the entry of one difference with the two values. `fields` has the name of the
+-- field for each, such as { "before", "after" }. A missing value is left out.
+local function difference(entry, fields, left, right)
+	entry[fields[1]] = saved_value(left)
+	entry[fields[2]] = saved_value(right)
 	return entry
 end
 
-local function compare_map(differences, sides, kind, left_stats, right_stats)
+local function compare_map(differences, fields, kind, left_stats, right_stats)
 	local names = tablex.keys(tablex.merge(left_stats, right_stats, true))
 	table.sort(names)
 	for _, name in ipairs(names) do
 		local left, right = left_stats[name], right_stats[name]
 		if left == nil or right == nil or not matches(left, right) then
-			differences[#differences + 1] = difference({ kind = kind, stat = name }, sides, left, right)
+			differences[#differences + 1] = difference({ kind = kind, stat = name }, fields, left, right)
 		end
 	end
 	return #names
@@ -193,22 +193,22 @@ end
 -- the count in front when it is not 1), the skill part and the source. The
 -- three together identify an entry; entries identical in all three are paired
 -- in the order Save wrote them. Each pair is one stat compared, and an entry
--- present on only one side is a mismatch, so there are never more mismatches
+-- present on only one side is a difference, so there are never more differences
 -- than stats compared.
 local function full_dps_key(name, skill_part, source)
 	return table.concat({ name or "", skill_part or "", source or "" }, "\0")
 end
 
-local function full_dps_difference(entry, sides, left, right)
+local function full_dps_difference(entry, fields, left, right)
 	return difference({
 		kind = "fullDps",
 		stat = entry.name,
 		skillPart = entry.skillPart or "",
 		source = entry.source or "",
-	}, sides, left, right)
+	}, fields, left, right)
 end
 
-local function compare_full_dps(differences, sides, left_entries, right_entries)
+local function compare_full_dps(differences, fields, left_entries, right_entries)
 	local groups, keys = {}, {}
 	local compared = 0
 	for side, entries in ipairs({ left_entries, right_entries }) do
@@ -228,7 +228,7 @@ local function compare_full_dps(differences, sides, left_entries, right_entries)
 			local left, right = group[1][index], group[2][index]
 			compared = compared + 1
 			if left == nil or right == nil or not matches(left, right) then
-				differences[#differences + 1] = full_dps_difference(group.entry, sides, left, right)
+				differences[#differences + 1] = full_dps_difference(group.entry, fields, left, right)
 			end
 		end
 	end
@@ -236,12 +236,13 @@ local function compare_full_dps(differences, sides, left_entries, right_entries)
 end
 
 -- Compares two sides, each with the maps `player` and `minion` and the list `fullDps`.
--- Returns the differences and how many stats were compared.
-local function compare(left, right, sides)
+-- Returns the differences, with the values under the names in `fields`, and how many stats
+-- were compared.
+local function compare(left, right, fields)
 	local differences = {}
-	local compared = compare_map(differences, sides, "player", left.player, right.player)
-	compared = compared + compare_map(differences, sides, "minion", left.minion, right.minion)
-	compared = compared + compare_full_dps(differences, sides, left.fullDps, right.fullDps)
+	local compared = compare_map(differences, fields, "player", left.player, right.player)
+	compared = compared + compare_map(differences, fields, "minion", left.minion, right.minion)
+	compared = compared + compare_full_dps(differences, fields, left.fullDps, right.fullDps)
 	return differences, compared
 end
 

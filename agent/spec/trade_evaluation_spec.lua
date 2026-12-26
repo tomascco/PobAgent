@@ -3,14 +3,10 @@ local path = require("pl.path")
 local tablex = require("pl.tablex")
 local support = require("support")
 local trade_site = require("trade_site")
-local recorded, search_all, output_of = trade_site.recorded, trade_site.search_all, trade_site.output_of
+local recorded_box, search_all, output_of = trade_site.recorded_box, trade_site.search_all, trade_site.output_of
+local near, assert_near = support.near, support.assert_near
 
 after_each(support.clean_up)
-
--- What the trade site says of each recorded search.
-local function recorded_box(name)
-	return trade_site.sandbox({ recorded("leagues"), recorded(name .. "-search"), recorded(name .. "-fetch") })
-end
 
 -- A search that finds the listings and nothing else.
 local function handmade_box(listings)
@@ -55,15 +51,6 @@ local function stats_of(builds)
 	end, support.run_all(tablex.imap(function(text)
 		return { { "stats", build_file(text) } }
 	end, builds)))
-end
-
-local function near(left, right)
-	return left == right or type(left) == "number" and type(right) == "number"
-		and math.abs(left - right) <= 1e-6 * math.max(math.abs(left), math.abs(right))
-end
-
-local function assert_near(expected, value, name)
-	assert.is_true(near(expected, value), tostring(name) .. ": " .. tostring(value) .. " is not " .. tostring(expected))
 end
 
 -- The changes of a listing by stat, for the player or for the minion.
@@ -207,11 +194,15 @@ describe("a listing", function()
 		local plain = trade_site.listing("plain")
 		local clever = trade_site.listing("clever", { explicitMods = { { description = "+40 to Intelligence" } } })
 		local amulet = trade_site.listing("amulet", { typeLine = "Amber Amulet", implicitMods = {} })
+		-- These ask for more than the 77 Strength and the 87 Dexterity in the build.
+		local maul = trade_site.listing("maul", { typeLine = "Giant Maul", implicitMods = {} })
+		local bow = trade_site.listing("bow", { typeLine = "Gemini Bow", implicitMods = {} })
 		local results = search_all({
 			{ handmade_box({ plain, clever }), nil, build_file(support.with_custom_mod("-20 to Intelligence")) },
 			{ handmade_box({ plain }), nil, build_file(support.with_custom_mod("-60 to Intelligence")) },
 			{ handmade_box({ amulet }), '"slot": "Amulet"' },
 			{ handmade_box({ amulet }), '"slot": "Amulet"', build_file(support.with_custom_mod("-5 to Spirit")) },
+			{ handmade_box({ maul, bow }), '"slot": "Weapon 1"' },
 		})
 		local short = by_seller(output_of(results[1]))
 		assert.are.same({ "Intelligence" }, short.plain.unmet)
@@ -219,6 +210,9 @@ describe("a listing", function()
 		assert.is_nil(output_of(results[2]).listings[1].unmet)
 		assert.are.same({ "Spirit" }, output_of(results[3]).listings[1].unmet)
 		assert.is_nil(output_of(results[4]).listings[1].unmet)
+		local weapons = by_seller(output_of(results[5]))
+		assert.are.same({ "Strength" }, weapons.maul.unmet)
+		assert.are.same({ "Dexterity" }, weapons.bow.unmet)
 	end)
 
 	it("is dropped and counted when PoB cannot parse it or it does not fit the slot", function()

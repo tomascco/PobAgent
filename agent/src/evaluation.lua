@@ -7,20 +7,22 @@ local stats = require("stats")
 
 local evaluation = {}
 
--- What the build has to meet, with what PoB says it asks for and has.
+-- Whether the output asks for more of the attribute than the build has.
+local function lacks(attribute)
+	return function(output)
+		return (output["Req" .. attribute] or 0) > (output[attribute] or 0)
+	end
+end
+
+-- What the build has to meet, in the order they are printed.
 local requirements = {
 	{ name = "Spirit", unmet = function(output)
 		return (output.SpiritUnreserved or 0) < 0
 	end },
+	{ name = "Strength", unmet = lacks("Str") },
+	{ name = "Dexterity", unmet = lacks("Dex") },
+	{ name = "Intelligence", unmet = lacks("Int") },
 }
-for name, stat in pairs({ Strength = "Str", Dexterity = "Dex", Intelligence = "Int" }) do
-	requirements[#requirements + 1] = { name = name, unmet = function(output)
-		return (output["Req" .. stat] or 0) > (output[stat] or 0)
-	end }
-end
-table.sort(requirements, function(a, b)
-	return a.name < b.name
-end)
 
 -- A stand-in for a table: the given fields and, for the others, those of the table.
 local function with_fields(original, fields)
@@ -54,8 +56,8 @@ local function calculate(calcs, calculator, override)
 	return output, env
 end
 
--- What PoB adds to the output of a loaded build, and `stats` prints, but the calculator
--- leaves out. As in calcs.buildOutput.
+-- The output with what `stats` prints and only PoB's calcs.buildOutput adds, computed as
+-- there: the sums of increases and, when no skill is in Full DPS, its zeros.
 local function complete_output(output, env)
 	local tree = { source = "Tree" }
 	local function increased(config, ...)
@@ -113,7 +115,8 @@ function evaluation.judge(build, listings, options)
 	local score_calculator, score_base = calcs.getMiscCalculator(
 		options.includeRunicWard and build or without_runic_ward(build))
 	local before, output_before = read_stats(build, calculator)
-	-- PoB's trade pane, only for its score.
+	-- PoB's trade pane, only for the functions of its score, which read nothing else of it.
+	-- Its constructor is left out on purpose: it changes the build's items tab.
 	local pane = new("TradeQuery")
 	pane.statSortSelectionList = options.weights
 

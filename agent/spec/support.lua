@@ -165,6 +165,17 @@ function support.error_of(result)
 	return support.decode(result.stdout).error
 end
 
+-- Whether two values are the same, or two numbers are but for rounding.
+function support.near(left, right)
+	return left == right or type(left) == "number" and type(right) == "number"
+		and math.abs(left - right) <= 1e-6 * math.max(math.abs(left), math.abs(right))
+end
+
+function support.assert_near(expected, value, name)
+	luassert.is_true(support.near(expected, value),
+		(name and name .. ": " or "") .. tostring(value) .. " is not " .. tostring(expected))
+end
+
 -- Fails when a secret shows in what a run printed or in the arguments of its calls to
 -- curl, which are the `requests()` of the fake one.
 function support.assert_hidden(secrets, result, requests)

@@ -217,6 +217,7 @@ end
 local function judge_listings(result, build, request)
 	local ok, listings, dropped = pcall(evaluation.judge, build, result.listings, {
 		slot = request.slot,
+		-- Never an error here: the query was built from the same weights.
 		weights = trade_query.resolve_weights(request.statWeights),
 		includeRunicWard = request.includeRunicWard,
 	})
