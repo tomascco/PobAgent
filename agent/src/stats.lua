@@ -216,27 +216,29 @@ end
 local function compare_full_dps(differences, rule, left_entries, right_entries)
 	local groups, keys = {}, {}
 	local compared = 0
-	for side, entries in ipairs({ left_entries, right_entries }) do
+	local function add_side(side, entries)
 		for _, entry in ipairs(entries) do
 			local key = full_dps_key(entry)
 			if not groups[key] then
-				groups[key] = { entry = entry, {}, {} }
+				groups[key] = { entry = entry, left = {}, right = {} }
 				keys[#keys + 1] = key
 			end
 			table.insert(groups[key][side], entry.dps)
 		end
 	end
+	add_side("left", left_entries)
+	add_side("right", right_entries)
 	table.sort(keys)
 	for _, key in ipairs(keys) do
 		local group = groups[key]
-		for index = 1, math.max(#group[1], #group[2]) do
+		for index = 1, math.max(#group.left, #group.right) do
 			compared = compared + 1
 			add_difference(differences, rule, {
 				kind = "fullDps",
 				stat = group.entry.name,
 				skillPart = group.entry.skillPart or "",
 				source = group.entry.source or "",
-			}, group[1][index], group[2][index])
+			}, group.left[index], group.right[index])
 		end
 	end
 	return compared

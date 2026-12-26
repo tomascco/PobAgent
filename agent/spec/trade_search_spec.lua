@@ -75,8 +75,8 @@ describe("pob-agent trade", function()
 		end
 		local results = search_all({
 			{ recorded_box("ring") },
-			{ recorded_box("weapon"), '"slot": "Weapon 1"' },
-			{ recorded_box("corrupted-ring"), '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
+			{ recorded_box("weapon"), fields = '"slot": "Weapon 1"' },
+			{ recorded_box("corrupted-ring"), fields = '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
 		})
 		local ring, weapon, corrupted = output_of(results[1]), output_of(results[2]), output_of(results[3])
 		for _, output in ipairs({ ring, weapon, corrupted }) do
@@ -101,9 +101,9 @@ describe("pob-agent trade", function()
 		local named = sandbox({ leagues, found(ids(12)), fetched(ids(10)) })
 		local unknown, other_game = sandbox({ leagues }), sandbox({ leagues })
 		local results = search_all({
-			{ named, '"league": "Standard"' },
-			{ unknown, '"league": "Nowhere"' },
-			{ other_game, '"league": "Old League"' },
+			{ named, fields = '"league": "Standard"' },
+			{ unknown, fields = '"league": "Nowhere"' },
+			{ other_game, fields = '"league": "Old League"' },
 		})
 		assert.are.equal("Standard", output_of(results[1]).league)
 		assert.are.equal("api/trade2/search/poe2/Standard", paths(named)[2])
@@ -120,7 +120,7 @@ describe("pob-agent trade", function()
 		local many = sandbox({ leagues, found(all, 900), fetched({ unpack(all, 1, 10) }),
 			fetched({ unpack(all, 11, 20) }), fetched({ unpack(all, 21, 25) }) })
 		local one = sandbox({ leagues, found(all, 900), fetched(ids(1)) })
-		local results = search_all({ { many, '"limit": 25' }, { one, '"limit": 1' } })
+		local results = search_all({ { many, fields = '"limit": 25' }, { one, fields = '"limit": 1' } })
 
 		local output = output_of(results[1])
 		assert_counts(900, 25, output.counts)
@@ -191,7 +191,11 @@ describe("pob-agent trade", function()
 		local ran_out = sandbox({ leagues, found(ids(2)), gone_and("item2") })
 		local too_many = sandbox({ leagues, found(ids(100), 10000), gone_and(), fetched({ "item2" }),
 			found(ids(40, "best")), fetched({ "best1" }) })
-		local results = search_all({ { replaced, '"limit": 2' }, { ran_out, '"limit": 2' }, { too_many, '"limit": 1' } })
+		local results = search_all({
+			{ replaced, fields = '"limit": 2' },
+			{ ran_out, fields = '"limit": 2' },
+			{ too_many, fields = '"limit": 1' },
+		})
 		local function sellers(result)
 			return tablex.imap(function(item)
 				return item.seller

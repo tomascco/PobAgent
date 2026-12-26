@@ -104,19 +104,19 @@ function trade_site.recorded_box(name)
 		trade_site.recorded(name .. "-fetch") })
 end
 
--- Runs one search per case, `{ box, fields, build }`: `fields` is the rest of the request,
--- as JSON text, and may name another slot; `build` is the fixture unless given. `exe` is
--- another executable to run. No run may show the token.
+-- Runs one search per case, `{ box, fields = , build = }`: `fields` is the rest of the
+-- request, as JSON text, and may name another slot; `build` is the fixture unless given.
+-- `exe` is another executable to run. No run may show the token.
 function trade_site.search_all(cases, exe)
 	local runs = {}
 	for index, case in ipairs(cases) do
 		local request = case[1].folder .. "/request.json"
-		local fields = case[2] or ""
+		local fields = case.fields or ""
 		if not fields:find('"slot"', 1, true) then
 			fields = '"slot": "Ring 1"' .. (fields ~= "" and ", " .. fields or "")
 		end
 		support.write(request, "{" .. fields .. "}")
-		runs[index] = { { "trade", case[3] or support.fixture, "--request", request }, { env = case[1].env, exe = exe } }
+		runs[index] = { { "trade", case.build or support.fixture, "--request", request }, { env = case[1].env, exe = exe } }
 	end
 	local results = support.run_all(runs)
 	for index, result in ipairs(results) do
@@ -133,7 +133,7 @@ end
 
 -- The output of one search that must succeed, and what it wrote on standard error.
 function trade_site.search(box, fields)
-	local result = trade_site.search_all({ { box, fields } })[1]
+	local result = trade_site.search_all({ { box, fields = fields } })[1]
 	return trade_site.output_of(result), result.stderr
 end
 

@@ -83,7 +83,7 @@ end
 
 describe("a listing", function()
 	it("has every stat that `stats` prints differently with the item equipped", function()
-		local results = search_all({ { recorded_box("ring") }, { recorded_box("weapon"), '"slot": "Weapon 1"' } })
+		local results = search_all({ { recorded_box("ring") }, { recorded_box("weapon"), fields = '"slot": "Weapon 1"' } })
 		local ring, weapon = output_of(results[1]).listings, output_of(results[2]).listings
 		local printed = stats_of({
 			support.fixture_xml,
@@ -96,7 +96,8 @@ describe("a listing", function()
 
 	it("has the small differences of large stats too", function()
 		local build = support.with_custom_mod("+40000000 to maximum Life")
-		local output = output_of(search_all({ { handmade_box({ trade_site.listing("ring") }), nil, build_file(build) } })[1])
+		local box = handmade_box({ trade_site.listing("ring") })
+		local output = output_of(search_all({ { box, build = build_file(build) } })[1])
 		local listing = output.listings[1]
 		local printed = stats_of({ build, with_item("Ring 1", listing.item, build) })
 		local before, after = printed[1].stats.Life, printed[2].stats.Life
@@ -111,8 +112,8 @@ describe("a listing", function()
 		} })
 		local minion, full_dps = support.with_minion(), support.with_full_dps()
 		local results = search_all({
-			{ handmade_box({ life }), nil, build_file(minion) },
-			{ handmade_box({ life }), nil, build_file(full_dps) },
+			{ handmade_box({ life }), build = build_file(minion) },
+			{ handmade_box({ life }), build = build_file(full_dps) },
 		})
 		local with_minion, with_full_dps = output_of(results[1]).listings[1], output_of(results[2]).listings[1]
 		local printed = stats_of({ minion, with_item("Ring 1", with_minion.item, minion),
@@ -132,7 +133,7 @@ describe("a listing", function()
 	it("has as gain the average of what each weighted stat gains, and the best come first", function()
 		local results = search_all({
 			{ recorded_box("ring") },
-			{ recorded_box("ring"), '"statWeights": [{"stat": "TotalEHP", "weightMult": 3}]' },
+			{ recorded_box("ring"), fields = '"statWeights": [{"stat": "TotalEHP", "weightMult": 3}]' },
 		})
 		local both, only_ehp = output_of(results[1]).listings, output_of(results[2]).listings
 		local printed = stats_of({ support.fixture_xml, with_item("Ring 1", both[1].item),
@@ -191,9 +192,9 @@ describe("a listing", function()
 		}, "\n")))
 		local results = search_all({
 			{ handmade_box(rings) },
-			{ handmade_box(helmets), '"slot": "Helmet"' },
-			{ handmade_box(rings), nil, warded },
-			{ handmade_box(rings), '"includeRunicWard": true' },
+			{ handmade_box(helmets), fields = '"slot": "Helmet"' },
+			{ handmade_box(rings), build = warded },
+			{ handmade_box(rings), fields = '"includeRunicWard": true' },
 		})
 		for index, result in ipairs(results) do
 			local listings = by_seller(output_of(result))
@@ -226,11 +227,12 @@ describe("a listing", function()
 		local maul = trade_site.listing("maul", { typeLine = "Giant Maul", implicitMods = {} })
 		local bow = trade_site.listing("bow", { typeLine = "Gemini Bow", implicitMods = {} })
 		local results = search_all({
-			{ handmade_box({ plain, clever }), nil, build_file(support.with_custom_mod("-20 to Intelligence")) },
-			{ handmade_box({ plain }), nil, build_file(support.with_custom_mod("-60 to Intelligence")) },
-			{ handmade_box({ amulet }), '"slot": "Amulet"' },
-			{ handmade_box({ amulet }), '"slot": "Amulet"', build_file(support.with_custom_mod("-5 to Spirit")) },
-			{ handmade_box({ maul, bow }), '"slot": "Weapon 1"' },
+			{ handmade_box({ plain, clever }), build = build_file(support.with_custom_mod("-20 to Intelligence")) },
+			{ handmade_box({ plain }), build = build_file(support.with_custom_mod("-60 to Intelligence")) },
+			{ handmade_box({ amulet }), fields = '"slot": "Amulet"' },
+			{ handmade_box({ amulet }), fields = '"slot": "Amulet"',
+				build = build_file(support.with_custom_mod("-5 to Spirit")) },
+			{ handmade_box({ maul, bow }), fields = '"slot": "Weapon 1"' },
 		})
 		local short = by_seller(output_of(results[1]))
 		assert.are.same({ "Intelligence" }, short.plain.unmet)
@@ -258,7 +260,7 @@ describe("a listing", function()
 
 	it("leaves the build file as it was", function()
 		local build = build_file(support.fixture_xml)
-		output_of(search_all({ { recorded_box("ring"), nil, build } })[1])
+		output_of(search_all({ { recorded_box("ring"), build = build } })[1])
 		assert.are.equal(support.fixture_xml, support.read(build))
 		assert.are.same({ build }, dir.getfiles(path.dirname(build)))
 	end)
