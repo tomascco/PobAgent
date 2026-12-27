@@ -160,8 +160,8 @@ end)
 describe("the Runic Ward of the listings and of the equipped item", function()
 	local runic_ward = "+35 to maximum Runic Ward"
 
-	-- The names of the listings that each request keeps, with the constraint: one that says
-	-- nothing of Runic Ward and one that includes it. And all the listings, by seller.
+	-- The listings, by seller, that are left with the constraint, with the constraint and
+	-- `includeRunicWard`, and with neither.
 	local function kept_by_default_and_with_ward(mode, listings, build)
 		local constraint = '"constraints": "' .. mode .. '"'
 		local by_request = tablex.imap(function(result)
@@ -181,7 +181,7 @@ describe("the Runic Ward of the listings and of the equipped item", function()
 		assert.is_true(raised[2] > raised[1], stat)
 	end
 
-	it("hide no loss of Total EHP from strict", function()
+	it("hides no loss of Total EHP from strict", function()
 		local loss = "5% increased Damage taken"
 		local default, with_ward, all = kept_by_default_and_with_ward("strict", {
 			ring("same"), ring("loss", { loss }), ring("hidden loss", { loss, runic_ward }),
@@ -191,7 +191,7 @@ describe("the Runic Ward of the listings and of the equipped item", function()
 		assert_names({ "hidden loss", "same" }, with_ward)
 	end)
 
-	it("hide no loss of Total EHP or of a maximum hit from aggregate", function()
+	it("hides no loss of Total EHP or of a maximum hit from aggregate", function()
 		local less_evasion = "+5 to Evasion Rating"
 		-- The Evasion makes up for the Life in Total EHP, but not in the maximum hits.
 		local life, more_evasion = "+20 to maximum Life", "+600 to Evasion Rating"
@@ -217,7 +217,7 @@ describe("the Runic Ward of the listings and of the equipped item", function()
 	end
 
 	for _, mode in ipairs({ "strict", "aggregate" }) do
-		it("do not make " .. mode .. " drop a listing that only lacks it", function()
+		it("does not make " .. mode .. " drop a listing for having none", function()
 			local default, with_ward = kept_by_default_and_with_ward(mode, {
 				ring("without"), ring("with", { runic_ward }),
 			}, warded_build())
@@ -231,7 +231,7 @@ describe("the Runic Ward of the listings and of the equipped item", function()
 		end)
 	end
 
-	it("make no difference to cap", function()
+	it("makes no difference to cap", function()
 		local less_fire = "+24% to Fire Resistance"
 		local listings = {
 			ring("without"), ring("with", { runic_ward }),
