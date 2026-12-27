@@ -65,8 +65,14 @@ headless. Na busca, o `trade_search.lua` troca essa função e põe o token em
 seguida. Ele envia um pedido por vez pelo `http.downloader`, espera o que o limitador do
 PoB manda e avisa a espera no stderr ([pipeline de trade](../pob/trade-pipeline.md)).
 
+As cotações vêm depois da avaliação, e só se houver anúncio. O `exchange.lua` roda o
+`PullCXData` do PoB com a mesma troca do `launch:DownloadPage`, sem token e, como no PoB,
+sem passar pelo limitador: um 429 ali não é repetido, e os anúncios saem sem os preços
+convertidos. Não há cache entre execuções: cada busca baixa de novo os 4 MB de cotações.
+
 Com `POB_AGENT_RECORD_DIR`, a busca grava cada resposta nessa pasta, para virar fixture:
-`NNN-leagues.http`, `NNN-search.http` e `NNN-fetch.http`, numerados depois dos que já
+`NNN-leagues.http`, `NNN-search.http`, `NNN-fetch.http`, `NNN-currency-names.http` e
+`NNN-exchange-rates.http`, numerados depois dos que já
 existem, com a linha de status, os cabeçalhos e o corpo. O valor de `Set-Cookie` e
 qualquer repetição do token são apagados. Os pedidos do login e da renovação nunca são
 gravados.

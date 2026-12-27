@@ -3,6 +3,7 @@
 local argparse = require("argparse")
 local build_input = require("build_input")
 local evaluation = require("evaluation")
+local exchange = require("exchange")
 local http = require("http")
 local json = require("json")
 local loader = require("loader")
@@ -192,10 +193,11 @@ local function open_recorder()
 	return recorder.open(folder)
 end
 
--- Runs the generated query on the trade site. `record` is what open_recorder() returned.
-local function search_trade(generated, request, root, record)
+-- What a search needs to reach the trade site, as trade_search.run() takes it. `record` is
+-- what open_recorder() returned.
+local function open_network(root, record)
 	local download = downloader(root)
-	local result, err = trade_search.run(generated.query, request, {
+	return {
 		download = download,
 		record = record,
 		token = function()
@@ -204,9 +206,23 @@ local function search_trade(generated, request, root, record)
 		announce = function(seconds)
 			io.stderr:write("Waiting ", seconds, " s: the trade site limits how often it can be asked\n")
 		end,
-	})
+	}
+end
+
+-- Runs the generated query on the trade site, judges what it finds in the build and
+-- converts the prices.
+local function search_trade(build, generated, request, network)
+	local found, search_err = trade_search.run(generated.query, request, network)
+	if not found then
+		return nil, search_err
+	end
+	local judged, judge_err = evaluation.judge(build, found, request)
+	if not judged then
+		return nil, judge_err
+	end
+	local result, prices_err = exchange.add_prices(judged, network)
 	if not result then
-		return nil, err
+		return nil, prices_err
 	end
 	result.slot = generated.slot
 	result.fullDpsSource = generated.fullDpsSource
@@ -244,14 +260,9 @@ local function run_trade(args, root)
 	end
 	if not args.query_only then
 		local search_err
-		result, search_err = search_trade(result, request, root, record)
+		result, search_err = search_trade(build, result, request, open_network(root, record))
 		if not result then
 			return fail(search_err.code, search_err.message, 1)
-		end
-		local judge_err
-		result, judge_err = evaluation.judge(build, result, request)
-		if not result then
-			return fail(judge_err.code, judge_err.message, 1)
 		end
 	end
 	result.build = { name = input.name }

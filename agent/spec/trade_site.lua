@@ -46,13 +46,14 @@ function trade_site.found(list, total, id)
 		result = setmetatable(list, { __jsontype = "array" }) })
 end
 
--- A listing as the site gives it, of a ring. `item` replaces some of the item's fields.
-function trade_site.listing(id, item)
+-- A listing as the site gives it, of a ring. `item` replaces some of the item's fields, and
+-- `price` those of the price.
+function trade_site.listing(id, item, price)
 	return {
 		id = id,
 		listing = {
 			account = { name = "Seller of " .. id },
-			price = { type = "~b/o", amount = 1.5, currency = "divine" },
+			price = tablex.merge({ type = "~b/o", amount = 1.5, currency = "divine" }, price or {}, true),
 		},
 		item = tablex.merge({
 			rarity = "Rare", name = "Doom Loop", typeLine = "Sapphire Ring", ilvl = 80,
@@ -101,7 +102,8 @@ end
 -- The sandbox of a recorded search.
 function trade_site.recorded_box(name)
 	return trade_site.sandbox({ trade_site.recorded("leagues"), trade_site.recorded(name .. "-search"),
-		trade_site.recorded(name .. "-fetch") })
+		trade_site.recorded(name .. "-fetch"), trade_site.recorded("currency-names"),
+		trade_site.recorded("exchange-rates") })
 end
 
 -- Runs one search per case, `{ box, fields = , build = }`: `fields` is the rest of the
