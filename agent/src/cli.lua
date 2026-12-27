@@ -1,6 +1,7 @@
 -- The command line: parses arguments, calls the modules and prints one JSON
 -- document. A future MCP server would be another layer at this same level.
 local argparse = require("argparse")
+local browser = require("browser")
 local build_input = require("build_input")
 local evaluation = require("evaluation")
 local exchange = require("exchange")
@@ -9,6 +10,7 @@ local json = require("json")
 local loader = require("loader")
 local mods = require("mods")
 local recorder = require("recorder")
+local saved_result = require("saved_result")
 local session = require("session")
 local stats = require("stats")
 local trade_query = require("trade_query")
@@ -31,6 +33,7 @@ local usage = {
 	stats = "pob-agent stats <build> [--check]",
 	mods = "pob-agent mods <text> [--category <category>]",
 	trade = "pob-agent trade <build> --request <file> [--query-only]",
+	open = "pob-agent open <result> <position>",
 	login = "pob-agent login [--status]",
 }
 
@@ -38,15 +41,15 @@ local usage = {
 local login_timeout = 300
 
 local function usage_error(message, command)
-	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.login }, " | ")
+	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.open, usage.login }, " | ")
 	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
 end
 
--- A command that takes exactly one argument, or none without `argument`. argparse
--- answers to one too many only with "too many arguments", so a catch-all names it instead.
-local function add_command(parser, name, argument)
+-- A command that takes exactly the named arguments. argparse answers to one too many only
+-- with "too many arguments", so a catch-all names it instead.
+local function add_command(parser, name, ...)
 	local command = parser:command(name):add_help(false)
-	if argument then
+	for _, argument in ipairs({ ... }) do
 		command:argument(argument):convert(function(value)
 			if value == "" then
 				return nil, "missing " .. argument
@@ -69,6 +72,7 @@ local function build_parser()
 	local trade = add_command(parser, "trade", "build")
 	trade:option("--request"):count(1):overwrite(false)
 	trade:flag("--query-only")
+	add_command(parser, "open", "result", "position")
 	add_command(parser, "login"):flag("--status")
 	return parser
 end
@@ -299,7 +303,30 @@ local function run_login(args, root)
 	return 0
 end
 
-local commands = { stats = run_stats, mods = run_mods, trade = run_trade, login = run_login }
+local function run_open(args)
+	local position = args.position:find("^%d+$") and tonumber(args.position) or 0
+	if position < 1 then
+		return usage_error("the position must be a whole number from 1 on, not '" .. args.position .. "'", "open")
+	end
+	local listing, listing_err = saved_result.listing(args.result, position)
+	if not listing then
+		return fail(listing_err.code, listing_err.message, 1)
+	end
+	local opened, open_err = browser.open(listing.url)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
+	end
+	-- Without the address: whoever sees it here may copy it by hand and get it wrong.
+	write_json({ opened = {
+		position = position,
+		name = listing.name,
+		price = listing.price,
+		seller = listing.seller,
+	} })
+	return 0
+end
+
+local commands = { stats = run_stats, mods = run_mods, trade = run_trade, open = run_open, login = run_login }
 
 function cli.main(argv, root)
 	local refused = refused_dash(argv)

@@ -18,6 +18,9 @@
   [abre só ele](pob/trade-pipeline.md#link-de-um-anúncio), conferida no site real. Um soquete
   não alocado é recusado em qualquer aba em que o build foi salvo. O `lua51-zlib` vira
   dependência de todo comando ([runtime headless](design/headless-runtime.md)).
+- `pob-agent open` abre no navegador um anúncio de uma busca salva, sem ninguém copiar o link
+  ([CLI](design/cli-first.md)). O manual do `AGENTS.md` manda usá-lo na resposta. O
+  `xdg-open` real respondeu sem erro; os testes usam um falso.
 
 # 2026-12-26
 
