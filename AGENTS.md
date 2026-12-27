@@ -14,6 +14,10 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
   ([login no trade](okf/design/trade-auth.md)). A ferramenta nunca imprime o token.
 - **Nunca escreva na pasta de builds do portable**; para testar com um build real,
   trabalhe numa cópia.
+- **Mudou o `pob-agent`, atualize o [manual](#manual-atender-o-dono-com-o-pob-agent)** deste
+  arquivo antes do merge: comandos, campos do pedido e da saída, erros, padrões e limites. É
+  por ele que o Claude sabe consultar o build e o trade. O agente da esteira não edita este
+  arquivo: diz em `notes` o que mudou, e o Claude atualiza na revisão.
 - Commits só em branches de feature, nunca na `main`. Conventional commits.
 - Idioma: inglês no código, mensagens, commits, specs e tickets; português no
   bundle, neste arquivo e em `docs/agents/`.
@@ -180,7 +184,7 @@ tickets, um agente implementa um ticket por vez num sandbox, o dono revisa.
 
 - Você roda num jail sem rede: sem trade2, sem OAuth. Teste contra fixtures.
 - Rode `.pipeline/guardrails/*` para ter retorno; só o veredito da esteira conta.
-- Não edite `okf/`. Se o ticket muda algo que o bundle descreve, diga em
-  `notes` no arquivo de resultado; o Claude atualiza o bundle na revisão.
+- Não edite `okf/` nem este arquivo. Se o ticket muda algo que o bundle ou o manual
+  descreve, diga em `notes` no arquivo de resultado; o Claude atualiza os dois na revisão.
 - Leia só os conceitos de `okf/` que o ticket e a spec citam; ache o resto com
   `okf search okf <termo>` ou `grep`.
