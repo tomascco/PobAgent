@@ -338,24 +338,25 @@ describe("a listing", function()
 	end)
 
 	it("of a weapon is judged with the damage it has with 20% quality", function()
-		local build = with_item("Weapon 1", "Rarity: Rare\nDoom Loop\nWooden Club\nImplicits: 0\n+50 to maximum Life",
-			support.with_mace_skill())
+		local function equipped(quality)
+			local item = "Rarity: Rare\nDoom Loop\nWooden Club\nImplicits: 0\n+50 to maximum Life"
+			return with_item("Weapon 1", with_quality(item, quality), support.with_mace_skill())
+		end
+		local build = equipped(0)
 		local mace = trade_site.listing("mace", { typeLine = "Wooden Club", implicitMods = {},
 			properties = quality_property(5) })
 		local listing = output_of(search_all({
 			{ handmade_box({ mace }), fields = '"slot": "Weapon 1"', build = build_file(build) },
 		})[1]).listings[1]
 		assert.are.same({ quality = { before = 5, after = 20 } }, listing.adjusted)
-		local function equipped(quality)
-			return (support.replace(build, "Wooden Club\n", "Wooden Club\nQuality: " .. quality .. "\n"))
-		end
 		local printed = stats_of({ build, equipped(20), equipped(5) })
 		assert_changes(printed[1].stats, printed[2].stats, changes_by_stat(listing))
 		-- The quality does change the damage.
 		assert.is_true(printed[2].stats.TotalDPS > printed[3].stats.TotalDPS)
 	end)
 
-	it("of a ring or an amulet keeps the quality of its catalyst", function()
+	-- PoB leaves the catalyst out of the item: the site's text has the mods as it made them.
+	it("of a ring or an amulet with a catalyst is judged by its text, with no quality added", function()
 		local properties = quality_property(5, "Quality (Cold Modifiers)")
 		local cold = { { description = "+30% to [Resistances|Cold Resistance]" } }
 		local results = search_all({
