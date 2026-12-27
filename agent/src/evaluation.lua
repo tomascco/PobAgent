@@ -2,6 +2,7 @@
 -- calculator and tells what changes. The build itself stays as it is.
 -- luacheck: globals new
 local tablex = require("pl.tablex")
+local adjustment = require("adjustment")
 local finally = require("finally")
 local stats = require("stats")
 local trade_query = require("trade_query")
@@ -135,10 +136,13 @@ local function judge_listings(build, listings, request, weights)
 	local pane = new("TradeQuery")
 	pane.statSortSelectionList = weights
 
+	local items_tab = build.itemsTab
+	local equipped = items_tab.items[items_tab.slots[request.slot].selItemId]
 	local judged, dropped = {}, { unparsed = 0, wrongSlot = 0 }
 	for position, listing in ipairs(listings) do
 		local item, reason = read_item(build, request.slot, listing.item)
 		if item then
+			local adjusted = adjustment.apply(item, equipped)
 			local override = { repSlotName = request.slot, repItem = item }
 			local after, output_after = read_stats(build, calculator, override)
 			local score_after = score_calculator and score_calculator(override) or output_after
@@ -146,6 +150,7 @@ local function judge_listings(build, listings, request, weights)
 			judged[#judged + 1] = {
 				position = position,
 				listing = tablex.merge(listing, {
+					adjusted = adjusted,
 					gainPercent = pane:GetResultScorePercent({ statDetails = details }),
 					changes = stats.changes(before, after),
 					unmet = unmet_requirements(output_before, output_after),
@@ -164,7 +169,8 @@ end
 -- Judges what trade_search.run() found in the build, for the request of the search.
 -- Returns the result with only the listings that can be equipped, best first, and with how
 -- many were dropped by reason in `counts.dropped`; or nil and the error. Each listing gains
--- `gainPercent`, `changes` and, if there is any, `unmet`.
+-- `gainPercent`, `changes` and, if there is any, `unmet`. One that was changed before it was
+-- judged has what changed in `adjusted`; its `item` is still the one on sale.
 function evaluation.judge(build, result, request)
 	local weights, weights_err = trade_query.resolve_weights(request.statWeights)
 	if not weights then

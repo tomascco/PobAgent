@@ -95,27 +95,36 @@ function support.with_full_dps(gems, text)
 	return changed
 end
 
-local zombie_skill = table.concat({
-	'\t\t\t<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" '
-		.. 'mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">',
-	'\t\t\t\t<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" '
-		.. 'enableGlobal2="true" enabled="true" '
-		.. 'gemId="Metadata/Items/Gems/SkillGemRaiseZombie" level="20" '
-		.. 'nameSpec="Raise Zombie" quality="0" skillId="RaiseZombiePlayer" '
-		.. 'statSetIndex="nil" statSetIndexCalcs="nil" variantId="RaiseZombie"/>',
-	'\t\t\t</Skill>',
-	'',
-}, "\n")
-
--- A copy of the fixture whose main skill raises a minion.
-function support.with_minion()
+-- A copy of the fixture whose main skill is the given gem, by the end of its id in PoB, its
+-- name and the id of its skill.
+local function with_main_skill(gem, name, skill)
 	local changed, count = support.fixture_xml:gsub("\t\t</SkillSet>", function()
-		return zombie_skill .. "\t\t</SkillSet>"
+		return table.concat({
+			'\t\t\t<Skill enabled="true" includeInFullDPS="false" label="" mainActiveSkill="1" '
+				.. 'mainActiveSkillCalcs="1" set1="true" set2="true" set3="true">',
+			'\t\t\t\t<Gem corruptLevel="0" corrupted="false" count="1" enableGlobal1="true" '
+				.. 'enableGlobal2="true" enabled="true" '
+				.. 'gemId="Metadata/Items/Gems/SkillGem' .. gem .. '" level="20" '
+				.. 'nameSpec="' .. name .. '" quality="0" skillId="' .. skill .. '" '
+				.. 'statSetIndex="nil" statSetIndexCalcs="nil" variantId="' .. gem .. '"/>',
+			'\t\t\t</Skill>',
+			'\t\t</SkillSet>',
+		}, "\n")
 	end, 1)
 	assert(count == 1, "no SkillSet in the fixture")
 	changed, count = changed:gsub('mainSocketGroup="4"', 'mainSocketGroup="11"', 1)
 	assert(count == 1, "no main socket group 4 in the fixture")
 	return changed
+end
+
+-- A copy of the fixture whose main skill raises a minion.
+function support.with_minion()
+	return with_main_skill("RaiseZombie", "Raise Zombie", "RaiseZombiePlayer")
+end
+
+-- A copy of the fixture whose main skill is an attack with a mace. It has no mace.
+function support.with_mace_skill()
+	return with_main_skill("PerfectStrike", "Perfect Strike", "PerfectStrikePlayer")
 end
 
 -- A new temporary folder. Pass busted's `finally` to have it removed when
