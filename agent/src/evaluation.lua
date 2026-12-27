@@ -3,6 +3,7 @@
 -- luacheck: globals new
 local tablex = require("pl.tablex")
 local adjustment = require("adjustment")
+local constraints = require("constraints")
 local finally = require("finally")
 local stats = require("stats")
 local trade_query = require("trade_query")
@@ -120,9 +121,15 @@ local function comes_before(a, b)
 	return a.position < b.position
 end
 
--- The listings that can be equipped, judged and in order, and how many were dropped by
--- reason. `weights` are PoB's entries for the stats of the score.
-local function judge_listings(build, listings, request, weights)
+local function evaluation_failure(reason)
+	return nil, { code = "evaluation_failed", message = "could not judge the listings in the build: "
+		.. tostring(reason) }
+end
+
+-- What judges listings for the request, a list at a time. `weights` are PoB's entries for the
+-- stats of the score. It has `add`, which judges a list; `kept`, the entries of the listings
+-- that were not dropped so far; and `dropped`, how many were, by reason.
+local function new_judge(build, request, weights)
 	local calculator = build.calcsTab:GetMiscCalculator()
 	local before, output_before = read_stats(build, calculator)
 	-- The score needs calculations of its own only to leave Runic Ward out.
@@ -138,52 +145,108 @@ local function judge_listings(build, listings, request, weights)
 
 	local items_tab = build.itemsTab
 	local equipped = items_tab.items[items_tab.slots[request.slot].selItemId]
-	local judged, dropped = {}, { unparsed = 0, wrongSlot = 0 }
-	for position, listing in ipairs(listings) do
+
+	-- The listing judged, or nil and why it is dropped.
+	local function judge_listing(listing)
 		local item, reason = read_item(build, request.slot, listing.item)
-		if item then
-			local adjusted = adjustment.apply(item, equipped)
-			local override = { repSlotName = request.slot, repItem = item }
-			local after, output_after = read_stats(build, calculator, override)
-			local score_after = score_calculator and score_calculator(override) or output_after
-			local details = pane:ComputeStatDetails(score_base, score_after)
-			judged[#judged + 1] = {
-				position = position,
-				listing = tablex.merge(listing, {
-					adjusted = adjusted,
-					gainPercent = pane:GetResultScorePercent({ statDetails = details }),
-					changes = stats.changes(before, after),
-					unmet = unmet_requirements(output_before, output_after),
-				}, true),
-			}
-		else
-			dropped[reason] = dropped[reason] + 1
+		if not item then
+			return nil, reason
+		end
+		local adjusted = adjustment.apply(item, equipped)
+		local override = { repSlotName = request.slot, repItem = item }
+		local after, output_after = read_stats(build, calculator, override)
+		if request.constraints and not constraints.keeps(request.constraints, output_before, output_after) then
+			return nil, "constraint"
+		end
+		local score_after = score_calculator and score_calculator(override) or output_after
+		local details = pane:ComputeStatDetails(score_base, score_after)
+		return tablex.merge(listing, {
+			adjusted = adjusted,
+			gainPercent = pane:GetResultScorePercent({ statDetails = details }),
+			changes = stats.changes(before, after),
+			unmet = unmet_requirements(output_before, output_after),
+		}, true)
+	end
+
+	local judge = { kept = {}, dropped = { unparsed = 0, wrongSlot = 0 } }
+	if request.constraints then
+		judge.dropped.constraint, judge.dropped.overLimit = 0, 0
+	end
+	local position = 0
+	function judge.add(listings)
+		for _, listing in ipairs(listings) do
+			position = position + 1
+			local judged, reason = judge_listing(listing)
+			if judged then
+				table.insert(judge.kept, { position = position, listing = judged })
+			else
+				judge.dropped[reason] = judge.dropped[reason] + 1
+			end
 		end
 	end
-	table.sort(judged, comes_before)
-	return tablex.imap(function(entry)
-		return entry.listing
-	end, judged), dropped
+	return judge
+end
+
+-- Judges the listings of the result and, while the constraint of the request leaves fewer
+-- than its limit, the next ones of the search. Returns how many were fetched in all and
+-- whether the search ran out of them, or nil twice and the error.
+local function judge_until_limit(judge, result, request, fetch_more)
+	local listings, fetched = result.listings, result.counts.fetched
+	while true do
+		local ok, reason = pcall(judge.add, listings)
+		if not ok then
+			return nil, evaluation_failure(reason)
+		elseif not request.constraints or #judge.kept >= request.limit then
+			return fetched, false
+		end
+		-- Out of any pcall, which would hide a Ctrl-C.
+		local err
+		listings, err = fetch_more()
+		if not listings then
+			return nil, nil, err
+		elseif #listings == 0 then
+			return fetched, true
+		end
+		fetched = fetched + #listings
+	end
 end
 
 -- Judges what trade_search.run() found in the build, for the request of the search.
--- Returns the result with only the listings that can be equipped, best first, and with how
+-- `fetch_more` is the function that run() returned with the result.
+-- Returns the result with only the listings that are not dropped, best first, and with how
 -- many were dropped by reason in `counts.dropped`; or nil and the error. Each listing gains
 -- `gainPercent`, `changes` and, if there is any, `unmet`. One that was changed before it was
 -- judged has what changed in `adjusted`; its `item` is still the one on sale.
-function evaluation.judge(build, result, request)
+-- With a constraint, the listings that break it are dropped too and others are fetched in
+-- their place. Those over the limit are dropped as `overLimit`, and `searchWarnings` says
+-- when there are fewer because the search has no more.
+function evaluation.judge(build, result, request, fetch_more)
 	local weights, weights_err = trade_query.resolve_weights(request.statWeights)
 	if not weights then
 		return nil, weights_err
 	end
-	local ok, listings, dropped = pcall(judge_listings, build, result.listings, request, weights)
+	local ok, judge = pcall(new_judge, build, request, weights)
 	if not ok then
-		return nil, { code = "evaluation_failed", message = "could not judge the listings in the build: "
-			.. tostring(listings) }
+		return evaluation_failure(judge)
 	end
+	local fetched, ran_out, judge_err = judge_until_limit(judge, result, request, fetch_more)
+	if not fetched then
+		return nil, judge_err
+	end
+	local kept, dropped = judge.kept, judge.dropped
+	table.sort(kept, comes_before)
+	while request.constraints and #kept > request.limit do
+		table.remove(kept)
+		dropped.overLimit = dropped.overLimit + 1
+	end
+	local warning = ran_out and "the site returned no more listings for the search: with the constraint '"
+		.. request.constraints .. "', " .. #kept .. " of the " .. request.limit .. " asked for are left"
 	return tablex.merge(result, {
-		listings = listings,
-		counts = tablex.merge(result.counts, { dropped = dropped }, true),
+		listings = tablex.imap(function(entry)
+			return entry.listing
+		end, kept),
+		counts = tablex.merge(result.counts, { fetched = fetched, dropped = dropped }, true),
+		searchWarnings = warning and { warning } or nil,
 	}, true)
 end
 

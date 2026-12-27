@@ -185,6 +185,30 @@ local function new_requests(limit)
 	requests.requestQueue.leagues = {}
 	requests.rateLimiter.policyNames.leagues = "trade-leagues"
 
+	-- For each search by its id, how many of its ids were asked for already.
+	requests.asked = {}
+
+	-- Asks for the listings of ids[first] to ids[last], in one request. The callback gets
+	-- those still on sale, in the order of `ids`, or nil and a message.
+	function requests:FetchRange(ids, first, last, query_id, callback)
+		self.asked[query_id] = last
+		self:FetchResultBlock(self.hostName .. "api/trade2/fetch/" .. table.concat(ids, ",", first, last)
+			.. "?query=" .. query_id, function(block, message)
+			if message then
+				return callback(nil, message)
+			end
+			local by_id = {}
+			for _, listing in ipairs(block) do
+				by_id[listing.id] = listing
+			end
+			local listings = {}
+			for index = first, last do
+				listings[#listings + 1] = by_id[ids[index]]
+			end
+			callback(listings)
+		end)
+	end
+
 	-- In place of PoB's, which never answers when a listing is gone since the search. It goes
 	-- on through `ids` until it has enough. The listings come in the order of `ids`.
 	function requests:FetchResults(ids, query_id, callback)
@@ -194,18 +218,11 @@ local function new_requests(limit)
 			if last < first then
 				return callback(listings)
 			end
-			self:FetchResultBlock(self.hostName .. "api/trade2/fetch/" .. table.concat(ids, ",", first, last)
-				.. "?query=" .. query_id, function(block, message)
+			self:FetchRange(ids, first, last, query_id, function(fetched, message)
 				if message then
 					return callback(nil, message)
 				end
-				local by_id = {}
-				for _, listing in ipairs(block) do
-					by_id[listing.id] = listing
-				end
-				for index = first, last do
-					listings[#listings + 1] = by_id[ids[index]]
-				end
+				tablex.insertvalues(listings, fetched)
 				fetch_from(last + 1)
 			end)
 		end
@@ -274,41 +291,75 @@ local function find_listings(requests, network, league, query)
 	return listings, last_search
 end
 
+-- The next listings of a search that find_listings() made, or an empty list when none is
+-- left. They are as many as one request takes: only a few may be of use, and the site limits
+-- how often it is asked.
+local function fetch_more(requests, network, search)
+	local ids = search.result or {}
+	local listings = {}
+	while #listings == 0 do
+		local first = (requests.asked[search.id] or 0) + 1
+		if first > #ids then
+			break
+		end
+		local err
+		listings, err = await(requests, network, function(done)
+			requests:FetchRange(ids, first, math.min(first + ids_per_fetch - 1, #ids), search.id, done)
+		end)
+		if not listings then
+			return nil, err
+		end
+	end
+	return listings
+end
+
+-- PoB's listings as they are printed.
+local function describe(found)
+	return tablex.imap(function(listing)
+		return {
+			item = listing.item_string,
+			price = { amount = listing.amount, currency = listing.currency },
+			seller = listing.trader,
+		}
+	end, found)
+end
+
 -- Searches for the query, from trade_query.build(). `options` has the `limit` of listings
 -- and the `league`, which may be absent. `network` has the functions `download`, from
 -- http.downloader(); `token`, which returns the access token; `announce`, called with the
 -- seconds of each wait; and `record`, which may be absent, called with the kind of each
 -- request and its response. PoB must have a build loaded.
+-- Returns the result and a function that fetches the next listings of the same search: it
+-- returns them, an empty list when none is left, or nil and the error. When the search
+-- fails, returns nil twice and the error.
 function trade_search.run(query, options, network)
 	local requests = new_requests(options.limit)
 	local leagues, leagues_err = fetch_leagues(requests, network)
 	if not leagues then
-		return nil, leagues_err
+		return nil, nil, leagues_err
 	end
 	local league, league_err = choose_league(leagues, options.league)
 	if not league then
-		return nil, league_err
+		return nil, nil, league_err
 	end
 	local found, search, search_err = find_listings(requests, network, league, query)
 	if not found then
-		return nil, search_err
-	end
-	local listings = {}
-	for index, listing in ipairs(found) do
-		listings[index] = {
-			item = listing.item_string,
-			price = { amount = listing.amount, currency = listing.currency },
-			seller = listing.trader,
-		}
+		return nil, nil, search_err
 	end
 	return {
 		league = league,
 		-- The last search. When it found too few, PoB adds listings of the one before, so
 		-- there may be more fetched than found.
 		url = requests:buildUrl(requests.hostName .. "trade2/search", realm, league, search.id),
-		counts = { found = search.total, fetched = #listings },
-		listings = listings,
-	}
+		counts = { found = search.total, fetched = #found },
+		listings = describe(found),
+	}, function()
+		local more, more_err = fetch_more(requests, network, search)
+		if not more then
+			return nil, more_err
+		end
+		return describe(more)
+	end
 end
 
 return trade_search

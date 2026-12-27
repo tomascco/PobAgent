@@ -34,6 +34,12 @@
 - Cada anúncio ganha o preço e o ganho por orb em exalted, chaos e divine, com as cotações
   do PoB ([CLI](design/cli-first.md), [rede](design/headless-runtime.md)). Testado só com
   as cotações gravadas.
+- `constraints` passa a valer: `strict`, `cap` e `aggregate` descartam os anúncios que
+  quebram a restrição, e a ferramenta busca outros da mesma busca
+  ([restrições](design/defense-constraints.md), [CLI](design/cli-first.md)). Testado só com
+  respostas falsas.
+- Causas dos dois defeitos do TotalEHP achadas, o Runic Ward e os saltos
+  ([pipeline de trade](pob/trade-pipeline.md)).
 
 # 2026-12-20
 

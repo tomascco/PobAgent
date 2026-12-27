@@ -212,11 +212,11 @@ end
 -- Runs the generated query on the trade site, judges what it finds in the build and
 -- converts the prices.
 local function search_trade(build, generated, request, network)
-	local found, search_err = trade_search.run(generated.query, request, network)
+	local found, fetch_more, search_err = trade_search.run(generated.query, request, network)
 	if not found then
 		return nil, search_err
 	end
-	local judged, judge_err = evaluation.judge(build, found, request)
+	local judged, judge_err = evaluation.judge(build, found, request, fetch_more)
 	if not judged then
 		return nil, judge_err
 	end

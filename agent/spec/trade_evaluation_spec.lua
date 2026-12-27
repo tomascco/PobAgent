@@ -4,26 +4,10 @@ local tablex = require("pl.tablex")
 local support = require("support")
 local trade_site = require("trade_site")
 local recorded_box, search_all, output_of = trade_site.recorded_box, trade_site.search_all, trade_site.output_of
+local handmade_box, by_seller = trade_site.handmade_box, trade_site.by_seller
 local near, assert_near = support.near, support.assert_near
 
 after_each(support.clean_up)
-
--- A search that finds the listings and nothing else.
-local function handmade_box(listings)
-	local found = trade_site.found(tablex.imap(function(listing)
-		return listing.id
-	end, listings), 50)
-	return trade_site.sandbox({ trade_site.leagues, found, trade_site.fetched(listings) })
-end
-
--- The listings of an output by the id they were made with.
-local function by_seller(output)
-	local found = {}
-	for _, listing in ipairs(output.listings) do
-		found[listing.seller:match("^Seller of (.*)$")] = listing
-	end
-	return found
-end
 
 -- The path of a new build file with the text.
 local function build_file(text)
