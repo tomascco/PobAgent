@@ -92,6 +92,21 @@ caber no que o site conta. O sinal de lista cortada é o `inexact`, nunca o núm
   anúncios e lista completa, com as joias que faltavam antes. Subir e baixar o mínimo só foi
   testado com respostas falsas.
 
+# Link de um anúncio
+
+O site aceita a query comprimida no lugar do id da busca, e o PoB usa isso no botão que abre
+um item. O `pob-agent` monta a `url` de cada anúncio do mesmo jeito, sem pedido extra: a query
+da busca que o achou, com os filtros e o teto de preço, mais dois filtros.
+
+- **Conta do vendedor**, em `trade_filters.account`.
+- **Peso do anúncio**, com margem de 1 para cada lado: o site filtra pelo peso exato, mas pode
+  devolvê-lo arredondado. Se o anúncio vier sem peso, entra no lugar o preço exato, que
+  substitui o teto. É só uma reserva, porque o `pob-agent` nunca faz query sem pesos.
+
+Dois itens parecidos do mesmo vendedor, com pesos a menos de 1 de distância, aparecem juntos.
+Conferido no site em 2026-12-27 com uma joia: abriu só ela. A reserva pelo preço só foi testada
+com respostas falsas.
+
 # O que o site responde (conferido em 2026-12-26)
 
 - **Limites por conta**: busca `3:5:60` (3 pedidos em 5 s, ou 60 s de bloqueio) e fetch
