@@ -111,8 +111,8 @@ local function wait_for_turn(network, request)
 end
 
 -- Sends the first request of PoB's queue and gives PoB the response.
-local function send_next(session)
-	local requests, network = session.requests, session.network
+local function send_next(context)
+	local requests, network = context.requests, context.network
 	local request = next_request(requests)
 	if not request then
 		return unexpected("PoB found no result in it")
@@ -153,7 +153,7 @@ end
 -- Runs an action that queues requests and sends them until it calls the function it is
 -- given, as PoB calls its callbacks: with a result, or with nil and a message. Returns the
 -- result, or nil and the error.
-local function await(session, action)
+local function await(context, action)
 	local result, message
 	local function done(...)
 		if result == nil and message == nil then
@@ -162,7 +162,7 @@ local function await(session, action)
 	end
 	action(done)
 	while result == nil and message == nil do
-		local sent, err = send_next(session)
+		local sent, err = send_next(context)
 		-- PoB may give its answer and still fail after that.
 		if not sent and result == nil and message == nil then
 			return nil, err
@@ -192,14 +192,14 @@ end
 -- What the requests of one command share: PoB's `requests`, the `network` of
 -- trade_search.run() and the `listings` fetched so far, by id, with false for one that is
 -- gone since its search.
-local function new_session(network)
+local function new_context(network)
 	return { requests = new_requests(), network = network, listings = {} }
 end
 
 -- The names of the PoE2 leagues, in the site's order.
-local function fetch_leagues(session)
-	local requests = session.requests
-	return await(session, function(done)
+local function fetch_leagues(context)
+	local requests = context.requests
+	return await(context, function(done)
 		table.insert(requests.requestQueue.leagues, {
 			url = requests.hostName .. "api/trade2/data/leagues",
 			callback = function(body)
@@ -233,12 +233,12 @@ end
 -- gave it, how many it matched (`total`), the `ids` of the first of them and whether it is
 -- `complete`. The site stops counting at some number of matches, says so with `inexact`, and
 -- orders only those it kept: the best ones may be missing. Or returns nil and the error.
-local function search_from(session, league, query, minimum, order)
-	local requests = session.requests
+local function search_from(context, league, query, minimum, order)
+	local requests = context.requests
 	local adjusted = tablex.deepcopy(query)
 	adjusted.stats[1].value.min = minimum
 	local body = json.encode({ query = adjusted, sort = { ["statgroup.0"] = "desc" } })
-	local answer, err = await(session, function(done)
+	local answer, err = await(context, function(done)
 		requests:PerformSearch(realm, league, body, function(answer, message)
 			if message and message ~= nothing_found then
 				return done(nil, message)
@@ -262,17 +262,17 @@ local function search_from(session, league, query, minimum, order)
 	}
 end
 
--- Fetches those of the ids of a search that the session does not have yet, in one request,
+-- Fetches those of the ids of a search that the context does not have yet, in one request,
 -- and adds them to its listings. Returns true, or nil and the error.
-local function fetch(session, search, ids)
-	local requests, listings = session.requests, session.listings
+local function fetch(context, search, ids)
+	local requests, listings = context.requests, context.listings
 	local missing = tablex.filter(ids, function(id)
 		return listings[id] == nil
 	end)
 	if #missing == 0 then
 		return true
 	end
-	local block, err = await(session, function(done)
+	local block, err = await(context, function(done)
 		requests:FetchResultBlock(requests.hostName .. "api/trade2/fetch/" .. table.concat(missing, ",")
 			.. "?query=" .. search.id, done)
 	end)
@@ -295,15 +295,15 @@ end
 
 -- A higher minimum than that of an incomplete search: halfway to its best listing, so that
 -- it leaves something to find. It fetches the first listings of the search for that.
-local function higher_minimum(session, search)
+local function higher_minimum(context, search)
 	local first = tablex.sub(search.ids, 1, ids_per_fetch)
-	local fetched, err = fetch(session, search, first)
+	local fetched, err = fetch(context, search, first)
 	if not fetched then
 		return nil, err
 	end
 	local highest = 0
 	for _, id in ipairs(first) do
-		local listing = session.listings[id]
+		local listing = context.listings[id]
 		highest = math.max(highest, listing and weight_of(listing) or 0)
 	end
 	if highest > search.minimum then
@@ -317,13 +317,13 @@ end
 -- minimum after an incomplete answer and a lower one after a complete one with too few. PoB
 -- does the same, but takes an answer as incomplete only from 10,000 matches on, which the
 -- site does not count to. Returns the searches, or nil and the error.
-local function search_until_complete(session, league, query, limit)
+local function search_until_complete(context, league, query, limit)
 	local searches = {}
 	local minimum = query.stats[1].value.min
 	-- The highest minimum known to be incomplete, and the lowest one known to have too few.
 	local incomplete, too_few
 	while true do
-		local search, err = search_from(session, league, query, minimum, #searches + 1)
+		local search, err = search_from(context, league, query, minimum, #searches + 1)
 		if not search then
 			return nil, err
 		end
@@ -340,7 +340,7 @@ local function search_until_complete(session, league, query, limit)
 		elseif too_few then
 			minimum = too_few / 2
 		else
-			minimum, err = higher_minimum(session, search)
+			minimum, err = higher_minimum(context, search)
 			if not minimum then
 				return nil, err
 			end
@@ -370,7 +370,7 @@ local function useful_searches(searches, limit)
 end
 
 -- The ids of the searches, none twice: each with the `search` to fetch it from, the first
--- that has it, the `last` one made that has it and its `position` among them. Of the
+-- that has it, the `last` one made that has it, and its own `position` in the list. Of the
 -- incomplete searches, only the best is worth more requests: the others give just what is in
 -- `listings` already.
 local function candidates_of(searches, listings)
@@ -394,20 +394,20 @@ end
 
 -- Takes up to `most` candidates of one search from the front of the queue, with one request
 -- at most. Returns those that are still on sale, or nil and the error.
-local function take(session, queue, most)
+local function take(context, queue, most)
 	local search = queue[1].search
 	local taken = {}
 	while #taken < most and queue[1] and queue[1].search == search do
 		taken[#taken + 1] = table.remove(queue, 1)
 	end
-	local fetched, err = fetch(session, search, tablex.imap(function(candidate)
+	local fetched, err = fetch(context, search, tablex.imap(function(candidate)
 		return candidate.id
 	end, taken))
 	if not fetched then
 		return nil, err
 	end
 	return tablex.filter(taken, function(candidate)
-		return session.listings[candidate.id]
+		return context.listings[candidate.id]
 	end)
 end
 
@@ -415,21 +415,12 @@ local function by_position(a, b)
 	return a.position < b.position
 end
 
--- The best `limit` listings among those of the front of the queue and those that were
--- fetched already, by weight. Returns them and the queue of the others, or nil twice and the
--- error. The others stay in the order of the candidates: one that was fetched already may
--- weigh less than one before it that was not.
-local function take_best(session, queue, limit)
-	local listings = session.listings
-	local best = {}
-	while #best < limit and queue[1] do
-		local taken, err = take(session, queue, math.min(limit - #best, ids_per_fetch))
-		if not taken then
-			return nil, nil, err
-		end
-		tablex.insertvalues(best, taken)
-	end
-	local others = {}
+-- The heaviest `most` of the candidates taken from the queue and of those in it that were
+-- fetched already, which other searches may have given. Returns them and the queue of the
+-- others, in the order of the candidates.
+local function heaviest(context, taken, queue, most)
+	local listings = context.listings
+	local best, others = tablex.copy(taken), {}
 	for _, candidate in ipairs(queue) do
 		table.insert(listings[candidate.id] and best or others, candidate)
 	end
@@ -440,15 +431,46 @@ local function take_best(session, queue, limit)
 		end
 		return by_position(a, b)
 	end)
-	while #best > limit do
+	while #best > most do
 		table.insert(others, table.remove(best))
 	end
 	table.sort(others, by_position)
 	return best, others
 end
 
+-- The best `limit` listings of the queue. Returns them and the queue of the others, or nil
+-- twice and the error.
+local function take_best(context, queue, limit)
+	local taken = {}
+	while #taken < limit and queue[1] do
+		local more, err = take(context, queue, math.min(limit - #taken, ids_per_fetch))
+		if not more then
+			return nil, nil, err
+		end
+		tablex.insertvalues(taken, more)
+	end
+	return heaviest(context, taken, queue, limit)
+end
+
+-- The next listings of the queue, with one request unless all that it asks for are gone:
+-- only a few may be of use, and the site limits how often it is asked. Returns them, none when
+-- the queue is empty, and the queue of the others, or nil twice and the error.
+local function take_next(context, queue)
+	local taken = {}
+	while #taken == 0 and queue[1] do
+		local err
+		taken, err = take(context, queue, ids_per_fetch)
+		if not taken then
+			return nil, nil, err
+		end
+	end
+	-- No more than were taken: what is still to be fetched weighs no more than those, but may
+	-- weigh more than the others.
+	return heaviest(context, taken, queue, #taken)
+end
+
 -- The candidates as evaluation.judge() takes them, with the last `search` that has each,
--- which is for trade_search.detach_search().
+-- which is for trade_search.take_source().
 local function describe(candidates, listings)
 	return tablex.imap(function(candidate)
 		local listing = listings[candidate.id]
@@ -468,12 +490,12 @@ end
 -- with the kind of each request and its response. PoB must have a build loaded.
 -- Returns the result and a function that fetches the next listings: it returns them, an empty
 -- list when none is left, or nil and the error. The result has the `league`, the `listings`,
--- the last `search` made, for trade_search.detach_search(), and whether the listings, with
+-- the last `search` made, for trade_search.take_source(), and whether the listings, with
 -- those that the function returns, are all of a `complete` search. When the search fails,
 -- returns nil twice and the error.
 function trade_search.run(query, options, network)
-	local session = new_session(network)
-	local leagues, leagues_err = fetch_leagues(session)
+	local context = new_context(network)
+	local leagues, leagues_err = fetch_leagues(context)
 	if not leagues then
 		return nil, nil, leagues_err
 	end
@@ -481,12 +503,12 @@ function trade_search.run(query, options, network)
 	if not league then
 		return nil, nil, league_err
 	end
-	local searches, search_err = search_until_complete(session, league, query, options.limit)
+	local searches, search_err = search_until_complete(context, league, query, options.limit)
 	if not searches then
 		return nil, nil, search_err
 	end
 	local useful = useful_searches(searches, options.limit)
-	local best, queue, fetch_err = take_best(session, candidates_of(useful, session.listings), options.limit)
+	local best, queue, fetch_err = take_best(context, candidates_of(useful, context.listings), options.limit)
 	if not best then
 		return nil, nil, fetch_err
 	end
@@ -495,27 +517,22 @@ function trade_search.run(query, options, network)
 		search = searches[#searches],
 		-- The incomplete ones come last.
 		complete = useful[#useful].complete,
-		listings = describe(best, session.listings),
+		listings = describe(best, context.listings),
 	}, function()
-		local more = {}
-		-- As many as one request takes: only a few may be of use, and the site limits how
-		-- often it is asked.
-		while #more == 0 and queue[1] do
-			local err
-			more, err = take(session, queue, ids_per_fetch)
-			if not more then
-				return nil, err
-			end
+		local more, others, err = take_next(context, queue)
+		if not more then
+			return nil, err
 		end
-		return describe(more, session.listings)
+		queue = others
+		return describe(more, context.listings)
 	end
 end
 
--- Takes the search off the listings, which are those of the result of trade_search.run() and
--- of its function, or copies of them with more fields. Returns the `url` of the last search
--- that has any of them, or of the last one made when there is no listing, and how many that
--- search `found`.
-function trade_search.detach_search(result, listings)
+-- Takes what they have of their search off the listings, which are those of the result of
+-- trade_search.run() and of its function, or copies of them with more fields. Returns the
+-- `url` of the last search that has any of them, or of the last one made when there is no
+-- listing, and how many that search `found`.
+function trade_search.take_source(result, listings)
 	local last
 	for _, listing in ipairs(listings) do
 		if not last or listing.search.order > last.order then

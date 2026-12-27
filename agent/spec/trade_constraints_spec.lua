@@ -377,20 +377,28 @@ describe("a constrained search", function()
 		}, fetch_paths(box))
 	end)
 
-	it("goes on in the order of the site, not with the listings that raised the minimum weight", function()
-		-- The first answer has the lightest listings of the last one, and gives them on the way.
-		local light = tablex.imap(bad, trade_site.ids(10, "light"))
-		light[1] = good("light1", 150)
-		local heavy = tablex.imap(bad, trade_site.ids(10, "heavy"))
-		heavy[1] = good("heavy1", 80)
+	-- The listing with that weight in the query.
+	local function weighing(weight, item)
+		item.item.pseudoMods = { { description = "Sum: " .. weight } }
+		return item
+	end
+
+	it("goes on with the heaviest listings, not with those that raised the minimum weight", function()
+		-- The first answer gives the light ones on the way.
+		local light = tablex.imap(function(id)
+			return weighing(500, id == "light1" and good(id, 150) or bad(id))
+		end, trade_site.ids(10, "light"))
+		local heavy = tablex.imap(function(id)
+			return weighing(900, id == "heavy1" and good(id, 80) or bad(id))
+		end, trade_site.ids(10, "heavy"))
 		local light_ids = trade_site.ids(10, "light")
-		local all_ids = tablex.insertvalues({ "best" }, trade_site.ids(10, "heavy"))
+		local heavy_ids = tablex.insertvalues({ "best" }, trade_site.ids(10, "heavy"))
 		local part = trade_site.found_part(light_ids, 2000)
-		local rest = { trade_site.fetched({ bad("best") }), trade_site.fetched(heavy) }
+		local rest = { trade_site.fetched({ weighing(1000, bad("best")) }), trade_site.fetched(heavy) }
 		local complete = trade_site.sandbox({ trade_site.leagues, part, trade_site.fetched(light),
-			trade_site.found(tablex.insertvalues(tablex.copy(all_ids), light_ids), nil, "Last"), unpack(rest) })
+			trade_site.found(tablex.insertvalues(tablex.copy(heavy_ids), light_ids), nil, "Last"), unpack(rest) })
 		local incomplete = trade_site.sandbox({ trade_site.leagues, part, trade_site.fetched(light), part, part, part,
-			trade_site.found_part(all_ids, 2000, "Last"), unpack(rest) })
+			trade_site.found_part(heavy_ids, 2000, "Last"), unpack(rest) })
 		local fields = '"limit": 1, "constraints": "strict"'
 		local results = search_all({ { complete, fields = fields }, { incomplete, fields = fields } })
 		for index, box in ipairs({ complete, incomplete }) do
@@ -401,6 +409,17 @@ describe("a constrained search", function()
 				"api/trade2/fetch/" .. table.concat(trade_site.ids(10, "heavy"), ",") .. "?query=Last",
 			}, fetch_paths(box))
 		end
+	end)
+
+	it("goes on with a listing of an earlier search when it weighs more than the next ones", function()
+		local part = trade_site.found_part({ "a1000", "a980" }, 2000)
+		local box = trade_site.sandbox({ trade_site.leagues, part,
+			trade_site.fetched({ weighing(1000, bad("a1000")), weighing(980, good("a980", 150)) }), part, part, part,
+			trade_site.found_part({ "b990", "b700", "b690" }, 2000, "Last"),
+			trade_site.fetched({ weighing(990, bad("b990")) }),
+			trade_site.fetched({ weighing(700, good("b700", 80)), weighing(690, bad("b690")) }) })
+		local output = trade_site.search(box, '"limit": 1, "constraints": "strict"')
+		assert.are.same({ "a980" }, sellers(output))
 	end)
 
 	it("replaces the listings that do not fit the slot too, and waits when the site limits it", function()

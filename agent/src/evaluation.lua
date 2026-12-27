@@ -249,11 +249,11 @@ function evaluation.judge(build, result, request, fetch_more)
 	local listings = tablex.imap(function(entry)
 		return entry.listing
 	end, kept)
-	local search = trade_search.detach_search(result, listings)
+	local source = trade_search.take_source(result, listings)
 	return {
 		league = result.league,
-		url = search.url,
-		counts = { found = search.found, fetched = fetched, complete = result.complete, dropped = dropped },
+		url = source.url,
+		counts = { found = source.found, fetched = fetched, complete = result.complete, dropped = dropped },
 		listings = listings,
 		searchWarnings = warning and { warning } or nil,
 	}
