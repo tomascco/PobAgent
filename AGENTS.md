@@ -99,8 +99,9 @@ echo '{"slot": "Ring 1", "constraints": "cap", "maxPrice": 400,
 
 ### Demora
 
-O site limita os pedidos. Cada slot custa 1 busca (até 5, se vier pouco resultado) e 1 fetch a
-cada 10 anúncios; com `constraints`, pode chegar a 5 fetches por slot.
+O site limita os pedidos. Cada slot custa 1 busca (até 5, se a lista vier cortada ou com pouco
+resultado) e 1 fetch a cada 10 anúncios; com `constraints`, pode chegar a 5 fetches por slot.
+Cada lista cortada pode somar mais 1 fetch, até 4.
 
 - Um slot com 10 anúncios leva uns 15 s. O build todo, com 50 por slot, leva minutos.
 - Os limites que pesam: 15 buscas por minuto, 60 buscas ou 100 fetches em 5 min, 600 buscas ou
@@ -131,7 +132,8 @@ resistências elementais nesse `stats`, porque dois itens que passam sozinhos po
 ### Bom senso
 
 - **"O melhor" é o melhor entre os avaliados.** O site devolve até 50 por busca, escolhidos por
-  pesos aproximados. Diga assim.
+  pesos aproximados. Diga assim. Com `counts.complete` igual a `false`, o site cortou a lista e
+  podem faltar melhores: refine o pedido (preço, `requiredMods`) antes de recomendar.
 - **Qual DPS.** Com `fullDpsSource` igual a `mainSkill`, o número é o da skill principal.
 - **TotalEHP dá saltos**, e Runic Ward o infla. Se ele muda muito e Life e os max hits quase
   não mudam, confie nestes.

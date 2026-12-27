@@ -50,31 +50,47 @@ resource: pob/src/Classes/TradeQueryGenerator.lua
   `Retry-After`; em 429 faz backoff de `max(min(2^n, 60), retryAfter)`. A fila é
   processada em `onFrameFuncs`.
 - `SearchWithQueryWeightAdjusted` refaz a busca subindo ou baixando o mínimo do peso
-  quando vem resultado demais (10k) ou de menos (< 10).
+  quando vem resultado demais (10k) ou de menos (< 10). A ferramenta não a usa
+  ([ajuste próprio](#peso-mínimo)).
 
 O que a ferramenta contorna no `TradeQueryRequests.lua`, em `agent/src/trade_search.lua`:
 
 - `FetchResults` nunca responde quando um anúncio já saiu do site (vem `null`). A
-  ferramenta troca essa função e completa a lista com os próximos ids da mesma busca.
+  ferramenta não a usa: pede os lotes ela mesma e completa a lista com os próximos ids.
 - `FetchLeagues` não passa pelo limitador; o pedido das ligas entra na fila do PoB.
-- Um total igual a `maxFetchPerSearch` conta como demais e refaz a busca; a ferramenta usa
-  `limit - 0.5`.
 
 Limites conhecidos:
 
 - O site devolve no máximo **50 ids por busca**, e o PoB não pede mais páginas. Com `limit`
   50, um anúncio que já saiu não tem substituto.
-- O `total` para em **2000**, com `inexact: true`. O PoB só sobe o peso mínimo a partir de
-  10 mil, então nunca o faz. Não prejudica: a busca vem ordenada pelo peso, e os
-  melhores estão entre os 50.
+- O `total` para em **2000**, com `inexact: true`, e aí **faltam anúncios bons**: ao que
+  parece, o site ordena pelo peso só os que guardou. Medido em 2026-12-27, joia comum no
+  `Jewel 61419` do `curses`: com mínimo 0, o maior peso da lista foi 55,5, e havia joias de
+  até 70,9 no mesmo preço. O PoB só sobe o mínimo a partir de 10 mil, então nunca o faz.
 - Uma busca sem resultado leva 5 pedidos, com o peso mínimo caindo pela metade a cada um,
   e uns 10 s de espera pelo limitador.
-- Se o site voltar a contar até 10 mil: depois de uma busca assim, se as seguintes ainda
-  acham de menos até a quinta, o PoB completa com anúncios da anterior. `url` e
-  `counts.found` são da última, então `fetched` pode ser maior que `found`.
 - Um anúncio sem preço faz o parser do PoB falhar, e a busca toda termina em
   `invalid_response`. A query só pede compra instantânea, que deveria ter preço sempre.
   Nos 130 anúncios conferidos em 2026-12-26, todos tinham.
+
+# Peso mínimo
+
+A ferramenta ajusta o mínimo por conta própria (`agent/src/trade_search.lua`), para a lista
+caber no que o site conta. O sinal de lista cortada é o `inexact`, nunca o número.
+
+- **Início**: a soma das contribuições dos dois mods que mais contribuem na query, ou a
+  metade do score do item atual, que é o mínimo do PoB, se for maior. Começar alto demais
+  custa só uma busca.
+- **Lista cortada**: sobe até a metade do caminho para o maior peso entre os 10 primeiros
+  anúncios, o que custa um fetch. Se nenhum passa do mínimo, multiplica por 1,5.
+- **Lista completa com menos que o `limit`**: baixa pela metade. Quando já se conhece um
+  mínimo que corta e outro que traz de menos, vai para o meio dos dois.
+- **No máximo 5 buscas** por comando. Se acabam, a saída junta o que elas acharam, sem
+  repetir: primeiro as completas, depois a cortada de maior mínimo. Das outras cortadas só
+  entram os anúncios já baixados, para poupar fetches. `counts.complete` sai `false`.
+- **Conferido no site** em 2026-12-27, na mesma joia: início em 60,8, uma busca só, 281
+  anúncios e lista completa, com as joias que faltavam antes. Subir e baixar o mínimo só foi
+  testado com respostas falsas.
 
 # O que o site responde (conferido em 2026-12-26)
 

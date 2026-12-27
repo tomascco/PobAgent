@@ -34,6 +34,8 @@ timestamp: 2026-12-27T00:00:00Z
 - **Tipo de venda**: o padrão do PoB.
 - **Pesos**: FullDPS ×1 + TotalEHP ×0,5 (o padrão do PoB); o Claude ajusta pelo
   pedido ("quero mais defesa").
+- **Peso mínimo**: a busca começa em um valor acima de zero, mesmo com o slot vazio, e o
+  ajusta até a lista vir completa ([como](../pob/trade-pipeline.md#peso-mínimo)).
 - **Corrompidos e mirrored**: entram na busca por padrão, como na janela do PoB, e o
   pedido pode desligar cada um. Desligar os corrompidos tira os itens da busca, não só o
   peso dos mods de corrupção, que é o que a opção do PoB faz. Custo de deixar ligado:
@@ -42,8 +44,8 @@ timestamp: 2026-12-27T00:00:00Z
 - **Runic Ward**: fica fora dos pesos por padrão, porque o PoB
   [infla o EHP](../pob/trade-pipeline.md) com ele; o pedido religa com
   `includeRunicWard: true`. Fora dos pesos, o Runic Ward do item equipado também não conta
-  no mínimo da query: o PoB pede metade da pontuação do item atual, e os outros mods não
-  alcançariam esse valor. Se só mods de Runic Ward melhoram os stats pedidos, o erro
+  no mínimo da query: ele nunca fica abaixo da metade da pontuação do item atual, e os outros
+  mods não alcançariam esse valor. Se só mods de Runic Ward melhoram os stats pedidos, o erro
   `no_weighted_mods` avisa. `requiredMods` e `blockedMods` aceitam esses mods sempre.
 
 # Saída
