@@ -14,6 +14,10 @@
   joias ficavam de fora. `pob-agent trade` passa a ajustar o
   [peso mínimo](pob/trade-pipeline.md#peso-mínimo) e a dizer em `counts.complete` se a lista
   veio completa. Conferido no site real.
+- Cada anúncio do `pob-agent trade` tem uma `url` que
+  [abre só ele](pob/trade-pipeline.md#link-de-um-anúncio), conferida no site real. Um soquete
+  não alocado é recusado em qualquer aba em que o build foi salvo. O `lua51-zlib` vira
+  dependência de todo comando ([runtime headless](design/headless-runtime.md)).
 
 # 2026-12-26
 

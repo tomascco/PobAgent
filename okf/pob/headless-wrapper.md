@@ -3,7 +3,7 @@ type: Reference
 title: HeadlessWrapper do PoB
 description: src/HeadlessWrapper.lua carrega o PoB sem GUI substituindo a API do SimpleGraphic por stubs; é o que os testes do PoB usam.
 tags: [pob, headless, lua]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-27T00:00:00Z
 resource: pob/src/HeadlessWrapper.lua
 ---
 
@@ -21,7 +21,7 @@ resource: pob/src/HeadlessWrapper.lua
 # Lacunas
 
 - `Inflate`/`Deflate` retornam `""` (há um TODO para zlib via FFI): import code não
-  funciona.
+  funciona. O loader do PobAgent implementa só o `Deflate`.
 - `LaunchSubScript` é no-op: downloads e threads não rodam.
 - `GetTime` retorna 0; `GetScriptPath`/`GetUserPath` e afins retornam `""`.
 - O `require` do wrapper devolve nil para `lcurl.safe`.

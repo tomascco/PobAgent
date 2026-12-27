@@ -1,12 +1,14 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
 -- headless: the working directory it needs, its `#@` first line, its log, its
--- start-up prompt and a cache that goes wrong between calculations. Everything
--- else talks to the handle returned by boot(), or takes what it needs from
--- data(), library() and version() when PoB does not have to run.
--- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
+-- start-up prompt, the compression its stubs lack, a cache that goes wrong between
+-- calculations and what it does only when it draws. Everything else talks to the
+-- handle returned by boot(), or takes what it needs from data(), library() and
+-- version() when PoB does not have to run.
+-- luacheck: globals Deflate main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
 local file = require("pl.file")
+local zlib = require("zlib")
 
 local loader = {}
 
@@ -148,6 +150,13 @@ local function forget_radius_jewels(calcs)
 	end
 end
 
+-- PoB's Deflate, which its headless stubs leave empty: the data compressed, with the header of
+-- gzip or else that of zlib.
+local function deflate(text, is_gzip)
+	-- zlib takes the size of its window, 15 for the largest, plus 16 for the gzip header.
+	return (zlib.deflate(nil, is_gzip and 31 or 15)(text, "finish"))
+end
+
 function loader.boot(root)
 	local src, sources_err = find_sources(root)
 	if not src then
@@ -189,6 +198,7 @@ function loader.boot(root)
 		-- Modules/Main through PLoadModule and calls Init right after, so that is
 		-- the one place where Main can be stubbed before it reads its settings.
 		dofile("_SimpleGraphic.def.lua")
+		Deflate = deflate
 		local pload_module = PLoadModule
 		PLoadModule = function(name, ...)
 			local results = { pload_module(name, ...) }
@@ -246,6 +256,9 @@ function loader.boot(root)
 			return nil, { code = "build_load_failed", message = "PoB returned no build" }
 		end
 		forget_radius_jewels(build.calcsTab.calcs)
+		-- PoB marks the sockets that are not allocated only when it draws the Items view, so in
+		-- a build saved in another view all of them would pass as allocated.
+		build.itemsTab:UpdateSockets()
 		return build
 	end
 

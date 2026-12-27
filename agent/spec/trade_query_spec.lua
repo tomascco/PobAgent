@@ -46,6 +46,11 @@ end
 
 local by_id = support.by_id
 
+-- The fixture as PoB saves it from another view.
+local function saved_in(view)
+	return support.replace(support.fixture_xml, 'viewMode="ITEMS"', 'viewMode="' .. view .. '"')
+end
+
 describe("pob-agent trade --query-only", function()
 	it("prints the query and its weighted mods, ordered by contribution", function()
 		local output = generate('{"slot": "Ring 1"}')
@@ -342,6 +347,14 @@ describe("pob-agent trade --query-only", function()
 		assert.is_true(in_radius(radius) > 0)
 		-- A radius jewel has no other explicit mods.
 		assert.is_nil(by_id(radius.mods)["explicit.stat_2974417149"])
+	end)
+
+	it("generates the same query for a jewel socket whatever view the build was saved in", function()
+		for _, jewel_type in ipairs({ "Base", "Radius" }) do
+			local request = '{"slot": "Jewel 61419", "jewelType": "' .. jewel_type .. '"}'
+			local items, import = unpack(generate_all({ { request }, { request, saved_in("IMPORT") } }))
+			assert.are.same(items, import)
+		end
 	end)
 
 	-- PoB keeps the mods of a radius jewel between calculations, and gives those of the last
@@ -651,6 +664,18 @@ describe("pob-agent trade request errors", function()
 		}
 		for index, result in ipairs(results) do
 			assert.are.same({ code = "invalid_request", message = expected[index] }, support.error_of(result))
+		end
+	end)
+
+	-- PoB tells the allocated sockets from the others only when it draws the Items view.
+	it("refuses a socket that is not allocated whatever view the build was saved in", function()
+		local request = '{"slot": "Jewel 21984", "jewelType": "Base"}'
+		local results = run_all(tablex.imap(function(view)
+			return { request, saved_in(view) }
+		end, { "ITEMS", "IMPORT", "TREE" }))
+		for _, result in ipairs(results) do
+			assert.are.same({ code = "invalid_request", message = "'slot' 'Jewel 21984' is not an allocated jewel socket; "
+				.. "those in the build: Jewel 32763, Jewel 61419" }, support.error_of(result))
 		end
 	end)
 

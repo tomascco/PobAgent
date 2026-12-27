@@ -25,8 +25,8 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
 - Lint: `luacheck agent`
 - Dependências do sistema (pacman): `luajit`, `lua51-luautf8` (não o
   `lua-luautf8`, que é Lua 5.4), `lua51-dkjson`, `lua51-filesystem`,
-  `lua51-penlight`, `lua51-argparse`, `lua51-socket`, `curl`, `lua51-busted` (não o
-  `busted`), `luacheck`; só para os testes, `openssl`.
+  `lua51-penlight`, `lua51-argparse`, `lua51-socket`, `lua51-zlib`, `curl`,
+  `lua51-busted` (não o `busted`), `luacheck`; só para os testes, `openssl`.
 - Antes de escrever um parser, encoder ou binding de sistema, use a biblioteca que
   já existe: `argparse` para argumentos, `dkjson` para JSON, `lfs` e Penlight (`pl.*`)
   para pastas, caminhos, arquivos e processos, o `xml` do PoB para XML.
@@ -152,7 +152,8 @@ resistências elementais nesse `stats`, porque dois itens que passam sozinhos po
 
 Curta, em português, com a recomendação primeiro:
 
-- **O que comprar**: item, slot, preço na moeda do anúncio, vendedor e a `url` da busca.
+- **O que comprar**: item, slot, preço na moeda do anúncio, vendedor e a `url` do anúncio,
+  que abre só ele. A `url` da busca inteira só entra se ele quiser ver a lista.
 - **Quanto ganha**: o DPS antes e depois, e em %.
 - **O que perde, stat por stat**: Life, TotalEHP, max hit de cada tipo e resistências, antes e
   depois. "Cai um pouco a defesa" não basta. Se nada cai, diga.

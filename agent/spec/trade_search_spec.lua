@@ -41,7 +41,8 @@ describe("pob-agent trade", function()
 		local first = output.listings[1]
 		assert.is_number(first.gainPercent)
 		assert.is_truthy(first.changes[1])
-		first.gainPercent, first.changes = nil, nil
+		assert.is_string(first.url)
+		first.gainPercent, first.changes, first.url = nil, nil, nil
 		assert.are.same({
 			item = table.concat({
 				"Rarity: Rare", "Doom Loop", "Sapphire Ring", "Item Level: 80", "Implicits: 1",
@@ -333,6 +334,62 @@ describe("pob-agent trade", function()
 		-- With no listing to tell how far to go, the minimum still rises.
 		local sent = minimums(all_gone)
 		assert.is_true(sent[2] > sent[1])
+	end)
+end)
+
+describe("the link of a listing", function()
+	-- The query of the only search sent.
+	local function sent_query(box)
+		return decode(box.curl.requests()[2].options["data-raw"]).query
+	end
+
+	-- The output of a search that finds the listings and no other, with no request but the
+	-- leagues, the search, the fetch and the names of the currencies.
+	local function search_for(listings, fields)
+		local box = trade_site.handmade_box(listings)
+		local output = search(box, fields)
+		assert.are.equal(4, #paths(box))
+		assert.is_truthy(output.url:find("/Query1$"), output.url)
+		return trade_site.by_seller(output), sent_query(box)
+	end
+
+	it("has the query of the search with the seller and the weight of the listing", function()
+		local listings, query = search_for({
+			listing("item1", { pseudoMods = { { description = "Sum: 172" } } }),
+			listing("item2", { pseudoMods = { { description = "Sum: 90.5" } } }),
+		}, '"maxPrice": 5, "maxPriceType": "divine", "maxLevel": 80, "includeCorrupted": false, '
+			.. '"requiredMods": [{"tradeId": "explicit.stat_3299347043", "value": 40}]')
+		assert.are.same({ price = { option = "divine", max = 5 } }, query.filters.trade_filters.filters)
+		for id, weight in pairs({ item1 = { min = 171, max = 173 }, item2 = { min = 89.5, max = 91.5 } }) do
+			local league, linked = trade_site.linked(listings[id].url)
+			assert.are.equal("Rise%20of%20Tests", league)
+			local expected = tablex.deepcopy(query)
+			expected.stats[1].value = weight
+			expected.filters.trade_filters.filters.account = { input = "Seller of " .. id }
+			assert.are.same(expected, linked)
+		end
+	end)
+
+	it("has the seller also when the search has no filter", function()
+		local listings, query = search_for({ listing("item1", {
+			name = "Heart of the Well", typeLine = "Diamond", rarity = "Unique",
+		}) }, '"slot": "Jewel 61419", "special": {"itemName": "Heart of the Well"}')
+		assert.is_nil(query.filters)
+		local _, linked = trade_site.linked(listings.item1.url)
+		assert.are.same({ trade_filters = { filters = { account = { input = "Seller of item1" } } } }, linked.filters)
+		assert.are.equal("Heart of the Well", linked.name)
+	end)
+
+	-- The site gives a listing no weight when the query has none.
+	it("has the exact price in place of the weight when there is none", function()
+		local unweighed = listing("item1", nil, { amount = 3, currency = "chaos" })
+		unweighed.item.pseudoMods = nil
+		local listings, query = search_for({ unweighed }, '"maxPrice": 5')
+		local _, linked = trade_site.linked(listings.item1.url)
+		assert.are.same({
+			account = { input = "Seller of item1" }, price = { option = "chaos", min = 3, max = 3 },
+		}, linked.filters.trade_filters.filters)
+		assert.are.same(query.stats, linked.stats)
 	end)
 end)
 

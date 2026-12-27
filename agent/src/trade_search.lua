@@ -1,7 +1,7 @@
 -- Searches trade2 with a query of trade_query and returns the listings. PoB's own code
 -- queues the requests, respects the site's limits and reads the answers; this sends what it
 -- queues, one request at a time, waits in its place and adjusts the minimum weight.
--- luacheck: globals launch main new
+-- luacheck: globals launch main new LoadModule
 local socket = require("socket")
 local tablex = require("pl.tablex")
 local utils = require("pl.utils")
@@ -189,11 +189,16 @@ local function new_requests()
 	return requests
 end
 
--- What the requests of one command share: PoB's `requests`, the `network` of
--- trade_search.run() and the `listings` fetched so far, by id, with false for one that is
--- gone since its search.
+-- What the requests of one command share: PoB's `requests` and its trade `helpers`, the
+-- `network` of trade_search.run() and the `listings` fetched so far, by id, with false for one
+-- that is gone since its search.
 local function new_context(network)
-	return { requests = new_requests(), network = network, listings = {} }
+	return {
+		requests = new_requests(),
+		helpers = LoadModule("Classes/TradeHelpers"),
+		network = network,
+		listings = {},
+	}
 end
 
 -- The names of the PoE2 leagues, in the site's order.
@@ -228,8 +233,13 @@ local function choose_league(leagues, asked)
 	return failure("invalid_request", "unknown 'league' '" .. asked .. "'; leagues: " .. table.concat(leagues, ", "))
 end
 
--- Searches once, for the listings with at least that weight. Returns the search: its
--- `minimum`, its place in the `order` of the searches, its `url`, the `id` that the site
+-- The address that opens a search on the site, by its id.
+local function search_address(requests, league, id)
+	return requests:buildUrl(requests.hostName .. "trade2/search", realm, league, id)
+end
+
+-- Searches once, for the listings with at least that weight. Returns the search: its `query`,
+-- its `minimum`, its place in the `order` of the searches, its `url`, the `id` that the site
 -- gave it, how many it matched (`total`), the `ids` of the first of them and whether it is
 -- `complete`. The site stops counting at some number of matches, says so with `inexact`, and
 -- orders only those it kept: the best ones may be missing. Or returns nil and the error.
@@ -252,9 +262,10 @@ local function search_from(context, league, query, minimum, order)
 		return unexpected("the search has no id or no total")
 	end
 	return {
+		query = adjusted,
 		minimum = minimum,
 		order = order,
-		url = requests:buildUrl(requests.hostName .. "trade2/search", realm, league, answer.id),
+		url = search_address(requests, league, answer.id),
 		id = answer.id,
 		total = answer.total,
 		ids = answer.result or {},
@@ -469,15 +480,35 @@ local function take_next(context, queue)
 	return heaviest(context, taken, queue, #taken)
 end
 
+-- The address that opens only the listing on the site: the query that found it, with its
+-- seller and its weight, as PoB's trade pane does. The site takes a query in place of an id.
+local function listing_address(context, league, query, listing)
+	local exact = tablex.deepcopy(query)
+	exact.filters = exact.filters or {}
+	exact.filters.trade_filters = exact.filters.trade_filters or { filters = {} }
+	local trade_filters = exact.filters.trade_filters.filters
+	trade_filters.account = { input = listing.trader }
+	local weight = weight_of(listing)
+	if weight > 0 then
+		-- The site filters by the exact weight, but may give it rounded.
+		exact.stats[1].value = { min = weight - 1, max = weight + 1 }
+	else
+		-- It gives none when the query has no weights.
+		trade_filters.price = { option = listing.currency, min = listing.amount, max = listing.amount }
+	end
+	return search_address(context.requests, league, (context.helpers.B64GzipEncode(json.encode(exact))))
+end
+
 -- The candidates as evaluation.judge() takes them, with the last `search` that has each,
 -- which is for trade_search.take_source().
-local function describe(candidates, listings)
+local function describe(context, league, candidates)
 	return tablex.imap(function(candidate)
-		local listing = listings[candidate.id]
+		local listing = context.listings[candidate.id]
 		return {
 			item = listing.item_string,
 			price = { amount = listing.amount, currency = listing.currency },
 			seller = listing.trader,
+			url = listing_address(context, league, candidate.last.query, listing),
 			search = candidate.last,
 		}
 	end, candidates)
@@ -490,9 +521,9 @@ end
 -- with the kind of each request and its response. PoB must have a build loaded.
 -- Returns the result and a function that fetches the next listings: it returns them, an empty
 -- list when none is left, or nil and the error. The result has the `league`, the `listings`,
--- the last `search` made, for trade_search.take_source(), and whether the listings, with
--- those that the function returns, are all of a `complete` search. When the search fails,
--- returns nil twice and the error.
+-- each with the `url` that opens only it, the last `search` made, for
+-- trade_search.take_source(), and whether the listings, with those that the function returns,
+-- are all of a `complete` search. When the search fails, returns nil twice and the error.
 function trade_search.run(query, options, network)
 	local context = new_context(network)
 	local leagues, leagues_err = fetch_leagues(context)
@@ -517,14 +548,14 @@ function trade_search.run(query, options, network)
 		search = searches[#searches],
 		-- The incomplete ones come last.
 		complete = useful[#useful].complete,
-		listings = describe(best, context.listings),
+		listings = describe(context, league, best),
 	}, function()
 		local more, others, err = take_next(context, queue)
 		if not more then
 			return nil, err
 		end
 		queue = others
-		return describe(more, context.listings)
+		return describe(context, league, more)
 	end
 end
 

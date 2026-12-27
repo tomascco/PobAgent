@@ -3,7 +3,7 @@ type: Decision
 title: LuaJIT nativo carregando o PoB headless
 description: A ferramenta roda o motor do PoB em LuaJIT nativo no Linux, sem Wine, e resolve as lacunas do headless no próprio loader.
 tags: [runtime, lua, pob]
-timestamp: 2026-12-26T00:00:00Z
+timestamp: 2026-12-27T00:00:00Z
 ---
 
 # Decisão
@@ -79,8 +79,12 @@ gravados.
 
 # Motor do PoB na busca
 
-- **`Inflate`/`Deflate`**: retornam `""` no stub, e nada na busca precisa deles até
-  agora. Se precisar, implementar com o `lua51-zlib` do pacman, não com zlib via FFI.
+- **`Deflate`**: retorna `""` no stub. O loader o implementa com o `lua51-zlib`, porque o
+  [link de um anúncio](../pob/trade-pipeline.md#link-de-um-anúncio) leva a query comprimida.
+  O `Inflate` continua no stub: nada na busca precisa dele.
+- **Soquetes não alocados**: o PoB só os marca ao desenhar a aba Items. Num build salvo em
+  outra aba, todos passavam por alocados. O loader chama `ItemsTab:UpdateSockets` depois de
+  carregar cada build.
 - **Corrotinas**: o gerador de query do trade avança em `main.onFrameFuncs`
   ([pipeline de trade](../pob/trade-pipeline.md)); o loader roda `OnFrame` até a
   corrotina terminar.
@@ -100,6 +104,8 @@ sha1/sha2).
   `lua51-busted`.
 - `lua51-socket`, para o login: a volta do navegador, as esperas e o base64. Todo comando
   precisa dele, porque a CLI carrega os módulos do login ao começar.
+- `lua51-zlib`, para o `Deflate` do PoB. Todo comando precisa dele, porque o loader o
+  carrega ao começar.
 - `curl`, para a [rede](#rede).
 - `openssl`, só nos testes, que conferem o desafio do PKCE com ele.
 - `busted` e `luacheck`, para os [guardrails](../workflow/esteira.md).
