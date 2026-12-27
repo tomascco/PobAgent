@@ -3,7 +3,7 @@ type: Reference
 title: Pipeline de trade do PoB
 description: Como o "Trade for these items" calcula os pesos, monta a query, conversa com o trade2 e avalia os anúncios, e o que um chamador headless precisa fornecer.
 tags: [pob, trade]
-timestamp: 2026-12-26T00:00:00Z
+timestamp: 2026-12-27T00:00:00Z
 resource: pob/src/Classes/TradeQueryGenerator.lua
 ---
 
@@ -141,6 +141,21 @@ mercados entre essas moedas em três ligas.
   PoB já listava não muda. Só que a query leva uns 32 mods, e os acrescentados podem
   tirar dela os que menos contribuem.
 - Continuam de fora os mods que os escudos só ganham por essência.
+
+# Joias especiais
+
+- O PoB busca quatro joias únicas pelo nome: a query leva `name` e `type`, e só tem
+  `filters` quando o pedido acrescenta algum. O PoB mandaria uma tabela vazia, que sai em
+  JSON como lista; a ferramenta a retira.
+- **Peso dos passivos de um Megalomaniac**: o PoB soma cada passivo ao build com a joia
+  atual ainda no soquete e compara com uma joia em branco, então a joia atual conta em todos
+  os pesos. A ferramenta pesa cada passivo no lugar da joia (`agent/src/trade_query.lua`).
+- **Avaliação de um Megalomaniac**: a janela do PoB soma os passivos ao build, mas os filtra
+  por `node.recipes`, e o campo nos dados da árvore é `recipe`; por isso não acha ganho em
+  nenhum. A ferramenta equipa a joia, e a calculadora aplica as linhas `Allocates`.
+- Nada disso foi testado contra o trade2: falta conferir se o site aceita essas queries e
+  como ele escreve os passivos de um Megalomaniac real. Os testes cobrem os dois jeitos
+  prováveis, como encantamento e como mod explícito.
 
 # Limites do gerador
 

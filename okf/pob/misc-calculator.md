@@ -3,7 +3,7 @@ type: Reference
 title: Calculadora de what-if (getMiscCalculator)
 description: calcs.getMiscCalculator(build) devolve uma função que calcula o build com um override (item trocado, nós a mais ou a menos) sem alterar o build.
 tags: [pob, calcs, what-if]
-timestamp: 2026-12-26T00:00:00Z
+timestamp: 2026-12-27T00:00:00Z
 resource: pob/src/Modules/Calcs.lua
 ---
 
@@ -18,6 +18,13 @@ resource: pob/src/Modules/Calcs.lua
 - O output não tem tudo o que o `stats` imprime. Faltam as somas `Spec:*Inc` e, sem
   skill no Full DPS, `SkillDPS`, `FullDPS` e `FullDotDPS`, que só o `calcs.buildOutput`
   acrescenta.
+
+# Limites
+
+- **Trocar uma Undying Hate** (joia Timeless) subestima o ganho: o override tira a joia, mas
+  os passivos que ela mudou na árvore continuam mudados. No `curses`, com ela no soquete
+  61419 e uma Emerald no lugar, a calculadora dá 266.162 de TotalDPS e o `stats` do build já
+  trocado dá 281.629 (2026-12-27). Com a Heroic Tragedy os dois deram o mesmo.
 
 # Quem usa
 
@@ -34,5 +41,9 @@ resource: pob/src/Modules/Calcs.lua
     [restrições](../design/defense-constraints.md), usa uma segunda calculadora, sobre um build
     com -100% MORE de `Ward`. Um override de 0 não basta: o PoB ainda soma o de cada
     peça de armadura.
+- O `agent/src/loader.lua` limpa o cache de joias de raio
+  (`GlobalCache.cachedData[modo].radiusJewelData`) a cada `calcs.initEnv`. Sem isso, depois
+  de trocar uma joia Time-Lost, o primeiro passivo ainda recebe os mods da anterior, o que
+  cortou um peso pela metade num teste. Conferir ao mover o pin do PoB.
 - Formatação dos deltas: `buildMode:CompareStatList` e `AddStatComparesToTooltip`.
 - Teste de referência: `spec/System/TestMiscCalculator_spec.lua`.

@@ -3,6 +3,10 @@
 - `strict` e `aggregate` deixam o Runic Ward fora da comparação, como o ganho ponderado, a
   menos que o pedido tenha `includeRunicWard: true`
   ([restrições](design/defense-constraints.md)).
+- `pob-agent trade` busca joias: comuns, de raio e quatro únicas
+  ([pedido](design/trade-search-defaults.md)). Contorna três defeitos do PoB, em
+  [joias especiais](pob/trade-pipeline.md) e na [calculadora](pob/misc-calculator.md), onde
+  fica também o limite ao trocar uma joia Timeless. Testado só com respostas falsas.
 
 # 2026-12-26
 
