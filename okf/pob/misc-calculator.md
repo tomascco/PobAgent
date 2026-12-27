@@ -30,7 +30,8 @@ resource: pob/src/Modules/Calcs.lua
   - Ele completa o que falta no output repetindo cinco fórmulas do `calcs.buildOutput`:
     conferir ao mover o pin do PoB. Os 30 anúncios gravados deram os mesmos stats que o
     `stats` numa cópia do build com o item (2026-12-26).
-  - Para deixar o Runic Ward fora do ganho, usa uma segunda calculadora, sobre um build
+  - Para deixar o Runic Ward fora do ganho e das
+    [restrições](../design/defense-constraints.md), usa uma segunda calculadora, sobre um build
     com -100% MORE de `Ward`. Um override de 0 não basta: o PoB ainda soma o de cada
     peça de armadura.
 - Formatação dos deltas: `buildMode:CompareStatList` e `AddStatComparesToTooltip`.
