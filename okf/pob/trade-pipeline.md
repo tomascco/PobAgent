@@ -89,6 +89,9 @@ Limites conhecidos:
 - **Cotações**: `currency-exchange/poe2/<hora>`, com a hora cheia anterior em segundos. O
   arquivo tem 4 MB e exatamente 5000 mercados, de todas as ligas; pode estar cortado, mas
   tem os pares entre exalted, chaos e divine da liga atual. Não pede token.
+- **Conversão** (`PullCXData`): o PoB guarda cada moeda em divine, pela `lowest_ratio` do
+  par com chaos ou com divine que tem o maior estoque. Uma moeda sem nenhum desses dois
+  pares fica sem cotação.
 
 As respostas gravadas estão em `agent/spec/fixtures/trade/`: ligas, busca e fetch de um
 anel, de uma arma e de um anel corrompido, nomes das moedas e cotações. Vendedores,

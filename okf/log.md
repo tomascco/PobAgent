@@ -31,6 +31,9 @@
   ([saída da busca](design/trade-search-defaults.md)).
 - Essa regra entra no código, e o campo `adjusted` diz o que mudou em cada anúncio
   ([CLI](design/cli-first.md)).
+- Cada anúncio ganha o preço e o ganho por orb em exalted, chaos e divine, com as cotações
+  do PoB ([CLI](design/cli-first.md), [rede](design/headless-runtime.md)). Testado só com
+  as cotações gravadas.
 
 # 2026-12-20
 

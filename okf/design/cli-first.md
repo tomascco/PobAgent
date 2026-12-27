@@ -101,6 +101,12 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
     ([regra](trade-search-defaults.md)): `anoint`, a lista das passivas copiadas, e
     `quality`, com `before` e `after`. Cada um só aparece se mudou, e o campo inteiro falta
     quando nada mudou. O texto em `item` continua sendo o do item à venda.
+  - `prices` e `gainPer`: o preço e o `gainPercent` dividido por ele, cada um com as chaves
+    `exalted`, `chaos` e `divine`, sem arredondar. Falta só a chave da moeda sem cotação, e
+    faltam os dois campos quando a moeda do anúncio não tem cotação ou quando as cotações
+    não puderam ser baixadas. A busca não falha por isso: o `priceWarnings`, uma lista de
+    textos ao lado de `listings`, diz o motivo e só aparece quando algo não foi convertido.
+    A ordem dos anúncios não usa o preço.
 
   `constraints` é validado mas ainda não tem efeito.
   Com `--query-only`, imprime a query sem usar a rede nem o login: `{"build", "slot",
