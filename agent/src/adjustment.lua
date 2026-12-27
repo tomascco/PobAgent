@@ -48,7 +48,7 @@ local function anoints_of(item)
 end
 
 -- Replaces the anoints with those of the equipped item, as many as fit. Returns the
--- passive skills they allocate, or nil when nothing changes.
+-- passive skills they allocate, or nil when it has the same ones already, in any order.
 local function copy_anoint(item, equipped)
 	if not equipped then
 		return nil
@@ -57,7 +57,7 @@ local function copy_anoint(item, equipped)
 	local lines, passives = anoints_of(equipped)
 	lines, passives = tablex.sub(lines, 1, limit), tablex.sub(passives, 1, limit)
 	local _, own_passives = anoints_of(item)
-	if #lines == 0 or tablex.deepcompare(passives, own_passives) then
+	if #lines == 0 or tablex.compare_no_order(passives, own_passives) then
 		return nil
 	end
 	local others = tablex.filter(item.enchantModLines, function(mod_line)
