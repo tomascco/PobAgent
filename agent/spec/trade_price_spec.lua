@@ -77,17 +77,20 @@ describe("the price of a listing", function()
 
 	it("is converted for the listings of a real search", function()
 		local output = output_of(search_all({ { recorded_box("weapon"), fields = '"slot": "Weapon 1"' } })[1])
-		local converted = 0
+		local expected = {
+			["125 perfect-chaos-orb"] = { exalted = 50000, chaos = 3000, divine = 125 },
+			["10 chaos"] = { exalted = 4000 / 24, chaos = 10, divine = 10 / 24 },
+			["3 divine"] = { exalted = 1200, chaos = 72, divine = 3 },
+		}
 		for _, listing in ipairs(output.listings) do
-			if listing.price.currency == "perfect-chaos-orb" then
-				assert_prices({ exalted = 50000, chaos = 3000, divine = 125 }, listing.prices)
-				converted = converted + 1
-			elseif listing.price.currency == "chaos" then
-				assert_prices({ exalted = 4000 / 24, chaos = 10, divine = 10 / 24 }, listing.prices)
-				converted = converted + 1
+			assert.is_table(listing.prices)
+			local listed = listing.price.amount .. " " .. listing.price.currency
+			if expected[listed] then
+				assert_prices(expected[listed], listing.prices)
+				expected[listed] = nil
 			end
 		end
-		assert.are.equal(2, converted)
+		assert.are.same({}, expected)
 		assert.is_nil(output.priceWarnings)
 	end)
 

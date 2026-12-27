@@ -11,7 +11,7 @@ local realm = "poe2"
 local targets = { "exalted", "chaos", "divine" }
 
 -- What the responses are recorded as, in the order PoB asks for them.
-local kinds = { "currency-names", "exchange-rates" }
+local response_kinds = { "currency-names", "exchange-rates" }
 
 -- Runs a function of PoB. Returns the request that it made with launch:DownloadPage, if
 -- any, and its error, if it raised one.
@@ -40,7 +40,7 @@ local function pull_rates(league, network)
 
 	local last_url
 	local request, pob_err = capture_request(pane.PullCXData, pane)
-	for _, kind in ipairs(kinds) do
+	for _, kind in ipairs(response_kinds) do
 		if not request then
 			break
 		end
