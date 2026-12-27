@@ -3,10 +3,11 @@
 -- start-up prompt and a cache that goes wrong between calculations. Everything
 -- else talks to the handle returned by boot(), or takes what it needs from
 -- data(), library() and version() when PoB does not have to run.
--- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
+-- luacheck: globals Deflate main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
 local file = require("pl.file")
+local zlib = require("zlib")
 
 local loader = {}
 
@@ -148,6 +149,13 @@ local function forget_radius_jewels(calcs)
 	end
 end
 
+-- PoB's Deflate, which its headless stubs leave empty: the data compressed, with the header of
+-- gzip or else that of zlib.
+local function deflate(text, is_gzip)
+	-- zlib takes the size of its window, 15 for the largest, plus 16 for the gzip header.
+	return (zlib.deflate(nil, is_gzip and 31 or 15)(text, "finish"))
+end
+
 function loader.boot(root)
 	local src, sources_err = find_sources(root)
 	if not src then
@@ -189,6 +197,7 @@ function loader.boot(root)
 		-- Modules/Main through PLoadModule and calls Init right after, so that is
 		-- the one place where Main can be stubbed before it reads its settings.
 		dofile("_SimpleGraphic.def.lua")
+		Deflate = deflate
 		local pload_module = PLoadModule
 		PLoadModule = function(name, ...)
 			local results = { pload_module(name, ...) }

@@ -2,7 +2,9 @@
 -- of `pob-agent trade` against it. A spec that uses it needs `after_each(support.clean_up)`.
 local dkjson = require("dkjson")
 local luassert = require("luassert")
+local mime = require("mime")
 local tablex = require("pl.tablex")
+local zlib = require("zlib")
 local support = require("support")
 
 local trade_site = {}
@@ -181,6 +183,16 @@ function trade_site.by_seller(output)
 		list[listing.seller:match("^Seller of (.*)$")] = listing
 	end
 	return list
+end
+
+-- The league and the query in the address of a search, read as the site does: the ids in its
+-- recorded answers are queries in the same form.
+function trade_site.linked(url)
+	local league, id = url:match("^https://www%.pathofexile%.com/trade2/search/poe2/([^/]+)/([%w_=-]+)$")
+	assert(league, "not the address of a search: " .. url)
+	-- 31 is for gzip only.
+	local text = zlib.inflate(31)(mime.unb64((id:gsub("-", "+"):gsub("_", "/"))))
+	return league, support.decode(text)
 end
 
 -- The addresses asked for, without the site's.

@@ -303,6 +303,10 @@ describe("a constrained search", function()
 		assert.are.same({ found = 500, fetched = 23, complete = true,
 			dropped = { unparsed = 0, wrongSlot = 0, constraint = 20, overLimit = 0 } }, output.counts)
 		assert.is_nil(output.searchWarnings)
+		for _, listing in ipairs(output.listings) do
+			local _, query = trade_site.linked(listing.url)
+			assert.are.same({ input = listing.seller }, query.filters.trade_filters.filters.account)
+		end
 		assert.are.same({
 			"api/trade2/fetch/item1,item2,item3?query=Query1",
 			"api/trade2/fetch/" .. table.concat(trade_site.ids(13), ",", 4, 13) .. "?query=Query1",
