@@ -7,6 +7,7 @@ local constraints = require("constraints")
 local finally = require("finally")
 local stats = require("stats")
 local trade_query = require("trade_query")
+local trade_search = require("trade_search")
 
 local evaluation = {}
 
@@ -191,7 +192,7 @@ end
 -- than its limit, the next ones of the search. Returns how many were fetched in all and
 -- whether the search ran out of them, or nil twice and the error.
 local function judge_until_limit(judge, result, request, fetch_more)
-	local listings, fetched = result.listings, result.counts.fetched
+	local listings, fetched = result.listings, #result.listings
 	while true do
 		local ok, reason = pcall(judge.add, listings)
 		if not ok then
@@ -213,10 +214,12 @@ end
 
 -- Judges what trade_search.run() found in the build, for the request of the search.
 -- `fetch_more` is the function that run() returned with the result.
--- Returns the result with only the listings that are not dropped, best first, and with how
--- many were dropped by reason in `counts.dropped`; or nil and the error. Each listing gains
--- `gainPercent`, `changes` and, if there is any, `unmet`. One that was changed before it was
--- judged has what changed in `adjusted`; its `item` is still the one on sale.
+-- Returns the league, the listings that are not dropped, best first, the `url` of the last
+-- search that has any of them and the `counts`: how many that search `found`, how many were
+-- fetched to be judged, how many were dropped by reason and whether the list is `complete`.
+-- Or returns nil and the error. Each listing gains `gainPercent`, `changes` and, if there is
+-- any, `unmet`. One that was changed before it was judged has what changed in `adjusted`; its
+-- `item` is still the one on sale.
 -- With a constraint, the listings that break it are dropped too and others are fetched in
 -- their place. Those over the limit are dropped as `overLimit`, and `searchWarnings` says
 -- when there are fewer because the search has no more.
@@ -243,13 +246,17 @@ function evaluation.judge(build, result, request, fetch_more)
 	end
 	local warning = ran_out and "the site returned no more listings for the search: with the constraint '"
 		.. request.constraints .. "', " .. #kept .. " of the " .. request.limit .. " asked for are left"
-	return tablex.merge(result, {
-		listings = tablex.imap(function(entry)
-			return entry.listing
-		end, kept),
-		counts = tablex.merge(result.counts, { fetched = fetched, dropped = dropped }, true),
+	local listings = tablex.imap(function(entry)
+		return entry.listing
+	end, kept)
+	local source = trade_search.take_source(result, listings)
+	return {
+		league = result.league,
+		url = source.url,
+		counts = { found = source.found, fetched = fetched, complete = result.complete, dropped = dropped },
+		listings = listings,
 		searchWarnings = warning and { warning } or nil,
-	}, true)
+	}
 end
 
 return evaluation

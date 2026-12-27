@@ -3,7 +3,7 @@ type: Decision
 title: CLI com saída JSON primeiro, MCP depois
 description: A v1 é uma CLI que o Claude chama pelo Bash; um servidor MCP pode vir depois como camada fina sobre o mesmo núcleo.
 tags: [interface, cli]
-timestamp: 2026-12-26T00:00:00Z
+timestamp: 2026-12-27T00:00:00Z
 ---
 
 # Decisão
@@ -84,8 +84,11 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 - `trade <build> --request <arquivo|->`: a busca ([padrões](trade-search-defaults.md),
   [restrições](defense-constraints.md)). A saída é `{"build", "slot", "league", "url",
   "counts", "listings", "fullDpsSource"}`: `url` abre a busca no site e `counts` tem `found`,
-  `fetched` e `dropped`, com os anúncios descartados por motivo: `unparsed` (o PoB não
-  entende o item) e `wrongSlot` (não cabe no slot). Cada anúncio tem `item` (o texto do
+  `fetched`, `complete` e `dropped`, com os anúncios descartados por motivo: `unparsed` (o
+  PoB não entende o item) e `wrongSlot` (não cabe no slot). `complete` é `false` quando foi
+  preciso usar uma lista que o site cortou, e então podem faltar anúncios melhores
+  ([peso mínimo](../pob/trade-pipeline.md#peso-mínimo)). `url` e `found` são da última busca
+  que tem algum anúncio da saída, então `fetched` pode ser maior que `found`. Cada anúncio tem `item` (o texto do
   item), `price` (`amount` e `currency`, como anunciado), `seller` e a avaliação no build:
   - `gainPercent`: o ganho ponderado que a GUI mostra. Os anúncios saem do maior para o
     menor, com os negativos; empate fica na ordem do site, e um ganho `"nan"` vai para o
@@ -115,7 +118,8 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   anúncios da busca acabam antes do `limit`. Sem `constraints`, nada disso aparece.
 
   Com `--query-only`, imprime a query sem usar a rede nem o login: `{"build", "slot",
-  "query", "mods", "statWeights", "fullDpsSource"}`. Cada item de `mods` tem `tradeId`, `text`, `weight` e
+  "query", "mods", "statWeights", "fullDpsSource"}`. O peso mínimo da query é o da primeira
+  busca. Cada item de `mods` tem `tradeId`, `text`, `weight` e
   `contribution`, em ordem de contribuição, e só entram os que couberam na query.
   `fullDpsSource` (`fullDps` ou `mainSkill`) aparece quando o FullDPS entra nos pesos:
   sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `limit` e

@@ -180,6 +180,21 @@ local function unscore_runic_ward(generator, slot)
 	} } }
 end
 
+-- Raises the minimum weight of the query from what PoB asks for, half of the score of the
+-- current item and so nothing for an empty slot, to what the two best mods add up to. The
+-- weight of a listing is on the same scale: a mod adds its contribution to it at a middling
+-- roll. So this asks for a listing about as good as one with those two mods, whatever the
+-- build, the slot and the stats. It is only a place to start: trade_search goes up or down from it.
+local function raise_minimum(generator, query)
+	local group = query.stats[1]
+	local start = 0
+	-- FinishQuery left the mods ordered by contribution, and the query has the first ones.
+	for index = 1, math.min(2, #group.filters) do
+		start = start + generator.modWeights[index].meanStatDiff
+	end
+	group.value.min = math.max(group.value.min, start)
+end
+
 -- Leaves corrupted items out of the results. PoB's own option only decides whether the
 -- corruption mods are weighed. The filter costs 3 of the site's limit of complexity, and
 -- PoB stops adding mods with at least 4 left.
@@ -235,6 +250,7 @@ local function generate(generator, slot, options, texts)
 		return a.tradeModId < b.tradeModId
 	end)
 	generator:FinishQuery()
+	raise_minimum(generator, query)
 	if not options.includeCorrupted then
 		exclude_corrupted(query)
 	end

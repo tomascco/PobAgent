@@ -300,7 +300,7 @@ describe("a constrained search", function()
 
 		local output = output_of(results[1])
 		assert.are.same({ "item12", "item15", "item1" }, sellers(output))
-		assert.are.same({ found = 500, fetched = 23,
+		assert.are.same({ found = 500, fetched = 23, complete = true,
 			dropped = { unparsed = 0, wrongSlot = 0, constraint = 20, overLimit = 0 } }, output.counts)
 		assert.is_nil(output.searchWarnings)
 		assert.are.same({
@@ -312,7 +312,7 @@ describe("a constrained search", function()
 		-- Of those left over the limit, the best are printed.
 		output = output_of(results[2])
 		assert.are.same({ "item5", "item6" }, sellers(output))
-		assert.are.same({ found = 500, fetched = 12,
+		assert.are.same({ found = 500, fetched = 12, complete = true,
 			dropped = { unparsed = 0, wrongSlot = 0, constraint = 9, overLimit = 1 } }, output.counts)
 	end)
 
@@ -348,6 +348,80 @@ describe("a constrained search", function()
 		assert.is_nil(outputs[4].searchWarnings)
 	end)
 
+	it("goes on to the incomplete searches, and links to the last one with a listing that is left", function()
+		local part, few = rings_of({ count = 14, [13] = 80 }), { bad("few1") }
+		local part_ids = trade_site.ids(14)
+		local found_few = trade_site.found({ "few1" }, nil, "Few")
+		local box = trade_site.sandbox({ trade_site.leagues, trade_site.found_part(part_ids, 2000, "Part"),
+			trade_site.fetched(tablex.sub(part, 1, 10)), found_few, found_few, found_few, found_few,
+			trade_site.fetched(few), trade_site.fetched(tablex.sub(part, 11, 14)) })
+		local output = trade_site.search(box, '"limit": 2, "constraints": "strict"')
+		assert.are.same({ "item13" }, sellers(output))
+		assert.are.same({ found = 2000, fetched = 15, complete = false,
+			dropped = { unparsed = 0, wrongSlot = 0, constraint = 14, overLimit = 0 } }, output.counts)
+		assert.is_truthy(output.url:find("/Part$"), output.url)
+	end)
+
+	-- Each search has up to 50 ids, and the site limits how often listings are asked for.
+	it("asks for more listings of only the best incomplete search", function()
+		local nothing = trade_site.found({}, 0)
+		local box = trade_site.sandbox({ trade_site.leagues,
+			trade_site.found_part(trade_site.ids(12), 2000), trade_site.fetched(rings_of({ count = 10 })), nothing,
+			trade_site.found_part({ "best1", "best2" }, 2000), nothing, nothing,
+			trade_site.fetched({ bad("best1"), bad("best2") }) })
+		local output = trade_site.search(box, '"limit": 2, "constraints": "strict"')
+		assert.are.equal(12, output.counts.fetched)
+		assert.are.same({
+			"api/trade2/fetch/" .. table.concat(trade_site.ids(10), ",") .. "?query=Query1",
+			"api/trade2/fetch/best1,best2?query=Query1",
+		}, fetch_paths(box))
+	end)
+
+	-- The listing with that weight in the query.
+	local function weighing(weight, item)
+		item.item.pseudoMods = { { description = "Sum: " .. weight } }
+		return item
+	end
+
+	it("goes on with the heaviest listings, not with those that raised the minimum weight", function()
+		-- The first answer gives the light ones on the way.
+		local light = tablex.imap(function(id)
+			return weighing(500, id == "light1" and good(id, 150) or bad(id))
+		end, trade_site.ids(10, "light"))
+		local heavy = tablex.imap(function(id)
+			return weighing(900, id == "heavy1" and good(id, 80) or bad(id))
+		end, trade_site.ids(10, "heavy"))
+		local light_ids = trade_site.ids(10, "light")
+		local heavy_ids = tablex.insertvalues({ "best" }, trade_site.ids(10, "heavy"))
+		local part = trade_site.found_part(light_ids, 2000)
+		local rest = { trade_site.fetched({ weighing(1000, bad("best")) }), trade_site.fetched(heavy) }
+		local complete = trade_site.sandbox({ trade_site.leagues, part, trade_site.fetched(light),
+			trade_site.found(tablex.insertvalues(tablex.copy(heavy_ids), light_ids), nil, "Last"), unpack(rest) })
+		local incomplete = trade_site.sandbox({ trade_site.leagues, part, trade_site.fetched(light), part, part, part,
+			trade_site.found_part(heavy_ids, 2000, "Last"), unpack(rest) })
+		local fields = '"limit": 1, "constraints": "strict"'
+		local results = search_all({ { complete, fields = fields }, { incomplete, fields = fields } })
+		for index, box in ipairs({ complete, incomplete }) do
+			assert.are.same({ "heavy1" }, sellers(output_of(results[index])))
+			assert.are.same({
+				"api/trade2/fetch/" .. table.concat(light_ids, ",") .. "?query=Query1",
+				"api/trade2/fetch/best?query=Last",
+				"api/trade2/fetch/" .. table.concat(trade_site.ids(10, "heavy"), ",") .. "?query=Last",
+			}, fetch_paths(box))
+		end
+	end)
+
+	it("goes on with a listing of an earlier search when it weighs more than the next ones", function()
+		local part = trade_site.found_part({ "a1000", "a980" }, 2000)
+		local box = trade_site.sandbox({ trade_site.leagues, part,
+			trade_site.fetched({ weighing(1000, bad("a1000")), weighing(980, good("a980", 150)) }), part, part, part,
+			trade_site.found_part({ "b990", "b700", "b690" }, 2000, "Last"),
+			trade_site.fetched({ weighing(990, bad("b990")) }),
+			trade_site.fetched({ weighing(700, good("b700", 80)), weighing(690, bad("b690")) }) })
+		local output = trade_site.search(box, '"limit": 1, "constraints": "strict"')
+		assert.are.same({ "a980" }, sellers(output))
+	end)
+
 	it("replaces the listings that do not fit the slot too, and waits when the site limits it", function()
 		local rings = rings_of({ count = 6, [3] = 80 })
 		rings[1] = trade_site.listing("item1", { typeLine = "Amber Amulet" })
@@ -360,7 +434,8 @@ describe("a constrained search", function()
 		local output, stderr = trade_site.search(box, '"limit": 1, "constraints": "cap"')
 		assert.are.equal(1, #output.listings)
 		assert.are.equal(1, output.counts.dropped.wrongSlot)
-		assert.is_truthy(stderr:find("Waiting 3 s", 1, true), stderr)
+		-- 3 s, less the time that judging the first listing took.
+		assert.is_truthy(stderr:find("Waiting [123] s"), stderr)
 		assert.is_true(box.sent_at(4) - box.sent_at(3) >= 2)
 	end)
 
@@ -370,7 +445,8 @@ describe("a constrained search", function()
 		local box = trade_site.sandbox(answers_for(rings, { 3 }))
 		local output = trade_site.search(box, '"limit": 3')
 		assert.are.equal(2, #output.listings)
-		assert.are.same({ found = 500, fetched = 3, dropped = { unparsed = 0, wrongSlot = 1 } }, output.counts)
+		assert.are.same({ found = 500, fetched = 3, complete = true,
+			dropped = { unparsed = 0, wrongSlot = 1 } }, output.counts)
 		assert.is_nil(output.searchWarnings)
 		assert.are.equal(1, #fetch_paths(box))
 	end)

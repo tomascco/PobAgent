@@ -10,6 +10,10 @@
 - O `AGENTS.md` ganha o manual de uso da CLI: papel do Claude, tradução do pedido, demora,
   orçamento e formato da resposta. Sem menção a defesa, a restrição padrão passa a ser `cap`
   ([restrições](design/defense-constraints.md)).
+- O bundle dizia que parar em 2000 resultados não prejudica a busca. Prejudica: as melhores
+  joias ficavam de fora. `pob-agent trade` passa a ajustar o
+  [peso mínimo](pob/trade-pipeline.md#peso-mínimo) e a dizer em `counts.complete` se a lista
+  veio completa. Conferido no site real.
 
 # 2026-12-26
 
