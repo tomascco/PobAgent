@@ -2,6 +2,7 @@
 -- defaults. What only PoB can tell, such as whether a slot, a stat or a trade id
 -- exists, is checked where the query is generated.
 local file = require("pl.file")
+local jewels = require("jewels")
 local json = require("json")
 
 local trade_request = {}
@@ -72,10 +73,6 @@ local function one_of(options)
 	end
 end
 
-local function unsupported(_, name)
-	return "'" .. name .. "' is not supported yet"
-end
-
 -- An object with only the given fields. `prefix` goes before their names.
 local function check_fields(object, checks, required, prefix)
 	local names = {}
@@ -99,18 +96,24 @@ local function check_fields(object, checks, required, prefix)
 	end
 end
 
+local function object_of(checks, required)
+	return function(value, name)
+		if not json.is_object(value) then
+			return "'" .. name .. "' must be an object"
+		end
+		return check_fields(value, checks, required, name .. ".")
+	end
+end
+
 local function list_of(checks, required)
+	local check_item = object_of(checks, required)
 	return function(value, name)
 		if not json.is_array(value) then
 			return "'" .. name .. "' must be a list"
 		end
 		for position, item in ipairs(value) do
 			-- Counted from zero, as in a JSON path.
-			local item_name = name .. "[" .. position - 1 .. "]"
-			if not json.is_object(item) then
-				return "'" .. item_name .. "' must be an object"
-			end
-			local message = check_fields(item, checks, required, item_name .. ".")
+			local message = check_item(item, name .. "[" .. position - 1 .. "]")
 			if message then
 				return message
 			end
@@ -134,10 +137,10 @@ local request_fields = {
 	includeRunes = boolean,
 	includeMirrored = boolean,
 	includeRunicWard = boolean,
-	jewelType = unsupported,
+	jewelType = one_of(jewels.types),
 	requiredMods = mods,
 	blockedMods = mods,
-	special = unsupported,
+	special = object_of({ itemName = one_of(jewels.special_names) }, { "itemName" }),
 	constraints = one_of({ "strict", "cap", "aggregate" }),
 	limit = whole(max_listings),
 	league = text,

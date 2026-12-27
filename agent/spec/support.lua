@@ -127,6 +127,28 @@ function support.with_mace_skill()
 	return with_main_skill("PerfectStrike", "Perfect Strike", "PerfectStrikePlayer")
 end
 
+-- A copy of the build with one more item, that no slot has yet.
+function support.with_new_item(text, id, item)
+	local escaped = item:gsub("&", "&amp;"):gsub("<", "&lt;")
+	return support.replace(text, '<Item id="1">',
+		'<Item id="' .. id .. '">\n' .. escaped .. '\n</Item>\n<Item id="1">')
+end
+
+-- A copy of the fixture (or of the given text) with the item in the slot.
+function support.with_item(slot, item, text)
+	local changed = support.with_new_item(text or support.fixture_xml, 99, item)
+	local count
+	changed, count = changed:gsub('itemId="%d+"( itemPbURL="" name="' .. slot .. '")', 'itemId="99"%1')
+	assert(count == 1, "no slot " .. slot .. " in the fixture")
+	return changed
+end
+
+-- A copy of the fixture with the jewel in the socket, by its number.
+function support.with_jewel(socket, item)
+	return support.replace(support.with_new_item(support.fixture_xml, 98, item), "<Sockets/>",
+		'<Sockets><Socket nodeId="' .. socket .. '" itemId="98"/></Sockets>')
+end
+
 -- A new temporary folder. Pass busted's `finally` to have it removed when
 -- the test ends, whether it passes or fails.
 function support.temp_dir(finally)

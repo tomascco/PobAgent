@@ -6,19 +6,9 @@ local trade_site = require("trade_site")
 local recorded_box, search_all, output_of = trade_site.recorded_box, trade_site.search_all, trade_site.output_of
 local handmade_box, by_seller = trade_site.handmade_box, trade_site.by_seller
 local near, assert_near, build_file = support.near, support.assert_near, support.build_file
+local with_item = support.with_item
 
 after_each(support.clean_up)
-
--- A copy of the fixture (or of the given build) with the item in the slot.
-local function with_item(slot, item, text)
-	local escaped = item:gsub("&", "&amp;"):gsub("<", "&lt;")
-	local changed = support.replace(text or support.fixture_xml, '<Item id="1">',
-		'<Item id="99">\n' .. escaped .. '\n</Item>\n<Item id="1">')
-	local count
-	changed, count = changed:gsub('itemId="%d+"( itemPbURL="" name="' .. slot .. '")', 'itemId="99"%1')
-	assert(count == 1, "no slot " .. slot .. " in the fixture")
-	return changed
-end
 
 -- The text of an item with that quality in place of its own, if it has one.
 local function with_quality(item, quality)
@@ -58,6 +48,10 @@ local function amulet_listing(id, enchantments, fields)
 			return { description = line }
 		end, enchantments) }, fields or {}, true))
 end
+
+-- A build with a jewel in the socket.
+local jewelled = support.with_jewel("61419",
+	"Rarity: Rare\nDoom Eye\nSapphire\nImplicits: 0\n20% increased maximum Life")
 
 -- What `stats` prints for each of the builds.
 local function stats_of(builds)
@@ -450,6 +444,72 @@ describe("a listing", function()
 		-- Only the one with room for a single anoint loses the Strength of the second.
 		assert.is_truthy(changes_by_stat(listings.one).Str)
 		assert.is_nil(changes_by_stat(listings.many).Str)
+	end)
+
+	it("of a jewel is judged in the chosen socket, in place of the jewel there", function()
+		local function jewel(id, base, mods, radius)
+			return trade_site.listing(id, { name = "Doom Eye", typeLine = base, implicitMods = {},
+				properties = radius and { { name = "Radius", values = { { radius, 0 } } } },
+				explicitMods = tablex.imap(function(line)
+					return { description = line }
+				end, mods) })
+		end
+		local base = { jewel("base", "Emerald", { "15% increased Spell Damage", "5% increased maximum Life" }),
+			trade_site.listing("ring") }
+		local radius = { jewel("radius", "Time-Lost Diamond",
+			{ "Notable Passive Skills in Radius also grant 2% increased maximum Life",
+				"Small Passive Skills in Radius also grant 3% increased Spell Damage" }, "Large") }
+		local results = search_all({
+			{ handmade_box(base), fields = '"slot": "Jewel 61419", "jewelType": "Base"' },
+			{ handmade_box(base), fields = '"slot": "Jewel 61419", "jewelType": "Base"', build = build_file(jewelled) },
+			{ handmade_box(radius), fields = '"slot": "Jewel 61419", "jewelType": "Radius"' },
+			{ handmade_box(radius), fields = '"slot": "Jewel 32763", "jewelType": "Radius"' },
+		})
+		local outputs = tablex.imap(output_of, results)
+		assert.are.equal(1, outputs[1].counts.dropped.wrongSlot)
+		local in_empty, in_filled = outputs[1].listings[1], outputs[2].listings[1]
+		local first, second = outputs[3].listings[1], outputs[4].listings[1]
+		local printed = stats_of({ support.fixture_xml, jewelled, support.with_jewel("61419", in_empty.item),
+			support.with_jewel("61419", first.item), support.with_jewel("32763", second.item) })
+		assert_changes(printed[1].stats, printed[3].stats, changes_by_stat(in_empty))
+		assert_changes(printed[2].stats, printed[3].stats, changes_by_stat(in_filled))
+		assert_changes(printed[1].stats, printed[4].stats, changes_by_stat(first))
+		assert_changes(printed[1].stats, printed[5].stats, changes_by_stat(second))
+		local life = changes_by_stat(in_filled).Life
+		assert.is_true(in_empty.gainPercent > 0 and life.after < life.before)
+		-- Each socket has other passives in its radius.
+		assert.are_not.equal(changes_by_stat(first).TotalDPS.after, changes_by_stat(second).TotalDPS.after)
+	end)
+
+	-- Affliction Enforcer is one of the passives that this class has in a version of its own.
+	it("of a Megalomaniac is judged by the passives it allocates", function()
+		local function megalomaniac(id, kind, passives)
+			return trade_site.listing(id, { rarity = "Unique", name = "Megalomaniac", typeLine = "Diamond",
+				implicitMods = {}, explicitMods = {}, corrupted = true,
+				[kind] = tablex.imap(function(passive)
+					return { description = "Allocates [" .. passive .. "]" }
+				end, passives) })
+		end
+		local listings = {
+			megalomaniac("damage", "enchantMods", { "Burnout", "Affliction Enforcer" }),
+			megalomaniac("life", "explicitMods", { "Unbending" }),
+		}
+		local fields = '"slot": "Jewel 61419", "special": {"itemName": "Megalomaniac"}'
+		local results = search_all({
+			{ handmade_box(listings), fields = fields },
+			{ handmade_box(listings), fields = fields, build = build_file(jewelled) },
+		})
+		local in_empty, in_filled = by_seller(output_of(results[1])), by_seller(output_of(results[2]))
+		local printed = stats_of({ support.fixture_xml, jewelled, support.with_jewel("61419", in_empty.damage.item),
+			support.with_jewel("61419", in_empty.life.item) })
+		for index, name in ipairs({ "damage", "life" }) do
+			assert_changes(printed[1].stats, printed[index + 2].stats, changes_by_stat(in_empty[name]))
+			assert_changes(printed[2].stats, printed[index + 2].stats, changes_by_stat(in_filled[name]))
+			assert.is_nil(in_empty[name].adjusted)
+		end
+		assert.is_true(in_empty.damage.gainPercent > in_empty.life.gainPercent)
+		assert.is_true(in_empty.life.gainPercent > 0)
+		assert.is_true(in_filled.life.gainPercent < 0)
 	end)
 
 	it("leaves the build file as it was", function()

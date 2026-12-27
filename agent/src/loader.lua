@@ -1,9 +1,9 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
--- headless: the working directory it needs, its `#@` first line, its log and
--- its start-up prompt. Everything else talks to the handle returned by boot(),
--- or takes what it needs from data(), library() and version() when PoB does not
--- have to run.
--- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule
+-- headless: the working directory it needs, its `#@` first line, its log, its
+-- start-up prompt and a cache that goes wrong between calculations. Everything
+-- else talks to the handle returned by boot(), or takes what it needs from
+-- data(), library() and version() when PoB does not have to run.
+-- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
 local file = require("pl.file")
@@ -137,6 +137,17 @@ function loader.version(root)
 	return "?"
 end
 
+-- Makes PoB read the radius jewels again in each calculation. It keeps their mods from one to
+-- the next and notices a new jewel only after giving the mods of the last one to a passive, so
+-- a jewel tried in a socket would come out wrong.
+local function forget_radius_jewels(calcs)
+	local init_env = calcs.initEnv
+	calcs.initEnv = function(for_build, mode, ...)
+		GlobalCache.cachedData[mode].radiusJewelData = nil
+		return init_env(for_build, mode, ...)
+	end
+end
+
 function loader.boot(root)
 	local src, sources_err = find_sources(root)
 	if not src then
@@ -234,6 +245,7 @@ function loader.boot(root)
 		if not build then
 			return nil, { code = "build_load_failed", message = "PoB returned no build" }
 		end
+		forget_radius_jewels(build.calcsTab.calcs)
 		return build
 	end
 

@@ -3,7 +3,7 @@ type: Decision
 title: Contrato e padrões da busca no trade
 description: As opções da busca seguem o StartQuery do PoB mais restrições; padrões de liga, tipo de venda e pesos; saída com o delta de cada stat por anúncio.
 tags: [trade, cli]
-timestamp: 2026-12-26T00:00:00Z
+timestamp: 2026-12-27T00:00:00Z
 ---
 
 # Entrada
@@ -18,6 +18,15 @@ timestamp: 2026-12-26T00:00:00Z
 - Mods obrigatórios usam o id de trade, achado com `pob-agent mods <texto>`.
 - Todos os slots que o `StartQuery` suporta entram na v1 (equipamentos, joias, os
   casos especiais como Megalomaniac).
+- **Joias**: o `slot` é `Jewel <id do nó>` num soquete da árvore, só enquanto alocado, ou
+  `<slot> Jewel Socket <n>` no soquete de um item. Vai junto um destes dois campos, que os
+  outros slots recusam:
+  - `jewelType`: `Base` (joia comum) ou `Radius` (Time-Lost, com raio).
+  - `special`: `{"itemName": ...}` com `Megalomaniac`, `Heart of the Well`,
+    `Against the Darkness` ou `Pale Sovereign's Demand`. Megalomaniac e Pale Sovereign's
+    Demand só existem corrompidos, então `includeCorrupted: false` é erro com eles.
+
+  Os erros listam os soquetes do build, ou os que aceitam a joia pedida.
 
 # Padrões
 

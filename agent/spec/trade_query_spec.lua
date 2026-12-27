@@ -290,6 +290,108 @@ describe("pob-agent trade --query-only", function()
 		end
 	end)
 
+	it("generates a query for a jewel socket, with the mods of the jewel type", function()
+		local base, radius, defence = unpack(generate_all({
+			{ '{"slot": "Jewel 61419", "jewelType": "Base"}' },
+			{ '{"slot": "Jewel 61419", "jewelType": "Radius"}' },
+			{ '{"slot": "Jewel 32763", "jewelType": "Base", "statWeights": [{"stat": "TotalEHP", "weightMult": 1}]}' },
+		}))
+		for _, output in ipairs({ base, radius, defence }) do
+			assert.are.same({ category = { option = "jewel" }, rarity = { option = "nonunique" } },
+				output.query.filters.type_filters.filters)
+			assert.is_true(#output.mods > 0)
+		end
+		assert.are.equal("Jewel 61419", base.slot)
+		assert.are.equal("Jewel 32763", defence.slot)
+		assert.is_not_nil(by_id(base.mods)["explicit.stat_2974417149"])
+		local function in_radius(output)
+			return #tablex.filter(output.mods, function(mod)
+				return mod.text:find("in Radius", 1, true)
+			end)
+		end
+		assert.are.equal(0, in_radius(base))
+		assert.is_true(in_radius(radius) > 0)
+		-- A radius jewel has no other explicit mods.
+		assert.is_nil(by_id(radius.mods)["explicit.stat_2974417149"])
+	end)
+
+	-- PoB keeps the mods of a radius jewel between calculations, and gives those of the last
+	-- one to the first passive that it adds up after the jewel changes.
+	it("weighs each mod of a radius jewel by what it adds to every passive in the radius", function()
+		local mod = by_id(generate('{"slot": "Jewel 32763", "jewelType": "Radius", '
+			.. '"statWeights": [{"stat": "CombinedDPS", "weightMult": 1}]}').mods)["explicit.stat_1137305356"]
+		local line = mod.text:gsub("#", string.format("%.0f", mod.contribution / mod.weight))
+		local builds = { support.fixture_xml, support.with_jewel("32763",
+			"Rarity: Rare\nDoom Eye\nTime-Lost Sapphire\nRadius: Small\nImplicits: 0\n" .. line) }
+		local damage = tablex.imap(function(result)
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+			return decode(result.stdout).stats.CombinedDPS
+		end, support.run_all(tablex.imap(function(build)
+			return { { "stats", support.build_file(build) } }
+		end, builds)))
+		support.assert_near((damage[2] / damage[1] - 1) * 1000, mod.contribution)
+	end)
+
+	it("generates a query for the jewel socket of an item, also when it takes only one base", function()
+		local build = support.with_item("Ring 1", table.concat({ "Rarity: Unique", "Safrin's Resolve", "Ring",
+			"Sockets: J", "Implicits: 0", "You can only Socket Ruby Jewels in this item" }, "\n"))
+		local output = generate('{"slot": "Ring 1 Jewel Socket 1", "jewelType": "Base"}', build)
+		assert.are.equal("jewel", output.query.filters.type_filters.filters.category.option)
+		assert.is_not_nil(by_id(output.mods)["explicit.stat_2974417149"])
+	end)
+
+	local function special_request(name, rest)
+		return '{"slot": "Jewel 61419", "special": {"itemName": "' .. name .. '"}' .. (rest or "") .. "}"
+	end
+
+	it("generates a query for each special jewel, by its name and with the mods only it has", function()
+		local jewels = {
+			{ name = "Megalomaniac", type = "Diamond", text = "^Allocates " },
+			{ name = "Heart of the Well", type = "Diamond", text = "" },
+			{ name = "Against the Darkness", type = "Time-Lost Diamond", text = " Passive Skills in Radius also grant " },
+			{ name = "Pale Sovereign's Demand", type = "Diamond", text = "^Grants .* Affinity$" },
+		}
+		local outputs = generate_all(tablex.imap(function(jewel)
+			return { special_request(jewel.name) }
+		end, jewels))
+		for index, jewel in ipairs(jewels) do
+			local output = outputs[index]
+			assert.are.equal(jewel.name, output.query.name)
+			assert.are.equal(jewel.type, output.query.type)
+			-- An empty one would be printed as a list.
+			assert.is_nil(output.query.filters)
+			assert.is_true(#output.mods > 0, jewel.name)
+			for _, mod in ipairs(output.mods) do
+				if mod.tradeId:find("^explicit") or jewel.name == "Megalomaniac" then
+					assert.is_truthy(mod.text:find(jewel.text), jewel.name .. ": " .. mod.text)
+				end
+			end
+		end
+	end)
+
+	it("puts the filters of the request in the query of a special jewel", function()
+		local filtered = generate(special_request("Heart of the Well",
+			', "maxPrice": 5, "maxPriceType": "divine", "includeCorrupted": false'))
+		assert.are.same({
+			misc_filters = { disabled = false, filters = { corrupted = { option = "false" } } },
+			trade_filters = { filters = { price = { option = "divine", max = 5 } } },
+		}, filtered.query.filters)
+	end)
+
+	-- PoB adds the passives to the build with the current jewel, but compares it with the
+	-- build with a blank one, which would count the current jewel in each passive.
+	it("weighs the passives of a Megalomaniac without the jewel in the socket", function()
+		local jewelled = support.with_jewel("61419",
+			"Rarity: Rare\nDoom Eye\nEmerald\nImplicits: 0\n+500 to maximum Life")
+		local request = special_request("Megalomaniac", ', "statWeights": [{"stat": "Life", "weightMult": 1}]')
+		local empty, filled = unpack(generate_all({ { request }, { request, jewelled } }))
+		local alone = by_id(empty.mods)
+		assert.are.equal(#empty.mods, #filled.mods)
+		for _, mod in ipairs(filled.mods) do
+			assert.is_true(mod.contribution < alone[mod.tradeId].contribution, mod.text)
+		end
+	end)
+
 	-- The build gains guard from what each flask recovers, so its mods have a value.
 	it("generates a query for flasks, and says so when no mod improves the build", function()
 		local cases = {
@@ -443,8 +545,12 @@ describe("pob-agent trade request errors", function()
 			{ '{"slot": "Ring 1", "requiredMods": [{"value": 1}]}', "missing field 'requiredMods[0].tradeId'" },
 			{ '{"slot": "Ring 1", "blockedMods": [{"tradeId": "a"}, {"tradeId": "b", "min": 1}]}',
 				"unknown field 'blockedMods[1].min'" },
-			{ '{"slot": "Ring 1", "jewelType": "Base"}', "'jewelType' is not supported yet" },
-			{ '{"slot": "Ring 1", "special": {"itemName": "Megalomaniac"}}', "'special' is not supported yet" },
+			{ '{"slot": "Jewel 61419", "jewelType": "Any"}', "'jewelType' must be one of: Base, Radius" },
+			{ '{"slot": "Jewel 61419", "special": "Megalomaniac"}', "'special' must be an object" },
+			{ '{"slot": "Jewel 61419", "special": {}}', "missing field 'special.itemName'" },
+			{ '{"slot": "Jewel 61419", "special": {"itemName": "Megalomaniac", "nodes": 2}}', "unknown field 'special.nodes'" },
+			{ '{"slot": "Jewel 61419", "special": {"itemName": "Watcher\'s Eye"}}', "'special.itemName' must be one of: "
+				.. "Megalomaniac, Heart of the Well, Against the Darkness, Pale Sovereign's Demand" },
 			{ '{"slot": "Ring 1"', "not valid JSON" },
 			{ '{"slot": "Ring 1"} {}', "not valid JSON" },
 			{ '', "not valid JSON" },
@@ -466,7 +572,57 @@ describe("pob-agent trade request errors", function()
 		assert_refused(tablex.imap(function(slot)
 			return { '{"slot": "' .. slot .. '"}', "'slot' '" .. slot .. "'; slots: Weapon 1, Weapon 2, Helmet, "
 				.. "Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt, Flask 1, Flask 2" }
-		end, { "Hat", "Charm 1", "Jewel 61419", "Weapon 1 Swap" }))
+		end, { "Hat", "Charm 1", "Weapon 1 Swap" }))
+	end)
+
+	it("lists the jewel types when a jewel socket has none, and refuses one for another slot", function()
+		assert_refused({
+			{ '{"slot": "Jewel 61419"}', "missing field 'jewelType' for 'Jewel 61419'; types: Base, Radius" },
+			{ '{"slot": "Ring 1", "jewelType": "Base"}', "'jewelType' is only for a jewel socket, not for 'Ring 1'" },
+			{ '{"slot": "Ring 1", "special": {"itemName": "Megalomaniac"}}',
+				"'special' is only for a jewel socket, not for 'Ring 1'" },
+			{ '{"slot": "Jewel 61419", "jewelType": "Base", "special": {"itemName": "Megalomaniac"}}',
+				"'jewelType' does not go with 'special'" },
+		})
+	end)
+
+	it("refuses to leave corrupted items out for a jewel that is always corrupted", function()
+		local cases = {}
+		for index, name in ipairs({ "Megalomaniac", "Pale Sovereign's Demand" }) do
+			cases[index] = { '{"slot": "Jewel 61419", "includeCorrupted": false, "special": {"itemName": "' .. name .. '"}}',
+				"'includeCorrupted' cannot be false for '" .. name .. "', which is always corrupted" }
+		end
+		assert_refused(cases)
+	end)
+
+	it("lists the sockets that take a special jewel for one that takes only other jewels", function()
+		local sinister = support.replace(support.fixture_xml, "Take 102 Fire Damage when you Ignite an Enemy",
+			"Allocates 1 Sinister Jewel sockets")
+		local special = '"special": {"itemName": "Megalomaniac"}}'
+		local unknown = support.error_of(run_all({ { '{"slot": "Jewel 1", ' .. special, sinister } })[1])
+		local socket = unknown.message:gsub("Jewel 32763", ""):gsub("Jewel 61419", ""):match("in the build: .*(Jewel %d+)")
+		local result = run_all({ { '{"slot": "' .. socket .. '", ' .. special, sinister } })[1]
+		assert.are.same({ code = "invalid_request", message = "'slot' '" .. socket
+			.. "' does not take the 'special' 'Megalomaniac'; sockets that do: Jewel 32763, Jewel 61419" },
+			support.error_of(result))
+	end)
+
+	it("lists the allocated jewel sockets for one that is not", function()
+		local none = support.fixture_xml:gsub(",32763,", ","):gsub(",61419,", ",")
+		assert.is_nil(none:find('nodes="[^"]*61419'))
+		local results = run_all({
+			{ '{"slot": "Jewel 21984", "jewelType": "Base"}' },
+			{ '{"slot": "Jewel 1", "jewelType": "Base"}' },
+			{ '{"slot": "Jewel 61419", "jewelType": "Base"}', none },
+		})
+		local expected = {
+			"'slot' 'Jewel 21984' is not an allocated jewel socket; those in the build: Jewel 32763, Jewel 61419",
+			"'slot' 'Jewel 1' is not an allocated jewel socket; those in the build: Jewel 32763, Jewel 61419",
+			"'slot' 'Jewel 61419' is not an allocated jewel socket; those in the build: none",
+		}
+		for index, result in ipairs(results) do
+			assert.are.same({ code = "invalid_request", message = expected[index] }, support.error_of(result))
+		end
 	end)
 
 	it("says when the required mods leave no room for the weighted ones", function()
