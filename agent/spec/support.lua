@@ -127,6 +127,20 @@ function support.with_mace_skill()
 	return with_main_skill("PerfectStrike", "Perfect Strike", "PerfectStrikePlayer")
 end
 
+-- A copy of the fixture (or of the given text) with the jewel in the socket, by its number.
+-- For several, give a socket at a time.
+function support.with_jewel(socket, item, text)
+	text = text or support.fixture_xml
+	local id = 900 + select(2, text:gsub('<Socket nodeId=', ""))
+	local escaped = item:gsub("&", "&amp;"):gsub("<", "&lt;")
+	local changed = support.replace(text, '<Item id="1">',
+		'<Item id="' .. id .. '">\n' .. escaped .. '\n</Item>\n<Item id="1">')
+	if changed:find("<Sockets/>", 1, true) then
+		changed = support.replace(changed, "<Sockets/>", "<Sockets></Sockets>")
+	end
+	return support.replace(changed, "</Sockets>", '<Socket nodeId="' .. socket .. '" itemId="' .. id .. '"/></Sockets>')
+end
+
 -- A new temporary folder. Pass busted's `finally` to have it removed when
 -- the test ends, whether it passes or fails.
 function support.temp_dir(finally)

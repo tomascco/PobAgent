@@ -2,6 +2,7 @@
 -- the query with the weight of each mod. Nothing here reaches the network.
 -- luacheck: globals data new LoadModule
 local tablex = require("pl.tablex")
+local jewels = require("jewels")
 local mod_sources = require("mod_sources")
 
 local trade_query = {}
@@ -26,17 +27,44 @@ local function invalid(message)
 end
 
 -- The slots PoB's trade pane offers for the build and its generator can search,
--- with the item category of each. Jewels are not supported yet.
+-- with the item category of each. A socket of the tree is there only while it is allocated.
 local function searchable_slots(items_tab, helpers)
 	local names, categories = {}, {}
 	for _, slot in ipairs(items_tab.orderedSlots) do
 		local _, category = helpers.getTradeCategory(slot.slotName, items_tab.items[slot.selItemId])
-		if category and category ~= "Jewel" and slot.shown() then
+		if category and slot.shown() then
 			names[#names + 1] = slot.slotName
 			categories[slot.slotName] = category
 		end
 	end
 	return names, categories
+end
+
+-- The category of the item that the request asks for, as the generator's table names it, or
+-- nil and the error.
+local function requested_category(request, items_tab, helpers)
+	local slot_names, categories = searchable_slots(items_tab, helpers)
+	local category = categories[request.slot]
+	if category == "Jewel" then
+		return jewels.category(request, items_tab, tablex.filter(slot_names, function(name)
+			return categories[name] == "Jewel"
+		end))
+	elseif not category and request.slot:find("^Jewel %d+$") then
+		local allocated = tablex.filter(slot_names, function(name)
+			return name:find("^Jewel %d+$")
+		end)
+		return invalid("'slot' '" .. request.slot .. "' is not an allocated jewel socket; allocated: "
+			.. (#allocated > 0 and table.concat(allocated, ", ") or "none"))
+	elseif not category then
+		return invalid("unknown or unsupported 'slot' '" .. request.slot .. "'; slots: "
+			.. table.concat(slot_names, ", "))
+	end
+	for _, field in ipairs({ "jewelType", "special" }) do
+		if request[field] then
+			return invalid("'" .. field .. "' is only for a jewel socket, not for '" .. request.slot .. "'")
+		end
+	end
+	return category
 end
 
 -- PoB's own entries for the requested stats: some carry a transform, for stats
@@ -163,6 +191,19 @@ local function exclude_corrupted(query)
 	filters.misc_filters.filters.corrupted = { option = "false" }
 end
 
+-- Makes the generator weigh each passive of a Megalomaniac in place of the jewel in the
+-- socket. PoB leaves that jewel in, and still compares with the build with a blank one, so it
+-- would count in the weight of every passive.
+local function weigh_passives_alone(context)
+	local calculate = context.calcFunc
+	context.calcFunc = function(override)
+		if override.addNodes then
+			override = { addNodes = override.addNodes, repSlotName = context.slot.slotName, repItem = context.testItem }
+		end
+		return calculate(override)
+	end
+end
+
 -- Advances PoB's generator to the end. PoB does it once per frame and drops an
 -- error raised in the coroutine, going on with the weights it has so far; here
 -- the error is raised to the caller. Returns the query, PoB's message when it has no
@@ -177,6 +218,7 @@ local function generate(generator, slot, options, texts)
 	if not context.co then
 		error("PoB did not start the query", 0)
 	end
+	weigh_passives_alone(context)
 	repeat
 		local ok, err = coroutine.resume(context.co, generator)
 		if not ok then
@@ -206,6 +248,11 @@ local function generate(generator, slot, options, texts)
 				filter.value = nil
 			end
 		end
+	end
+	-- That of a special jewel has no filter of its own, and an empty table would be printed as
+	-- a list too.
+	if next(query.filters) == nil then
+		query.filters = nil
 	end
 	return query, message, runic_ward_left_out
 end
@@ -243,11 +290,9 @@ end
 function trade_query.build(build, request, mod_files)
 	local helpers = LoadModule("Classes/TradeHelpers")
 	local items_tab = build.itemsTab
-	local slot_names, categories = searchable_slots(items_tab, helpers)
-	local category = categories[request.slot]
+	local category, category_err = requested_category(request, items_tab, helpers)
 	if not category then
-		return invalid("unknown or unsupported 'slot' '" .. request.slot .. "'; slots: "
-			.. table.concat(slot_names, ", "))
+		return nil, category_err
 	end
 	local weights, weights_err = trade_query.resolve_weights(request.statWeights)
 	if not weights then
@@ -274,6 +319,8 @@ function trade_query.build(build, request, mod_files)
 			includeRunes = request.includeRunes,
 			includeMirrored = request.includeMirrored,
 			includeRunicWard = request.includeRunicWard,
+			jewelType = request.jewelType,
+			special = request.special,
 			requiredMods = request.requiredMods,
 			blockedMods = request.blockedMods,
 		}, texts)
