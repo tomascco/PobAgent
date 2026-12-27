@@ -434,7 +434,8 @@ describe("a constrained search", function()
 		local output, stderr = trade_site.search(box, '"limit": 1, "constraints": "cap"')
 		assert.are.equal(1, #output.listings)
 		assert.are.equal(1, output.counts.dropped.wrongSlot)
-		assert.is_truthy(stderr:find("Waiting 3 s", 1, true), stderr)
+		-- 3 s, less the time that judging the first listing took.
+		assert.is_truthy(stderr:find("Waiting [123] s"), stderr)
 		assert.is_true(box.sent_at(4) - box.sent_at(3) >= 2)
 	end)
 
