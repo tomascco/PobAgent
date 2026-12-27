@@ -181,6 +181,8 @@ describe("a constrained search", function()
 		return answers
 	end
 
+	-- `kinds.count` rings, item1 and on: kinds[index] is the Life of a good one, and the others
+	-- are bad.
 	local function rings_of(kinds)
 		return tablex.imap(function(index)
 			return kinds[index] and good("item" .. index, kinds[index]) or bad("item" .. index)
