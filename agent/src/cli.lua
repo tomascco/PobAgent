@@ -8,6 +8,7 @@ local exchange = require("exchange")
 local http = require("http")
 local json = require("json")
 local loader = require("loader")
+local mod_tags = require("mod_tags")
 local mods = require("mods")
 local recorder = require("recorder")
 local saved_result = require("saved_result")
@@ -214,9 +215,10 @@ local function open_network(root, record)
 end
 
 -- Runs the generated query on the trade site, judges what it finds in the build and
--- converts the prices.
-local function search_trade(build, generated, request, network)
-	local found, fetch_more, search_err = trade_search.run(generated.query, request, network)
+-- converts the prices. `mod_files` holds PoB's files of mod_sources.
+local function search_trade(build, generated, request, network, mod_files)
+	local found, fetch_more, search_err = trade_search.run(generated.query, request, network,
+		mod_tags.writer(mod_files))
 	if not found then
 		return nil, search_err
 	end
@@ -264,7 +266,7 @@ local function run_trade(args, root)
 	end
 	if not args.query_only then
 		local search_err
-		result, search_err = search_trade(build, result, request, open_network(root, record))
+		result, search_err = search_trade(build, result, request, open_network(root, record), mod_files)
 		if not result then
 			return fail(search_err.code, search_err.message, 1)
 		end

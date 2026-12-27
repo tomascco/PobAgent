@@ -190,13 +190,14 @@ local function new_requests()
 end
 
 -- What the requests of one command share: PoB's `requests` and its trade `helpers`, the
--- `network` of trade_search.run() and the `listings` fetched so far, by id, with false for one
--- that is gone since its search.
-local function new_context(network)
+-- `network` and `write_tags` of trade_search.run() and the `listings` fetched so far, by id,
+-- with false for one that is gone since its search.
+local function new_context(network, write_tags)
 	return {
 		requests = new_requests(),
 		helpers = LoadModule("Classes/TradeHelpers"),
 		network = network,
+		write_tags = write_tags,
 		listings = {},
 	}
 end
@@ -273,10 +274,41 @@ local function search_from(context, league, query, minimum, order)
 	}
 end
 
+-- Queues PoB's request for the listings, which calls done(listings, message). PoB makes a text
+-- of each item and forgets the rest of what the site says of it, which the tags need.
+local function queue_fetch(context, address, done)
+	local requests = context.requests
+	local answer
+	requests:FetchResultBlock(address, function(listings, message)
+		if not listings then
+			return done(nil, message)
+		end
+		local items = {}
+		for _, entry in ipairs(json.decode(answer).result) do
+			-- One that is gone is null.
+			if json.is_object(entry) then
+				items[entry.id] = entry.item
+			end
+		end
+		for _, listing in ipairs(listings) do
+			listing.item_string = context.write_tags(listing.item_string, items[listing.id])
+		end
+		done(listings)
+	end)
+	-- PoB gives the answer only to the request that it has just put at the end of its queue.
+	local queue = requests.requestQueue.fetch
+	local request = queue[#queue]
+	local read = request.callback
+	request.callback = function(body, message)
+		answer = body
+		read(body, message)
+	end
+end
+
 -- Fetches those of the ids of a search that the context does not have yet, in one request,
 -- and adds them to its listings. Returns true, or nil and the error.
 local function fetch(context, search, ids)
-	local requests, listings = context.requests, context.listings
+	local listings = context.listings
 	local missing = tablex.filter(ids, function(id)
 		return listings[id] == nil
 	end)
@@ -284,7 +316,7 @@ local function fetch(context, search, ids)
 		return true
 	end
 	local block, err = await(context, function(done)
-		requests:FetchResultBlock(requests.hostName .. "api/trade2/fetch/" .. table.concat(missing, ",")
+		queue_fetch(context, context.requests.hostName .. "api/trade2/fetch/" .. table.concat(missing, ",")
 			.. "?query=" .. search.id, done)
 	end)
 	if not block then
@@ -518,14 +550,15 @@ end
 -- `options` has the `limit` of listings and the `league`, which may be absent. `network` has
 -- the functions `download`, from http.downloader(); `token`, which returns the access token;
 -- `announce`, called with the seconds of each wait; and `record`, which may be absent, called
--- with the kind of each request and its response. PoB must have a build loaded.
+-- with the kind of each request and its response. `write_tags` is what mod_tags.writer()
+-- returned. PoB must have a build loaded.
 -- Returns the result and a function that fetches the next listings: it returns them, an empty
 -- list when none is left, or nil and the error. The result has the `league`, the `listings`,
 -- each with the `url` that opens only it, the last `search` made, for
 -- trade_search.take_source(), and whether the listings, with those that the function returns,
 -- are all of a `complete` search. When the search fails, returns nil twice and the error.
-function trade_search.run(query, options, network)
-	local context = new_context(network)
+function trade_search.run(query, options, network, write_tags)
+	local context = new_context(network, write_tags)
 	local leagues, leagues_err = fetch_leagues(context)
 	if not leagues then
 		return nil, nil, leagues_err

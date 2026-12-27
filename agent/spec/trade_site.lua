@@ -72,6 +72,16 @@ function trade_site.listing(id, item, price)
 	}
 end
 
+-- An explicit mod as the site gives it, for a listing(): the line, the stat hash and the name of
+-- its affix and its level. The site leaves the level out when it is 1, and `flags` too when the
+-- mod has no mark.
+function trade_site.rolled_mod(line, hash, affix, level, flags)
+	return {
+		description = line, hash = "stat.explicit.stat_" .. hash, flags = flags,
+		mods = { { name = affix, tier = "P1", level = level, magnitudes = { { min = "1", max = "2" } } } },
+	}
+end
+
 -- The answer to a fetch of the listings, each given whole or by its id.
 function trade_site.fetched(list)
 	return trade_site.answer({ result = tablex.imap(function(given)
