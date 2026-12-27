@@ -44,11 +44,13 @@ Três modos; o Claude escolhe pelo pedido e **pergunta quando for ambíguo**:
 
 # Limites
 
-O `strict` e o `aggregate` usam o TotalEHP do PoB e herdam os defeitos dele
+O `strict` e o `aggregate` usam o TotalEHP do PoB, que tem dois defeitos
 ([pipeline de trade](../pob/trade-pipeline.md)):
 
-- O **Runic Ward** entra na conta, ao contrário do ganho ponderado. Um anúncio com Runic
-  Ward pode esconder uma perda de EHP, e se o item equipado tem Runic Ward, quase todo
-  anúncio sem ele cai.
-- Um **salto** no EHP pode manter um anúncio que perde defesa ou, se o build atual estiver
-  num salto, descartar os bons.
+- O **Runic Ward** infla o EHP, então fica fora da comparação, antes e depois do anúncio, a
+  menos que o pedido tenha `includeRunicWard: true`. É a mesma conta do
+  [ganho ponderado](trade-search-defaults.md). Com ele ligado, um anúncio com Runic Ward pode
+  esconder uma perda de EHP, e se o item equipado tem Runic Ward, quase todo anúncio sem ele
+  cai. O `cap` não muda: o Runic Ward não altera as resistências.
+- Um **salto** no EHP continua valendo: pode manter um anúncio que perde defesa ou, se o
+  build atual estiver num salto, descartar os bons.

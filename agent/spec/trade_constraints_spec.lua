@@ -24,9 +24,7 @@ end
 
 -- The fixture without Eldritch Battery, which leaves it with no Energy Shield.
 local function with_energy_shield()
-	local build = support.temp_dir(support.on_cleanup) .. "/build.xml"
-	support.write(build, support.replace(support.fixture_xml, ",57513,", ","))
-	return build
+	return support.build_file(support.replace(support.fixture_xml, ",57513,", ","))
 end
 
 -- The values of a stat of the build before and after the listing.
@@ -155,6 +153,95 @@ describe("the constraint", function()
 		local stats = { "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
 			"LightningMaximumHitTaken", "ChaosMaximumHitTaken", "TotalEHP" }
 		assert_each_lowers_its_own(stats, all)
+	end)
+end)
+
+-- PoB's Total EHP counts far too much for Runic Ward.
+describe("the Runic Ward of the listings and of the equipped item", function()
+	local runic_ward = "+35 to maximum Runic Ward"
+
+	-- The listings, by seller, that are left with the constraint, with the constraint and
+	-- `includeRunicWard`, and with neither.
+	local function kept_by_default_and_with_ward(mode, listings, build)
+		local constraint = '"constraints": "' .. mode .. '"'
+		local by_request = tablex.imap(function(result)
+			return by_seller(output_of(result))
+		end, search_all({
+			{ handmade_box(listings), build = build, fields = constraint },
+			{ handmade_box(listings), build = build, fields = constraint .. ', "includeRunicWard": true' },
+			{ handmade_box(listings), build = build },
+		}))
+		return by_request[1], by_request[2], by_request[3]
+	end
+
+	-- Fails unless the listing lowers the stat without its Runic Ward, and raises it with it.
+	local function assert_hides(stat, without, with)
+		local lowered, raised = values(without, stat), values(with, stat)
+		assert.is_true(lowered[2] < lowered[1], stat)
+		assert.is_true(raised[2] > raised[1], stat)
+	end
+
+	it("hides no loss of Total EHP from strict", function()
+		local loss = "5% increased Damage taken"
+		local default, with_ward, all = kept_by_default_and_with_ward("strict", {
+			ring("same"), ring("loss", { loss }), ring("hidden loss", { loss, runic_ward }),
+		})
+		assert_hides("TotalEHP", all.loss, all["hidden loss"])
+		assert_names({ "same" }, default)
+		assert_names({ "hidden loss", "same" }, with_ward)
+	end)
+
+	it("hides no loss of Total EHP or of a maximum hit from aggregate", function()
+		local less_evasion = "+5 to Evasion Rating"
+		-- The Evasion makes up for the Life in Total EHP, but not in the maximum hits.
+		local life, more_evasion = "+20 to maximum Life", "+600 to Evasion Rating"
+		local default, with_ward, all = kept_by_default_and_with_ward("aggregate", {
+			ring("same"),
+			ring("loss", { evasion = less_evasion }),
+			ring("hidden loss", { evasion = less_evasion, runic_ward }),
+			ring("hit loss", { life = life, evasion = more_evasion }),
+			ring("hidden hit loss", { life = life, evasion = more_evasion, runic_ward }),
+		})
+		assert_hides("TotalEHP", all.loss, all["hidden loss"])
+		assert_hides("PhysicalMaximumHitTaken", all["hit loss"], all["hidden hit loss"])
+		local ehp = values(all["hit loss"], "TotalEHP")
+		assert.is_true(ehp[2] > ehp[1])
+		assert_names({ "same" }, default)
+		assert_names({ "hidden hit loss", "hidden loss", "same" }, with_ward)
+	end)
+
+	-- The fixture with Runic Ward on the ring in the slot.
+	local function warded_build()
+		local last_mod = "{range:0.512821}(9.1-13) Life Regeneration per second"
+		return support.build_file(support.replace(support.fixture_xml, last_mod, last_mod .. "\n" .. runic_ward))
+	end
+
+	for _, mode in ipairs({ "strict", "aggregate" }) do
+		it("does not make " .. mode .. " drop a listing for having none", function()
+			local default, with_ward = kept_by_default_and_with_ward(mode, {
+				ring("without"), ring("with", { runic_ward }),
+			}, warded_build())
+			assert_names({ "with", "without" }, default)
+			assert_names({ "with" }, with_ward)
+			-- What changes is still what PoB calculates.
+			assert.are.same({ 35, 0 }, values(default.without, "Ward"))
+			local ehp = values(default.without, "TotalEHP")
+			assert.is_true(ehp[1] > 2 * ehp[2])
+			assert.are.same({}, default.with.changes)
+		end)
+	end
+
+	it("makes no difference to cap", function()
+		local less_fire = "+24% to Fire Resistance"
+		local listings = {
+			ring("without"), ring("with", { runic_ward }),
+			ring("less fire", { fire = less_fire }), ring("less fire, with", { fire = less_fire, runic_ward }),
+		}
+		for _, build in ipairs({ support.fixture, warded_build() }) do
+			local default, with_ward = kept_by_default_and_with_ward("cap", listings, build)
+			assert_names({ "with", "without" }, default)
+			assert_names({ "with", "without" }, with_ward)
+		end
 	end)
 end)
 

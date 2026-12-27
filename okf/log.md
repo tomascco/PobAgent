@@ -1,3 +1,9 @@
+# 2026-12-27
+
+- `strict` e `aggregate` deixam o Runic Ward fora da comparação, como o ganho ponderado, a
+  menos que o pedido tenha `includeRunicWard: true`
+  ([restrições](design/defense-constraints.md)).
+
 # 2026-12-26
 
 - O PoB passa para a 0.28.1, que não tem tag no upstream

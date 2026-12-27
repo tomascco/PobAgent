@@ -47,7 +47,8 @@ timestamp: 2026-12-26T00:00:00Z
   os pesos: o dono quer os resultados para escolher.
 - As três moedas, e não só divine como no PoB, são decisão do dono: com poucos chaos
   na mão, custo-benefício em divine não diz nada. Outras moedas podem vir depois.
-- O Runic Ward também fica fora do ganho ponderado, a menos que o pedido tenha
+- O Runic Ward também fica fora do ganho ponderado e das
+  [restrições de defesa](defense-constraints.md), a menos que o pedido tenha
   `includeRunicWard: true`; o do item substituído não conta como perda. A lista de stats
   que mudaram mostra o que o PoB calcula, com ele.
 - **Anoint e qualidade** (decisão do dono): o anúncio é avaliado como vai ficar depois da
