@@ -107,6 +107,8 @@ sha1/sha2).
 - `lua51-zlib`, para o `Deflate` do PoB. Todo comando precisa dele, porque o loader o
   carrega ao começar.
 - `curl`, para a [rede](#rede).
+- `xdg-utils`, só para o `open`, que chama o `xdg-open`. O `setsid` (`util-linux`) e o
+  `timeout` e o `head` (`coreutils`), que ele também usa, já vêm no sistema.
 - `openssl`, só nos testes, que conferem o desafio do PKCE com ele.
 - `busted` e `luacheck`, para os [guardrails](../workflow/esteira.md).
 

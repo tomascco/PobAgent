@@ -30,7 +30,8 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
 - Dependências do sistema (pacman): `luajit`, `lua51-luautf8` (não o
   `lua-luautf8`, que é Lua 5.4), `lua51-dkjson`, `lua51-filesystem`,
   `lua51-penlight`, `lua51-argparse`, `lua51-socket`, `lua51-zlib`, `curl`,
-  `lua51-busted` (não o `busted`), `luacheck`; só para os testes, `openssl`.
+  `xdg-utils` (só para o `open`), `lua51-busted` (não o `busted`), `luacheck`; só para os
+  testes, `openssl`.
 - Antes de escrever um parser, encoder ou binding de sistema, use a biblioteca que
   já existe: `argparse` para argumentos, `dkjson` para JSON, `lfs` e Penlight (`pl.*`)
   para pastas, caminhos, arquivos e processos, o `xml` do PoB para XML.
@@ -66,13 +67,35 @@ uma recomendação de compra.
    juntos estouram o limite do site. Guarde cada saída num arquivo temporário e leia com `jq`.
 5. **Confira os candidatos** pelo `changes` de cada um, não só pelo `gainPercent`
    ([Bom senso](#bom-senso)).
-6. **Responda** no formato de [Resposta](#resposta).
+6. **Responda** no formato de [Resposta](#resposta) e abra o anúncio recomendado com o
+   [`open`](#abrir-um-anúncio).
 
 ```sh
 echo '{"slot": "Ring 1", "constraints": "cap", "maxPrice": 400,
        "statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' > "$T/ring1.json"
 ./pob-agent trade curses --request "$T/ring1.json" > "$T/ring1.out.json" 2> "$T/ring1.err"
 ```
+
+### Abrir um anúncio
+
+`./pob-agent open <saída> <posição>` abre no navegador um anúncio da saída salva de um
+`trade`. A posição conta a partir de 1, na ordem de `listings`:
+
+```sh
+jq '[.listings[].seller] | index("Vendedor#1234") + 1' "$T/ring1.out.json"
+./pob-agent open "$T/ring1.out.json" 4
+```
+
+- **Nunca copie a `url` à mão**: ela tem centenas de caracteres, e uma letra errada quebra o
+  link. Para o dono abrir ele mesmo, dê o comando com `! ` na frente.
+- A saída diz o que abriu (`position`, `name`, `price`, `seller`): confira se é o anúncio
+  que você recomendou.
+- Abra só o recomendado; das alternativas, dê o comando.
+- Não usa rede nem login, mas espera até 5 s pelo navegador. Os erros são
+  `result_unreadable`, `invalid_result` (não é a saída de uma busca, ou o endereço não é do
+  trade), `listing_not_found` (a mensagem diz quantos há) e `open_failed`.
+- O anúncio pode ter sido vendido desde a busca. Se ele disser que sumiu, vá para a
+  alternativa ou refaça a busca.
 
 ### Do pedido para o JSON
 
@@ -156,8 +179,9 @@ resistências elementais nesse `stats`, porque dois itens que passam sozinhos po
 
 Curta, em português, com a recomendação primeiro:
 
-- **O que comprar**: item, slot, preço na moeda do anúncio, vendedor e a `url` do anúncio,
-  que abre só ele. A `url` da busca inteira só entra se ele quiser ver a lista.
+- **O que comprar**: item, slot, preço na moeda do anúncio e vendedor. Diga que abriu o
+  anúncio e dê o comando do [`open`](#abrir-um-anúncio), para o caso de não ter aparecido.
+  A `url` da busca inteira só entra se ele quiser ver a lista.
 - **Quanto ganha**: o DPS antes e depois, e em %.
 - **O que perde, stat por stat**: Life, TotalEHP, max hit de cada tipo e resistências, antes e
   depois. "Cai um pouco a defesa" não basta. Se nada cai, diga.

@@ -39,6 +39,11 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   o limite é nosso), `record_failed` (não deu para gravar as respostas) e
   `evaluation_failed` (erro do PoB ao avaliar um anúncio; um só encerra a busca inteira).
   Uma liga que não existe é `invalid_request`, e a mensagem lista as válidas.
+- Códigos do `open`: `usage`, `result_unreadable` (o arquivo não existe ou não dá para ler),
+  `invalid_result` (não é a saída de uma busca, falta nome, vendedor ou preço no anúncio, ou
+  o endereço não fica sob `https://www.pathofexile.com/trade2/`), `listing_not_found` (a
+  mensagem diz quantos anúncios há) e `open_failed` (sem `xdg-open`, ou ele terminou com
+  erro; a mensagem diz qual).
 - Códigos do `mods`: `usage`, `pob_missing`, `unknown_category` (a mensagem lista as
   categorias) e `pob_data_failed` (um arquivo de dados do PoB não pôde ser lido).
 - Códigos do `login`: `authorization_refused` (o site respondeu que não),
@@ -64,7 +69,7 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 - **Argumentos**: `lua51-argparse`. A ajuda dele fica desligada, porque é texto puro
   e o stdout só leva JSON. O `stats` recusa `-` e `--`; o `mods` aceita os dois, para
   buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade` aceita `-`
-  só no `--request`, para ler o pedido da entrada padrão.
+  só no `--request`, para ler o pedido da entrada padrão; o `open` não aceita `-`.
 - **XML**: o `xml` que o PoB traz. É o parser que vai ler o build de qualquer jeito,
   então a ferramenta e o PoB concordam sobre o que é um arquivo válido.
 
@@ -126,6 +131,14 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `fullDpsSource` (`fullDps` ou `mainSkill`) aparece quando o FullDPS entra nos pesos:
   sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `limit` e
   `league` são validados, mas não têm efeito neste modo.
+- `open <saída> <posição>`: abre no navegador, pelo `xdg-open`, um anúncio da saída salva de
+  um `trade`; a posição 1 é o primeiro de `listings`. Existe porque a `url` é longa, e copiada
+  à mão ela quebra; por isso a saída também não a traz: `{"opened": {"position", "name",
+  "price", "seller"}}`. O `name` é a primeira linha depois de `Rarity:`, então um raro mostra
+  o nome dele, não a base. Não precisa do submodule, de sessão nem de rede. Espera no máximo
+  5 s: um `xdg-open` que ainda roda conta como aberto e continua sozinho, na própria sessão e
+  com a saída descartada. Só abre endereços do trade, também depois de resolver `..`, porque
+  o arquivo pode ter sido escrito por qualquer um.
 - `login [--status]`: o fluxo OAuth ([login](trade-auth.md)). Escreve no stderr o
   endereço para abrir e espera o navegador por 300 s, valor fixo. A saída é `{"session",
   "expiresAt"}`, com `session` igual a `valid`, `expired` ou `none`; com `none` não há
