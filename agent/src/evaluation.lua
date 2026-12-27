@@ -7,6 +7,7 @@ local constraints = require("constraints")
 local finally = require("finally")
 local stats = require("stats")
 local trade_query = require("trade_query")
+local trade_search = require("trade_search")
 
 local evaluation = {}
 
@@ -211,18 +212,6 @@ local function judge_until_limit(judge, result, request, fetch_more)
 	end
 end
 
--- The last of the searches that have any of the listings, or that of the result when there
--- is no listing.
-local function last_search(result, listings)
-	local last
-	for _, listing in ipairs(listings) do
-		if not last or listing.search.order > last.order then
-			last = listing.search
-		end
-	end
-	return last or result.search
-end
-
 -- Judges what trade_search.run() found in the build, for the request of the search.
 -- `fetch_more` is the function that run() returned with the result.
 -- Returns the league, the listings that are not dropped, best first, the `url` of the last
@@ -260,14 +249,11 @@ function evaluation.judge(build, result, request, fetch_more)
 	local listings = tablex.imap(function(entry)
 		return entry.listing
 	end, kept)
-	local search = last_search(result, listings)
-	for _, listing in ipairs(listings) do
-		listing.search = nil
-	end
+	local search = trade_search.detach_search(result, listings)
 	return {
 		league = result.league,
 		url = search.url,
-		counts = { found = search.total, fetched = fetched, complete = result.complete, dropped = dropped },
+		counts = { found = search.found, fetched = fetched, complete = result.complete, dropped = dropped },
 		listings = listings,
 		searchWarnings = warning and { warning } or nil,
 	}
