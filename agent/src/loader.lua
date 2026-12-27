@@ -246,6 +246,9 @@ function loader.boot(root)
 			return nil, { code = "build_load_failed", message = "PoB returned no build" }
 		end
 		forget_radius_jewels(build.calcsTab.calcs)
+		-- PoB marks the sockets that are not allocated only when it draws the Items view, so in
+		-- a build saved in another view all of them would pass as allocated.
+		build.itemsTab:UpdateSockets()
 		return build
 	end
 
