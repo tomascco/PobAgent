@@ -189,13 +189,13 @@ end
 
 -- Judges the listings of the result and, while the constraint of the request leaves fewer
 -- than its limit, the next ones of the search. Returns how many were fetched in all and
--- whether the search ran out of them, or nil and the error.
+-- whether the search ran out of them, or nil twice and the error.
 local function judge_until_limit(judge, result, request, fetch_more)
 	local listings, fetched = result.listings, result.counts.fetched
 	while true do
 		local ok, reason = pcall(judge.add, listings)
 		if not ok then
-			return evaluation_failure(reason)
+			return nil, evaluation_failure(reason)
 		elseif not request.constraints or #judge.kept >= request.limit then
 			return fetched, false
 		end
@@ -203,7 +203,7 @@ local function judge_until_limit(judge, result, request, fetch_more)
 		local err
 		listings, err = fetch_more()
 		if not listings then
-			return nil, err
+			return nil, nil, err
 		elseif #listings == 0 then
 			return fetched, true
 		end
@@ -229,10 +229,9 @@ function evaluation.judge(build, result, request, fetch_more)
 	if not ok then
 		return evaluation_failure(judge)
 	end
-	-- The second value is the error when there is no first.
-	local fetched, ran_out = judge_until_limit(judge, result, request, fetch_more)
+	local fetched, ran_out, judge_err = judge_until_limit(judge, result, request, fetch_more)
 	if not fetched then
-		return nil, ran_out
+		return nil, judge_err
 	end
 	local kept, dropped = judge.kept, judge.dropped
 	table.sort(kept, comes_before)
@@ -240,8 +239,8 @@ function evaluation.judge(build, result, request, fetch_more)
 		table.remove(kept)
 		dropped.overLimit = dropped.overLimit + 1
 	end
-	local warning = ran_out and "the search has no more listings: with the constraint '" .. request.constraints
-		.. "', " .. #kept .. " of the " .. request.limit .. " asked for are left"
+	local warning = ran_out and "the site returned no more listings for the search: with the constraint '"
+		.. request.constraints .. "', " .. #kept .. " of the " .. request.limit .. " asked for are left"
 	return tablex.merge(result, {
 		listings = tablex.imap(function(entry)
 			return entry.listing

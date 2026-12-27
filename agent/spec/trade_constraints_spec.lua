@@ -56,6 +56,16 @@ local function assert_names(expected, listings)
 	assert.are.same(expected, names)
 end
 
+-- Fails unless the listing named after each stat lowers that one and none of the others.
+local function assert_each_lowers_its_own(stats, listings)
+	for _, lowered in ipairs(stats) do
+		for _, stat in ipairs(stats) do
+			local value = values(listings[lowered], stat)
+			assert.are.equal(stat == lowered, value ~= nil and value[2] < value[1], lowered .. " and " .. stat)
+		end
+	end
+end
+
 describe("the constraint", function()
 	it("strict keeps the listings that lower no defence, by the final stats of the build", function()
 		local all, kept, output = constrained("strict", {
@@ -94,14 +104,8 @@ describe("the constraint", function()
 		}, with_energy_shield())
 		assert_names({ "more", "same" }, kept)
 		assert.are.equal(5, output.counts.dropped.constraint)
-		-- Each lowers only its own.
 		local stats = { "Life", "EnergyShield", "Armour", "Evasion", "TotalEHP" }
-		for _, lowered in ipairs(stats) do
-			for _, stat in ipairs(stats) do
-				local value = values(all[lowered], stat)
-				assert.are.equal(stat == lowered, value ~= nil and value[2] < value[1], lowered .. " and " .. stat)
-			end
-		end
+		assert_each_lowers_its_own(stats, all)
 	end)
 
 	it("cap keeps the listings that leave the capped resistances with at least their value of today", function()
@@ -148,15 +152,9 @@ describe("the constraint", function()
 		assert_names({ "same", "trade" }, kept)
 		assert.are.equal(6, output.counts.dropped.constraint)
 		assert.are.same({ 15, 14 }, values(all.trade, "ChaosResist"))
-		-- Each lowers only its own.
 		local stats = { "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
 			"LightningMaximumHitTaken", "ChaosMaximumHitTaken", "TotalEHP" }
-		for _, lowered in ipairs(stats) do
-			for _, stat in ipairs(stats) do
-				local value = values(all[lowered], stat)
-				assert.are.equal(stat == lowered, value ~= nil and value[2] < value[1], lowered .. " and " .. stat)
-			end
-		end
+		assert_each_lowers_its_own(stats, all)
 	end)
 end)
 
@@ -253,7 +251,8 @@ describe("a constrained search", function()
 			return output.counts.fetched
 		end, outputs))
 		assert.are.same({
-			"the search has no more listings: with the constraint 'strict', 1 of the 3 asked for are left",
+			"the site returned no more listings for the search: with the constraint 'strict', "
+				.. "1 of the 3 asked for are left",
 		}, outputs[1].searchWarnings)
 		assert.is_truthy(outputs[2].searchWarnings[1]:find(" 0 of the 2 ", 1, true))
 		assert.is_truthy(outputs[3].searchWarnings[1]:find(" 0 of the 2 ", 1, true))

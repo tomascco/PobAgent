@@ -331,20 +331,20 @@ end
 -- request and its response. PoB must have a build loaded.
 -- Returns the result and a function that fetches the next listings of the same search: it
 -- returns them, an empty list when none is left, or nil and the error. When the search
--- fails, returns nil and the error.
+-- fails, returns nil twice and the error.
 function trade_search.run(query, options, network)
 	local requests = new_requests(options.limit)
 	local leagues, leagues_err = fetch_leagues(requests, network)
 	if not leagues then
-		return nil, leagues_err
+		return nil, nil, leagues_err
 	end
 	local league, league_err = choose_league(leagues, options.league)
 	if not league then
-		return nil, league_err
+		return nil, nil, league_err
 	end
 	local found, search, search_err = find_listings(requests, network, league, query)
 	if not found then
-		return nil, search_err
+		return nil, nil, search_err
 	end
 	return {
 		league = league,
