@@ -156,5 +156,12 @@ mercados entre essas moedas em três ligas.
   2026-12-26: exigindo um mod de corrupção num anel, 211 resultados sem o filtro e 0 com ele.
 - **Runic Ward infla o TotalEHP**: no `curses`, +35 no amuleto leva o TotalEHP de 15.450
   para 45.185, contra 15.594 com +35 de vida. O mod vira o de maior peso em `Weapon 1` e
-  `Amulet`. Causa no `CalcDefence.lua` não investigada. Na 0.28.1 a tabela
+  `Amulet`. A causa é a simulação de golpes (`numberOfHitsToDie`, no `CalcDefence.lua`):
+  enquanto sobra Runic Ward, o golpe que mataria deixa 1 de vida e gasta só uns 5 de Ward, e
+  cada golpe desses conta inteiro. Na 0.28.1 a tabela
   do PoB só tem esses mods como implícitos e runas, nunca explícitos ou de corrupção.
+- **O TotalEHP dá saltos**: ele pode subir e voltar a cair enquanto a vida só sobe. No
+  `curses`, somar vida ao anel do `Ring 1` dá 15.497 com +12, 18.068 de +15 a +21 e 15.549
+  com +24. Na mesma simulação, a vida que sobra do golpe fatal é um resto de ponto flutuante
+  (1,1e-13) em vez de 0, e o PoB conta mais um golpe inteiro. Afeta o ganho ponderado e as
+  [restrições](../design/defense-constraints.md) que usam o EHP. O max hit físico não saltou na mesma medição.

@@ -108,7 +108,12 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
     textos ao lado de `listings`, diz o motivo e só aparece quando algo não foi convertido.
     A ordem dos anúncios não usa o preço.
 
-  `constraints` é validado mas ainda não tem efeito.
+  Com [`constraints`](defense-constraints.md), `counts.dropped` tem mais dois motivos:
+  `constraint` (quebra a restrição) e `overLimit` (passou, mas sobrou do `limit`; saem os de
+  maior ganho). O `counts.fetched` conta também os anúncios buscados depois da primeira
+  leva. O `searchWarnings`, uma lista de textos ao lado de `listings`, só aparece quando os
+  anúncios da busca acabam antes do `limit`. Sem `constraints`, nada disso aparece.
+
   Com `--query-only`, imprime a query sem usar a rede nem o login: `{"build", "slot",
   "query", "mods", "statWeights", "fullDpsSource"}`. Cada item de `mods` tem `tradeId`, `text`, `weight` e
   `contribution`, em ordem de contribuição, e só entram os que couberam na query.

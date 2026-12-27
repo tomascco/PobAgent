@@ -3,7 +3,7 @@ type: Decision
 title: Restrições de defesa sobre os stats finais do build
 description: Pedidos como "mantendo minhas defesas" viram restrições sobre os stats finais do build, em três modos, e descartam anúncios depois da avaliação.
 tags: [trade, constraints]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Contexto
@@ -22,15 +22,33 @@ Três modos; o Claude escolhe pelo pedido e **pergunta quando for ambíguo**:
 
 | Modo | Regra | Exemplo de pedido |
 |------|-------|-------------------|
-| Estrito | nenhum stat defensivo cai (resistências, vida, ES, armadura, evasão, EHP) | "mantendo minhas defesas" |
-| Cap | as resistências continuam no cap; overcap e o resto podem cair | "mantendo as resistências capadas" |
-| Agregado | EHP e max hit por tipo de dano não caem; perder um pouco de resistência é aceitável se outra coisa compensar | "sem perder defesa no geral" |
+| Estrito (`strict`) | nenhum stat defensivo cai (resistências, vida, ES, armadura, evasão, EHP) | "mantendo minhas defesas" |
+| Cap (`cap`) | as resistências continuam no cap; overcap e o resto podem cair | "mantendo as resistências capadas" |
+| Agregado (`aggregate`) | EHP e max hit por tipo de dano não caem; perder um pouco de resistência é aceitável se outra coisa compensar | "sem perder defesa no geral" |
 
 # Como funciona
 
 - Cada anúncio já é avaliado no build, com o delta de cada stat; o que viola a
   restrição é **descartado** depois da avaliação.
-- Quando dá, a busca também exige os mods correspondentes (stats pseudo de total de
-  resistência, por exemplo) para vir menos lixo.
-- Se muitos anúncios caírem, a ferramenta busca mais páginas, respeitando o limite
-  de requisições.
+- No `strict`, cada resistência conta com o valor e com o total antes do cap. O excesso
+  sozinho não serve: ele também cai quando o máximo sobe. Um anel que leva fogo de 78% para
+  79%, com o excesso de 10 para 9, fica.
+- No `cap`, uma resistência que está no cap hoje não pode ficar abaixo do **valor** de hoje,
+  mesmo que o cap novo seja menor. As que estão abaixo do cap podem cair.
+- Para cada anúncio descartado, por qualquer motivo, a ferramenta busca outros da mesma
+  busca, 10 por vez, até completar o `limit`, respeitando o limite de requisições. Só há os
+  ids que o site devolveu, [50 no máximo](../pob/trade-pipeline.md); quando acabam, a saída
+  [avisa](cli-first.md).
+- A query não muda com a restrição. Exigir na busca os mods correspondentes (stats pseudo de
+  total de resistência, por exemplo), para vir menos lixo, continua sendo só uma ideia.
+
+# Limites
+
+O `strict` e o `aggregate` usam o TotalEHP do PoB e herdam os defeitos dele
+([pipeline de trade](../pob/trade-pipeline.md)):
+
+- O **Runic Ward** entra na conta, ao contrário do ganho ponderado. Um anúncio com Runic
+  Ward pode esconder uma perda de EHP, e se o item equipado tem Runic Ward, quase todo
+  anúncio sem ele cai.
+- Um **salto** no EHP pode manter um anúncio que perde defesa ou, se o build atual estiver
+  num salto, descartar os bons.
