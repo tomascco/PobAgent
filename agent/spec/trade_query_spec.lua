@@ -332,6 +332,14 @@ describe("pob-agent trade --query-only", function()
 		support.assert_near((damage[2] / damage[1] - 1) * 1000, mod.contribution)
 	end)
 
+	it("generates a query for the jewel socket of an item, also when it takes only one base", function()
+		local build = support.with_item("Ring 1", table.concat({ "Rarity: Unique", "Safrin's Resolve", "Ring",
+			"Sockets: J", "Implicits: 0", "You can only Socket Ruby Jewels in this item" }, "\n"))
+		local output = generate('{"slot": "Ring 1 Jewel Socket 1", "jewelType": "Base"}', build)
+		assert.are.equal("jewel", output.query.filters.type_filters.filters.category.option)
+		assert.is_not_nil(by_id(output.mods)["explicit.stat_2974417149"])
+	end)
+
 	local function special_request(name, rest)
 		return '{"slot": "Jewel 61419", "special": {"itemName": "' .. name .. '"}' .. (rest or "") .. "}"
 	end
@@ -592,10 +600,11 @@ describe("pob-agent trade request errors", function()
 			"Allocates 1 Sinister Jewel sockets")
 		local special = '"special": {"itemName": "Megalomaniac"}}'
 		local unknown = support.error_of(run_all({ { '{"slot": "Jewel 1", ' .. special, sinister } })[1])
-		local socket = unknown.message:gsub("Jewel 32763", ""):gsub("Jewel 61419", ""):match("allocated: .*(Jewel %d+)")
+		local socket = unknown.message:gsub("Jewel 32763", ""):gsub("Jewel 61419", ""):match("in the build: .*(Jewel %d+)")
 		local result = run_all({ { '{"slot": "' .. socket .. '", ' .. special, sinister } })[1]
-		assert.are.same({ code = "invalid_request", message = "'" .. socket
-			.. "' does not take 'Megalomaniac'; sockets that do: Jewel 32763, Jewel 61419" }, support.error_of(result))
+		assert.are.same({ code = "invalid_request", message = "'slot' '" .. socket
+			.. "' does not take the 'special' 'Megalomaniac'; sockets that do: Jewel 32763, Jewel 61419" },
+			support.error_of(result))
 	end)
 
 	it("lists the allocated jewel sockets for one that is not", function()
@@ -607,9 +616,9 @@ describe("pob-agent trade request errors", function()
 			{ '{"slot": "Jewel 61419", "jewelType": "Base"}', none },
 		})
 		local expected = {
-			"'slot' 'Jewel 21984' is not an allocated jewel socket; allocated: Jewel 32763, Jewel 61419",
-			"'slot' 'Jewel 1' is not an allocated jewel socket; allocated: Jewel 32763, Jewel 61419",
-			"'slot' 'Jewel 61419' is not an allocated jewel socket; allocated: none",
+			"'slot' 'Jewel 21984' is not an allocated jewel socket; those in the build: Jewel 32763, Jewel 61419",
+			"'slot' 'Jewel 1' is not an allocated jewel socket; those in the build: Jewel 32763, Jewel 61419",
+			"'slot' 'Jewel 61419' is not an allocated jewel socket; those in the build: none",
 		}
 		for index, result in ipairs(results) do
 			assert.are.same({ code = "invalid_request", message = expected[index] }, support.error_of(result))

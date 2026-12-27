@@ -44,17 +44,15 @@ end
 -- nil and the error.
 local function requested_category(request, items_tab, helpers)
 	local slot_names, categories = searchable_slots(items_tab, helpers)
+	local sockets = tablex.filter(slot_names, function(name)
+		return categories[name] == "Jewel"
+	end)
 	local category = categories[request.slot]
 	if category == "Jewel" then
-		return jewels.category(request, items_tab, tablex.filter(slot_names, function(name)
-			return categories[name] == "Jewel"
-		end))
+		return jewels.category(request, items_tab, sockets)
 	elseif not category and request.slot:find("^Jewel %d+$") then
-		local allocated = tablex.filter(slot_names, function(name)
-			return name:find("^Jewel %d+$")
-		end)
-		return invalid("'slot' '" .. request.slot .. "' is not an allocated jewel socket; allocated: "
-			.. (#allocated > 0 and table.concat(allocated, ", ") or "none"))
+		return invalid("'slot' '" .. request.slot .. "' is not an allocated jewel socket; those in the build: "
+			.. (#sockets > 0 and table.concat(sockets, ", ") or "none"))
 	elseif not category then
 		return invalid("unknown or unsupported 'slot' '" .. request.slot .. "'; slots: "
 			.. table.concat(slot_names, ", "))

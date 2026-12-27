@@ -1,8 +1,8 @@
 -- Boots PoB without its GUI. This is the only module that knows how PoB runs
--- headless: the working directory it needs, its `#@` first line, its log and
--- its start-up prompt. Everything else talks to the handle returned by boot(),
--- or takes what it needs from data(), library() and version() when PoB does not
--- have to run.
+-- headless: the working directory it needs, its `#@` first line, its log, its
+-- start-up prompt and a cache that goes wrong between calculations. Everything
+-- else talks to the handle returned by boot(), or takes what it needs from
+-- data(), library() and version() when PoB does not have to run.
 -- luacheck: globals main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")

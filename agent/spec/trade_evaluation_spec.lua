@@ -6,19 +6,9 @@ local trade_site = require("trade_site")
 local recorded_box, search_all, output_of = trade_site.recorded_box, trade_site.search_all, trade_site.output_of
 local handmade_box, by_seller = trade_site.handmade_box, trade_site.by_seller
 local near, assert_near, build_file = support.near, support.assert_near, support.build_file
+local with_item = support.with_item
 
 after_each(support.clean_up)
-
--- A copy of the fixture (or of the given build) with the item in the slot.
-local function with_item(slot, item, text)
-	local escaped = item:gsub("&", "&amp;"):gsub("<", "&lt;")
-	local changed = support.replace(text or support.fixture_xml, '<Item id="1">',
-		'<Item id="99">\n' .. escaped .. '\n</Item>\n<Item id="1">')
-	local count
-	changed, count = changed:gsub('itemId="%d+"( itemPbURL="" name="' .. slot .. '")', 'itemId="99"%1')
-	assert(count == 1, "no slot " .. slot .. " in the fixture")
-	return changed
-end
 
 -- The text of an item with that quality in place of its own, if it has one.
 local function with_quality(item, quality)
@@ -58,6 +48,10 @@ local function amulet_listing(id, enchantments, fields)
 			return { description = line }
 		end, enchantments) }, fields or {}, true))
 end
+
+-- A build with a jewel in the socket.
+local jewelled = support.with_jewel("61419",
+	"Rarity: Rare\nDoom Eye\nSapphire\nImplicits: 0\n20% increased maximum Life")
 
 -- What `stats` prints for each of the builds.
 local function stats_of(builds)
@@ -465,11 +459,9 @@ describe("a listing", function()
 		local radius = { jewel("radius", "Time-Lost Diamond",
 			{ "Notable Passive Skills in Radius also grant 2% increased maximum Life",
 				"Small Passive Skills in Radius also grant 3% increased Spell Damage" }, "Large") }
-		local filled = support.with_jewel("61419",
-			"Rarity: Rare\nDoom Eye\nSapphire\nImplicits: 0\n20% increased maximum Life")
 		local results = search_all({
 			{ handmade_box(base), fields = '"slot": "Jewel 61419", "jewelType": "Base"' },
-			{ handmade_box(base), fields = '"slot": "Jewel 61419", "jewelType": "Base"', build = build_file(filled) },
+			{ handmade_box(base), fields = '"slot": "Jewel 61419", "jewelType": "Base"', build = build_file(jewelled) },
 			{ handmade_box(radius), fields = '"slot": "Jewel 61419", "jewelType": "Radius"' },
 			{ handmade_box(radius), fields = '"slot": "Jewel 32763", "jewelType": "Radius"' },
 		})
@@ -477,7 +469,7 @@ describe("a listing", function()
 		assert.are.equal(1, outputs[1].counts.dropped.wrongSlot)
 		local in_empty, in_filled = outputs[1].listings[1], outputs[2].listings[1]
 		local first, second = outputs[3].listings[1], outputs[4].listings[1]
-		local printed = stats_of({ support.fixture_xml, filled, support.with_jewel("61419", in_empty.item),
+		local printed = stats_of({ support.fixture_xml, jewelled, support.with_jewel("61419", in_empty.item),
 			support.with_jewel("61419", first.item), support.with_jewel("32763", second.item) })
 		assert_changes(printed[1].stats, printed[3].stats, changes_by_stat(in_empty))
 		assert_changes(printed[2].stats, printed[3].stats, changes_by_stat(in_filled))
@@ -502,15 +494,13 @@ describe("a listing", function()
 			megalomaniac("damage", "enchantMods", { "Burnout", "Affliction Enforcer" }),
 			megalomaniac("life", "explicitMods", { "Unbending" }),
 		}
-		local filled = support.with_jewel("61419",
-			"Rarity: Rare\nDoom Eye\nSapphire\nImplicits: 0\n20% increased maximum Life")
 		local fields = '"slot": "Jewel 61419", "special": {"itemName": "Megalomaniac"}'
 		local results = search_all({
 			{ handmade_box(listings), fields = fields },
-			{ handmade_box(listings), fields = fields, build = build_file(filled) },
+			{ handmade_box(listings), fields = fields, build = build_file(jewelled) },
 		})
 		local in_empty, in_filled = by_seller(output_of(results[1])), by_seller(output_of(results[2]))
-		local printed = stats_of({ support.fixture_xml, filled, support.with_jewel("61419", in_empty.damage.item),
+		local printed = stats_of({ support.fixture_xml, jewelled, support.with_jewel("61419", in_empty.damage.item),
 			support.with_jewel("61419", in_empty.life.item) })
 		for index, name in ipairs({ "damage", "life" }) do
 			assert_changes(printed[1].stats, printed[index + 2].stats, changes_by_stat(in_empty[name]))
