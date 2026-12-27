@@ -225,9 +225,9 @@ end
 -- `complete`. The site stops counting at some number of matches, says so with `inexact`, and
 -- orders only those it kept: the best ones may be missing. Or returns nil and the error.
 local function search_from(requests, network, league, query, minimum, order)
-	local raised = tablex.deepcopy(query)
-	raised.stats[1].value.min = minimum
-	local body = json.encode({ query = raised, sort = { ["statgroup.0"] = "desc" } })
+	local adjusted = tablex.deepcopy(query)
+	adjusted.stats[1].value.min = minimum
+	local body = json.encode({ query = adjusted, sort = { ["statgroup.0"] = "desc" } })
 	local answer, err = await(requests, network, function(done)
 		requests:PerformSearch(realm, league, body, function(answer, message)
 			if message and message ~= nothing_found then
@@ -359,14 +359,22 @@ local function useful_searches(searches, limit)
 	return sorted
 end
 
--- The ids of the searches, each with the first `search` that has it, and none twice.
-local function candidates_of(searches)
-	local candidates, seen = {}, {}
+-- The ids of the searches, none twice: each with the `search` to fetch it from, the first
+-- that has it, and the `last` one made that has it. Of the incomplete searches, only the
+-- best is worth more requests: the others give just what is in `listings` already.
+local function candidates_of(searches, listings)
+	local candidates, by_id = {}, {}
+	local has_incomplete = false
 	for _, search in ipairs(searches) do
+		local spent = has_incomplete and not search.complete
+		has_incomplete = has_incomplete or not search.complete
 		for _, id in ipairs(search.ids) do
-			if not seen[id] then
-				seen[id] = true
-				candidates[#candidates + 1] = { id = id, search = search }
+			local known = by_id[id]
+			if known then
+				known.last = search.order > known.last.order and search or known.last
+			elseif not spent or listings[id] then
+				by_id[id] = { id = id, search = search, last = search }
+				candidates[#candidates + 1] = by_id[id]
 			end
 		end
 	end
@@ -393,13 +401,13 @@ local function take(requests, network, queue, most, listings)
 end
 
 -- The best `limit` listings among those of the front of the queue and those that were
--- fetched already, by weight. Returns them and the queue of the others, or nil and the error.
+-- fetched already, by weight. Returns them and the queue of the others, or nil twice and the error.
 local function take_best(requests, network, queue, limit, listings)
 	local best = {}
 	while #best < limit and queue[1] do
 		local taken, err = take(requests, network, queue, math.min(limit - #best, ids_per_fetch), listings)
 		if not taken then
-			return nil, err
+			return nil, nil, err
 		end
 		tablex.insertvalues(best, taken)
 	end
@@ -423,7 +431,7 @@ local function take_best(requests, network, queue, limit, listings)
 	return best, others
 end
 
--- The candidates as evaluation.judge() takes them, with the `search` each came from.
+-- The candidates as evaluation.judge() takes them, with the last `search` that has each.
 local function describe(candidates, listings)
 	return tablex.imap(function(candidate)
 		local listing = listings[candidate.id]
@@ -431,7 +439,7 @@ local function describe(candidates, listings)
 			item = listing.item_string,
 			price = { amount = listing.amount, currency = listing.currency },
 			seller = listing.trader,
-			search = candidate.search,
+			search = candidate.last,
 		}
 	end, candidates)
 end
@@ -462,16 +470,16 @@ function trade_search.run(query, options, network)
 		return nil, nil, search_err
 	end
 	local useful = useful_searches(searches, options.limit)
-	local best, queue = take_best(requests, network, candidates_of(useful), options.limit, listings)
+	local best, queue, fetch_err = take_best(requests, network, candidates_of(useful, listings),
+		options.limit, listings)
 	if not best then
-		return nil, nil, queue
+		return nil, nil, fetch_err
 	end
 	return {
 		league = league,
 		search = searches[#searches],
-		complete = tablex.find_if(useful, function(search)
-			return not search.complete
-		end) == nil,
+		-- The incomplete ones come last.
+		complete = useful[#useful].complete,
 		listings = describe(best, listings),
 	}, function()
 		local more = {}

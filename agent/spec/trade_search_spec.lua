@@ -269,6 +269,17 @@ describe("pob-agent trade", function()
 		assert.is_truthy(output.url:find("/First$"), output.url)
 	end)
 
+	it("links to the last search with a listing of the output, also when an earlier one had it too", function()
+		local part, one = weighing("a", { 1000, 500 }), found({ "a1000" }, nil, "Complete")
+		local again = found_part({ "a1000", "b480" }, 2000, "Again")
+		local box = sandbox({ leagues, found_part(ids_of(part), 2000, "First"), fetched(part),
+			one, again, again, found_part({ "a1000", "b480" }, 1999, "Last"), fetched(weighing("b", { 480 })) })
+		local output = search(box, '"limit": 2')
+		assert.are.same({ "a1000", "a500" }, sorted_sellers(output))
+		assert_counts(1999, 2, output.counts, false)
+		assert.is_truthy(output.url:find("/Last$"), output.url)
+	end)
+
 	it("never searches for a radius jewel from a minimum of zero", function()
 		local nothing = found({}, 0)
 		local box = sandbox({ leagues, nothing, nothing, nothing, nothing, nothing })

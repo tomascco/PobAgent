@@ -124,7 +124,7 @@ function trade_site.recorded_box(name)
 	local answers = { trade_site.recorded("leagues"), search, trade_site.recorded(name .. "-fetch") }
 	if search.response:find('"inexact":true', 1, true) then
 		for _ = 2, 5 do
-			answers[#answers + 1] = trade_site.recorded(name .. "-search")
+			answers[#answers + 1] = search
 		end
 	end
 	local box = trade_site.sandbox(tablex.insertvalues(answers,

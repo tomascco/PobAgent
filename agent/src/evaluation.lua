@@ -211,8 +211,8 @@ local function judge_until_limit(judge, result, request, fetch_more)
 	end
 end
 
--- The last of the searches that the listings came from, or that of the result when there is
--- no listing.
+-- The last of the searches that have any of the listings, or that of the result when there
+-- is no listing.
 local function last_search(result, listings)
 	local last
 	for _, listing in ipairs(listings) do
@@ -226,11 +226,11 @@ end
 -- Judges what trade_search.run() found in the build, for the request of the search.
 -- `fetch_more` is the function that run() returned with the result.
 -- Returns the league, the listings that are not dropped, best first, the `url` of the last
--- search that they came from and the `counts`: how many that search `found`, how many were
--- fetched, how many were dropped by reason and whether the list is `complete`. Or returns nil
--- and the error. Each listing gains `gainPercent`, `changes` and, if there is any, `unmet`.
--- One that was changed before it was judged has what changed in `adjusted`; its `item` is
--- still the one on sale.
+-- search that has any of them and the `counts`: how many that search `found`, how many were
+-- fetched to be judged, how many were dropped by reason and whether the list is `complete`.
+-- Or returns nil and the error. Each listing gains `gainPercent`, `changes` and, if there is
+-- any, `unmet`. One that was changed before it was judged has what changed in `adjusted`; its
+-- `item` is still the one on sale.
 -- With a constraint, the listings that break it are dropped too and others are fetched in
 -- their place. Those over the limit are dropped as `overLimit`, and `searchWarnings` says
 -- when there are fewer because the search has no more.

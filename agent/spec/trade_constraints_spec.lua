@@ -362,6 +362,21 @@ describe("a constrained search", function()
 		assert.is_truthy(output.url:find("/Part$"), output.url)
 	end)
 
+	-- Each search has up to 50 ids, and the site limits how often listings are asked for.
+	it("asks for more listings of only the best incomplete search", function()
+		local nothing = trade_site.found({}, 0)
+		local box = trade_site.sandbox({ trade_site.leagues,
+			trade_site.found_part(trade_site.ids(12), 2000), trade_site.fetched(rings_of({ count = 10 })), nothing,
+			trade_site.found_part({ "best1", "best2" }, 2000), nothing, nothing,
+			trade_site.fetched({ bad("best1"), bad("best2") }) })
+		local output = trade_site.search(box, '"limit": 2, "constraints": "strict"')
+		assert.are.equal(12, output.counts.fetched)
+		assert.are.same({
+			"api/trade2/fetch/" .. table.concat(trade_site.ids(10), ",") .. "?query=Query1",
+			"api/trade2/fetch/best1,best2?query=Query1",
+		}, fetch_paths(box))
+	end)
+
 	it("replaces the listings that do not fit the slot too, and waits when the site limits it", function()
 		local rings = rings_of({ count = 6, [3] = 80 })
 		rings[1] = trade_site.listing("item1", { typeLine = "Amber Amulet" })
