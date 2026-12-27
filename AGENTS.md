@@ -32,6 +32,136 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
   para pastas, caminhos, arquivos e processos, o `xml` do PoB para XML.
 - Submodule num clone novo: `git submodule update --init`.
 
+## Manual: atender o dono com o `pob-agent`
+
+Para quando o dono perguntar do build ou pedir algo do trade. O agente da esteira pula
+esta seção.
+
+### Seu papel
+
+O dono criou a CLI para você **poupar o trabalho intelectual dele**. Ele diz "tenho 1 divine,
+quero DPS"; você decide slots, pesos, tetos de preço e combinações, roda, compara e volta com
+uma recomendação de compra.
+
+- **Descubra antes de perguntar.** Cotação, stats atuais, slots e ids de mods saem da
+  ferramenta. Pergunte só o que muda a busca e só ele sabe, como o orçamento.
+- **Busca real só a pedido.** "Dá para fazer X?" ou "isso cobre Y?" pede uma resposta, não uma
+  busca. No meio de outro trabalho, continue nele.
+- **O build é só lido.** Sem nome no pedido, é o `curses`. Se ele acabou de mexer no build,
+  lembre do Ctrl+S no PoB. Você recomenda; quem compra e equipa é ele.
+
+### Passo a passo
+
+1. **Ponto de partida.** `./pob-agent login --status`: `expired` se renova sozinha; com `none`,
+   peça que ele rode `! ./pob-agent login`. Depois `./pob-agent stats curses`: guarde DPS,
+   Life, TotalEHP, os cinco `*MaximumHitTaken` e as resistências com os `*OverCap`.
+2. **Traduza o pedido** para um JSON por slot (tabelas abaixo). `--query-only` confere o
+   pedido sem rede, em uns 3 s.
+3. **Avise o tamanho** antes de rodar, se passar de uns 3 slots ([Demora](#demora)).
+4. **Rode um slot por vez**, em sequência: cada processo tem o próprio limitador, e dois
+   juntos estouram o limite do site. Guarde cada saída num arquivo temporário e leia com `jq`.
+5. **Confira os candidatos** pelo `changes` de cada um, não só pelo `gainPercent`
+   ([Bom senso](#bom-senso)).
+6. **Responda** no formato de [Resposta](#resposta).
+
+```sh
+echo '{"slot": "Ring 1", "constraints": "cap", "maxPrice": 400,
+       "statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' > "$T/ring1.json"
+./pob-agent trade curses --request "$T/ring1.json" > "$T/ring1.out.json" 2> "$T/ring1.err"
+```
+
+### Do pedido para o JSON
+
+| Ele diz | Use |
+|---|---|
+| "mais DPS" | `statWeights` só com `FullDPS`, e `constraints: "cap"` |
+| "mais dano e defesa", ou nada sobre pesos | sem `statWeights` (FullDPS ×1, TotalEHP ×0,5) |
+| "mais vida", "mais max hit de fogo" | o stat do PoB: `Life`, `FireMaximumHitTaken` |
+| "pode perder defesa", "mantendo as resists" | `constraints: "cap"` |
+| "sem perder defesa no geral" | `constraints: "aggregate"` |
+| "mantendo minhas defesas" | `constraints: "strict"` |
+| "tem que ter X" / "sem X" | `requiredMods` / `blockedMods`, com o id de `./pob-agent mods "<texto>"` |
+| "sem corrompido", "sem mirrored" | `includeCorrupted: false`, `includeMirrored: false` |
+| joia | `jewelType` ou `special`, no slot `Jewel <nó>` |
+
+- **Resistência elemental não baixa.** Defesa pode cair em troca de dano; fogo, frio e raio
+  capados, não. Por isso `cap` é o padrão de todo pedido que não fala de defesa. Ele preserva o **valor de
+  hoje**, inclusive o máximo aumentado por item (fogo a 78% continua a 78%); só o excesso
+  acima do cap é livre. O `cap` deixa cair uma elemental que já está abaixo do cap: quando
+  acontecer, diga quanto e prefira uma alternativa parecida que não a derrube.
+- **Caos é caso especial: pode cair.** Não descarte nem rebaixe um item por isso; só mostre a
+  queda na resposta, como qualquer outro stat.
+- **Orçamento**: `maxPrice` sem `maxPriceType` é o equivalente em exalted, em qualquer moeda.
+  Com `maxPriceType`, só vêm anúncios com preço naquela moeda. Converta o orçamento pela
+  cotação do dia: a razão entre as chaves de `prices` de qualquer anúncio (uma busca com
+  `limit: 1` basta). Se ele disser a cotação, use a dele.
+- Slot, campo ou liga errados: a mensagem de erro lista os válidos.
+
+### Demora
+
+O site limita os pedidos. Cada slot custa 1 busca (até 5, se vier pouco resultado) e 1 fetch a
+cada 10 anúncios; com `constraints`, pode chegar a 5 fetches por slot.
+
+- Um slot com 10 anúncios leva uns 15 s. O build todo, com 50 por slot, leva minutos.
+- Os limites que pesam: 15 buscas por minuto, 60 buscas ou 100 fetches em 5 min, 600 buscas ou
+  1000 fetches em 3 h. Estourar bloqueia por até 1 h.
+
+Num pedido grande, diga antes de rodar: quantas buscas são, a estimativa de tempo e que a causa
+é o limite do site. Ofereça junto a versão menor: menos slots (os mais fracos do build), ou
+`limit` 10 em todos e 50 só nos 2 ou 3 melhores. **Reduza o tamanho da busca, nunca as
+restrições**: resistência elemental continua protegida na versão menor. Se vier `rate_limited`, pare,
+entregue o que já tem e diga quando tentar de novo.
+
+### Orçamento: um item ou vários
+
+Para "o que mais aumenta X com N", compare as duas saídas, e ganha a de maior efeito real:
+
+1. **Um item só**, gastando até o orçamento inteiro.
+2. **Combinação** de itens mais baratos em slots diferentes. Procure também com tetos menores
+   (metade, um quarto): com o teto cheio, os baratos bons ficam fora da lista.
+
+Ganhos de itens diferentes **não se somam**. Antes de recomendar uma combinação, equipe os
+itens juntos numa cópia do build e rode `./pob-agent stats <cópia.xml>`: acrescente cada um em
+`<Items>` como `<Item id="novo">` com o texto do campo `item` (escape `&` e `<`) e aponte para
+ele o `itemId` do `<Slot>` no `ItemSet` ativo; joia vai em `<Sockets>`, como
+`<Socket nodeId="..." itemId="..."/>`. O campo `item` é o texto à venda: se há `adjusted`,
+aplique o anoint e a qualidade na cópia. A restrição vale para o conjunto: confira as
+resistências elementais nesse `stats`, porque dois itens que passam sozinhos podem quebrar o cap juntos.
+
+### Bom senso
+
+- **"O melhor" é o melhor entre os avaliados.** O site devolve até 50 por busca, escolhidos por
+  pesos aproximados. Diga assim.
+- **Qual DPS.** Com `fullDpsSource` igual a `mainSkill`, o número é o da skill principal.
+- **TotalEHP dá saltos**, e Runic Ward o infla. Se ele muda muito e Life e os max hits quase
+  não mudam, confie nestes.
+- **`unmet`**: o build não consegue usar o item sem resolver o atributo ou Spirit que falta.
+  Só recomende com a solução.
+- **`adjusted`**: a conta supõe refazer o anoint e subir a qualidade para 20% (só em item que
+  aceita mudança). Avise que isso custa além do preço.
+- **Sugestão estranha pede explicação.** Se o ganho vem de um mod que não parece da build, como
+  dano de fogo numa skill de caos, descubra o motivo (leech, conversão) e conte, ou desconfie.
+- **Custo-benefício na moeda dele.** Use `gainPer` em exalted ou chaos quando o orçamento é
+  pequeno. Se um item bem mais barato dá quase o mesmo ganho, mostre.
+- **Nada bom é resposta.** Se só vêm ganhos irrisórios ou negativos, diga para guardar o
+  dinheiro, e o que mudaria isso.
+
+### Resposta
+
+Curta, em português, com a recomendação primeiro:
+
+- **O que comprar**: item, slot, preço na moeda do anúncio, vendedor e a `url` da busca.
+- **Quanto ganha**: o DPS antes e depois, e em %.
+- **O que perde, stat por stat**: Life, TotalEHP, max hit de cada tipo e resistências, antes e
+  depois. "Cai um pouco a defesa" não basta. Se nada cai, diga.
+- **Alternativas**: uma ou duas, com o motivo de escolher cada uma (mais barata, mais segura).
+- **Ressalvas** que mudam a decisão, inclusive o que ficou sem buscar.
+
+Detalhes de campos, saída e códigos de erro: [CLI](okf/design/cli-first.md),
+[padrões da busca](okf/design/trade-search-defaults.md),
+[restrições](okf/design/defense-constraints.md) e
+[limites conhecidos do PoB](okf/pob/trade-pipeline.md).
+
 ## Esteira
 
 Este repo é implementado pela esteira do `control-plane`

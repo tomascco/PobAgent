@@ -7,6 +7,9 @@
   ([pedido](design/trade-search-defaults.md)). Contorna três defeitos do PoB, em
   [joias especiais](pob/trade-pipeline.md) e na [calculadora](pob/misc-calculator.md), onde
   fica também o limite ao trocar uma joia Timeless. Testado só com respostas falsas.
+- O `AGENTS.md` ganha o manual de uso da CLI: papel do Claude, tradução do pedido, demora,
+  orçamento e formato da resposta. Sem menção a defesa, a restrição padrão passa a ser `cap`
+  ([restrições](design/defense-constraints.md)).
 
 # 2026-12-26
 

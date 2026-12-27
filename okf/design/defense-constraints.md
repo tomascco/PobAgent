@@ -3,7 +3,7 @@ type: Decision
 title: Restrições de defesa sobre os stats finais do build
 description: Pedidos como "mantendo minhas defesas" viram restrições sobre os stats finais do build, em três modos, e descartam anúncios depois da avaliação.
 tags: [trade, constraints]
-timestamp: 2026-12-26T00:00:00Z
+timestamp: 2026-12-27T00:00:00Z
 ---
 
 # Contexto
@@ -18,7 +18,9 @@ As restrições valem para os **stats finais do build** depois de equipar o anú
 não para os mods do item. Um anel com 15% de fogo e 15% em todas as elementais
 substitui um com 30% de fogo, se o total final não cair.
 
-Três modos; o Claude escolhe pelo pedido e **pergunta quando for ambíguo**:
+Três modos; o Claude escolhe pelo pedido. Quando ele não fala de defesa, vale o `cap`
+(decisão do dono, 2026-12-27): a defesa pode cair em troca de dano, as resistências
+elementais não. A de caos também pode cair.
 
 | Modo | Regra | Exemplo de pedido |
 |------|-------|-------------------|
