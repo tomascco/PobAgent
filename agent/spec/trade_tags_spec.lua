@@ -35,17 +35,27 @@ local rolled = {
 	ring("with life", { mana, rolled_mod("+60 to maximum Life", 3299347043, "Medved's", 65) }),
 	ring("with armour", { mana, rolled_mod("20% increased Armour", 1062208444, "Medved's", 65) }),
 	ring("alone", { mana }),
+	-- PoB has mods with only the first line and one with both, and none of this level.
+	ring("hybrid", {
+		rolled_mod("+1 to Level of all [Melee] Skills", 9187492, "of Dueling", 30),
+		rolled_mod("+11% to [Quality] of all Skills", 3655769732, "of Dueling", 30),
+	}),
 	ring("two affixes", { two_affixes }),
 	ring("unmatched", {
 		rolled_mod("+50 to maximum Life", 3299347043, "of Nothing", 54), rolled_mod("+5 to Spirit", 1, "Virile", 54),
 		{ description = "+30 to maximum Mana" }, rolled_mod("+3 to Level of all Minion Skills", 1), without_mods,
+	}),
+	-- PoB has mods with these hashes and an empty affix name, of unique items and of corruption.
+	ring("unnamed", {
+		rolled_mod("+50 to maximum Life", 3299347043), rolled_mod("20% increased Armour", 1062208444, "", 1),
 	}),
 }
 local others = {
 	trade_site.listing("unique", { rarity = "Unique", implicitMods = {},
 		explicitMods = { rolled_mod("+50 to maximum Life", 3299347043) } }),
 	trade_site.listing("marked", {
-		implicitMods = { implicit_mod("+25% to [Resistances|Cold Resistance]", 4220027924) },
+		implicitMods = { implicit_mod(
+			"+25% to [Resistances|Cold Resistance]\n+26% to [Resistances|Cold Resistance]", 4220027924) },
 		enchantMods = { rolled_mod("+20 to maximum Life", 3299347043, "Virile", 54) },
 		runeMods = { rolled_mod("+21 to maximum Life\n+22 to maximum Life", 3299347043, "Virile", 54) },
 		explicitMods = {
@@ -114,8 +124,14 @@ describe("the text of a listing", function()
 			mods_of("two affixes"))
 	end)
 
-	it("has the tags of the mods of a unique item, which have no affix name", function()
-		assert.are.equal("{tags:resource,life}+50 to maximum Life", mods_of("unique"))
+	it("has the tags of the mod with the most lines on the item when others have only some of them", function()
+		assert.are.equal("{tags:attack,gem}+1 to Level of all Melee Skills", mods_of("hybrid"):match("^[^\n]*"))
+	end)
+
+	it("has no tags for an explicit mod without an affix name, and the listing is judged", function()
+		assert.are.equal("+50 to maximum Life\n20% increased Armour", mods_of("unnamed"))
+		assert.are.equal("+50 to maximum Life", mods_of("unique"))
+		assert.is_number(listings.unique.gainPercent)
 	end)
 
 	it("has no tags for a mod that matches nothing, and the listing is judged", function()
@@ -124,15 +140,16 @@ describe("the text of a listing", function()
 		assert.is_number(listings.unmatched.gainPercent)
 	end)
 
-	it("keeps the marks of a mod, and tags no enchantment and no rune", function()
+	it("keeps the marks of a mod, tags each of its lines, and tags no enchantment and no rune", function()
 		assert.are.equal(table.concat({
 			"{enchant}+20 to maximum Life",
 			"{enchant}{rune}+21 to maximum Life",
 			"+22 to maximum Life",
 			"{tags:cold_resistance,elemental_resistance,elemental,cold,resistance}+25% to Cold Resistance",
+			"{tags:cold_resistance,elemental_resistance,elemental,cold,resistance}+26% to Cold Resistance",
 			"{tags:resource,life}{fractured}+23 to maximum Life",
 			"{tags:resource,life}{desecrated}+24 to maximum Life",
-			"+25 to maximum Life",
+			"{tags:resource,life}+25 to maximum Life",
 			"{tags:resource,life}{crafted}+26 to maximum Life",
 		}, "\n"), mods_of("marked"))
 	end)

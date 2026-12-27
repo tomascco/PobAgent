@@ -92,17 +92,12 @@ end, {
 	"spear", "staff", "sword", "talisman", "targe", "towershield", "traptool", "wand",
 })
 
--- The files with the mods that an item can have as explicit ones. Those of unique items have an
--- empty affix name.
-local affix_files = { "ModItemExclusive" }
-for _, source in ipairs(rolled_mods) do
-	table.insert(affix_files, source.file)
-end
-
 -- The PoB data files that the functions below need, for loader.data().
-mod_sources.files = { "ModRunes" }
+mod_sources.files = { "ModItemExclusive", "ModRunes" }
 tablex.insertvalues(mod_sources.files, base_files)
-tablex.insertvalues(mod_sources.files, affix_files)
+for _, source in ipairs(rolled_mods) do
+	table.insert(mod_sources.files, source.file)
+end
 
 -- A mod rolls on a base when the first of its weight keys that the base has as
 -- a tag has a weight above zero.
@@ -213,11 +208,11 @@ function mod_sources.each(data, add)
 	each_rune(data, add)
 end
 
--- Calls add(mod) for each mod with trade hashes that a base rolls or a unique item has. `data`
--- holds the files, by name.
+-- Calls add(mod) for each mod with trade hashes that bases roll. `data` holds the files, by
+-- name.
 function mod_sources.each_affix(data, add)
-	for _, file in ipairs(affix_files) do
-		for _, mod in pairs(data[file]) do
+	for _, source in ipairs(rolled_mods) do
+		for _, mod in pairs(data[source.file]) do
 			if mod.tradeHashes then
 				add(mod)
 			end

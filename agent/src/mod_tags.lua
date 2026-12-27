@@ -33,21 +33,21 @@ local function hash_of(site_mod)
 end
 
 -- The affixes that a mod of the item is from, more than one when they have the same stat: each
--- with its `name`, its `level`, if known, and the stat `hash` of the mod.
+-- with its `name`, its `level` and the stat `hash` of the mod. One without a name is left out:
+-- PoB has many mods with an empty name, and nothing says which of them it is.
 local function affixes_of(site_mod)
 	local hash = hash_of(site_mod)
 	if not hash or not json.is_array(site_mod.mods) then
 		return {}
 	end
-	return tablex.imap(function(affix)
-		local level = tonumber(affix.level)
-		if type(affix.name) ~= "string" then
-			-- The mods of unique items have no name, which PoB writes as an empty one.
-			return { hash = hash, name = "", level = level }
+	local affixes = {}
+	for _, affix in ipairs(site_mod.mods) do
+		if type(affix.name) == "string" and affix.name ~= "" then
+			-- The site leaves the level out when it is 1.
+			affixes[#affixes + 1] = { hash = hash, name = affix.name, level = tonumber(affix.level) or 1 }
 		end
-		-- The site leaves the level out when it is 1.
-		return { hash = hash, name = affix.name, level = level or 1 }
-	end, site_mod.mods)
+	end
+	return affixes
 end
 
 -- The stat hashes that the item has from the affixes of each name, as a set.
@@ -68,6 +68,18 @@ local function narrow(mods, test)
 	return #passed > 0 and passed or mods
 end
 
+-- How many stats a mod has, or 0 when one of them is not in the set of hashes.
+local function count_stats(mod, hashes)
+	local count = 0
+	for hash in pairs(mod.tradeHashes) do
+		if not hashes[hash] then
+			return 0
+		end
+		count = count + 1
+	end
+	return count
+end
+
 -- The tags that all of the lists have.
 local function shared_tags(lists)
 	return tablex.filter(lists[1] or {}, function(tag)
@@ -78,17 +90,22 @@ local function shared_tags(lists)
 end
 
 -- The tags of PoB's mod for the affix. Some mods have the same hash and name: the level tells
--- them apart, or else their other stats, which have to be on the item. When neither does, only
--- the tags that all of them have are certain.
+-- them apart, or else their other stats, which have to be on the item: a mod with more of them
+-- wins over one with only some. When neither does, only the tags that all of them have are
+-- certain.
 local function affix_tags(index, affix, item_hashes)
 	local mods = index[key_of(affix.hash, affix.name)] or {}
 	mods = narrow(mods, function(mod)
 		return mod.level == affix.level
 	end)
-	mods = narrow(mods, function(mod)
-		return tablex.find_if(tablex.keys(mod.tradeHashes), function(hash)
-			return not item_hashes[affix.name][hash]
-		end) == nil
+	local hashes = item_hashes[affix.name]
+	-- Stays 0, and keeps all of them, when no mod has all of its stats on the item.
+	local most = 0
+	for _, mod in ipairs(mods) do
+		most = math.max(most, count_stats(mod, hashes))
+	end
+	mods = tablex.filter(mods, function(mod)
+		return count_stats(mod, hashes) == most
 	end)
 	return shared_tags(tablex.imap(function(mod)
 		return mod.modTags
@@ -148,10 +165,14 @@ function mod_tags.writer(mod_files)
 		local function write(site_mods, tags_of)
 			for _, site_mod in ipairs(site_mods or {}) do
 				local tags = tags_of(site_mod)
+				local next_position = position + count_lines({ site_mod })
 				if #tags > 0 then
-					lines[position] = "{tags:" .. table.concat(tags, ",") .. "}" .. lines[position]
+					-- PoB reads each line of a mod as a mod of its own.
+					for line = position, next_position - 1 do
+						lines[line] = "{tags:" .. table.concat(tags, ",") .. "}" .. lines[line]
+					end
 				end
-				position = position + count_lines({ site_mod })
+				position = next_position
 			end
 		end
 		write(item.implicitMods, function(site_mod)
