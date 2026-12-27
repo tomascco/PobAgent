@@ -100,6 +100,14 @@ mercados entre essas moedas em três ligas.
 
 - O JSON do fetch vira texto de item do PoB (`TradeQueryRequests.lua`), depois
   `FilterToSafeItems`, `NormaliseQuality` e cópia ou remoção de augment/anoint.
+- A ferramenta não usa as duas funções do PoB que mudam o item; faz a mudança em
+  `agent/src/adjustment.lua` ([regra](../design/trade-search-defaults.md)):
+  - `NormaliseQuality` também muda sanctified e frascos, sobe para a qualidade padrão das
+    opções do PoB, e na primeira chamada só troca a qualidade ausente por 0.
+  - `CopyAnointsAndAugments` copia todos os encantamentos do item equipado, inclusive os de
+    corrupção, e com `overwrite` apaga o anoint do anúncio se o equipado não tem nenhum.
+- A conversão ignora a qualidade de catalisador (`Quality (Cold Modifiers)`): o anel ou
+  amuleto é avaliado pelos valores que estão no texto do site.
 - `GetResultEvaluation` calcula cada um com `calcFunc({repSlotName, repItem})` e
   devolve o ganho ponderado e o % por stat.
 - Ordenações: StatValue, StatValue − 0,1·log10(preço em divine), preço, peso.

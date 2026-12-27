@@ -28,7 +28,9 @@
   deixam de ser atendidos ([CLI](design/cli-first.md),
   [calculadora](pob/misc-calculator.md)). O dono decidiu que o anúncio conta com o anoint
   atual e 20% de qualidade quando ainda aceita mudança
-  ([saída da busca](design/trade-search-defaults.md)); falta o código.
+  ([saída da busca](design/trade-search-defaults.md)).
+- Essa regra entra no código, e o campo `adjusted` diz o que mudou em cada anúncio
+  ([CLI](design/cli-first.md)).
 
 # 2026-12-20
 

@@ -97,6 +97,10 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   - `unmet`: o que o build deixa de atender com o item, entre `Spirit`, `Strength`,
     `Dexterity` e `Intelligence`. Só aparece quando há algum, e o que já faltava antes da
     troca não conta.
+  - `adjusted`: o que mudou no item antes de avaliar
+    ([regra](trade-search-defaults.md)): `anoint`, a lista das passivas copiadas, e
+    `quality`, com `before` e `after`. Cada um só aparece se mudou, e o campo inteiro falta
+    quando nada mudou. O texto em `item` continua sendo o do item à venda.
 
   `constraints` é validado mas ainda não tem efeito.
   Com `--query-only`, imprime a query sem usar a rede nem o login: `{"build", "slot",
