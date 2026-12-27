@@ -1,7 +1,7 @@
 -- Changes PoB's item of a listing as the owner does after buying it, so that it is judged
 -- as it will be worn. PoB's own functions for this do not fit: NormaliseQuality changes
--- sanctified items and leaves at 0% those sold without a quality, and
--- CopyAnointsAndAugments copies every enchantment, also those of a corruption, and erases
+-- sanctified items and flasks, and raises to the default quality set in PoB's options, not
+-- always 20%; CopyAnointsAndAugments copies every enchantment, also those of a corruption, and erases
 -- the listing's when the equipped item has none.
 local tablex = require("pl.tablex")
 
