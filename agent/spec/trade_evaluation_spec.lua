@@ -265,7 +265,8 @@ describe("a listing", function()
 			trade_site.listing("helmet", { typeLine = "Iron Crown" }),
 		})
 		local output = output_of(search_all({ { box } })[1])
-		assert.are.same({ found = 50, fetched = 4, dropped = { unparsed = 1, wrongSlot = 2 } }, output.counts)
+		assert.are.same({ found = 50, fetched = 4, complete = true,
+			dropped = { unparsed = 1, wrongSlot = 2 } }, output.counts)
 		assert.are.equal(1, #output.listings)
 		assert.are.equal("Seller of ring", output.listings[1].seller)
 	end)

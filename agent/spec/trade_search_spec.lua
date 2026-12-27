@@ -8,6 +8,7 @@ local decode, error_of, assert_near = support.decode, support.error_of, support.
 local access_token, refresh_token = trade_site.access_token, trade_site.refresh_token
 local answer, leagues, recorded_box = trade_site.answer, trade_site.leagues, trade_site.recorded_box
 local ids, found, listing, fetched = trade_site.ids, trade_site.found, trade_site.listing, trade_site.fetched
+local found_part = trade_site.found_part
 local sandbox, search_all, search = trade_site.sandbox, trade_site.search_all, trade_site.search
 local output_of, paths = trade_site.output_of, trade_site.paths
 
@@ -15,10 +16,11 @@ after_each(support.clean_up)
 
 local search_path = "api/trade2/search/poe2/Rise%20of%20Tests"
 
--- The counts of a search whose listings all fit the slot.
-local function assert_counts(found_count, fetched_count, counts)
+-- The counts of a search whose listings all fit the slot. The list is complete unless
+-- `complete` is false.
+local function assert_counts(found_count, fetched_count, counts, complete)
 	assert.are.same({
-		found = found_count, fetched = fetched_count, dropped = { unparsed = 0, wrongSlot = 0 },
+		found = found_count, fetched = fetched_count, complete = complete ~= false, dropped = { unparsed = 0, wrongSlot = 0 },
 	}, counts)
 end
 
@@ -91,6 +93,8 @@ describe("pob-agent trade", function()
 			end
 		end
 		assert.are.equal(2000, ring.counts.found)
+		assert.are.same({ false, false, true },
+			{ ring.counts.complete, weapon.counts.complete, corrupted.counts.complete })
 		assert.are.same({ amount = 625, currency = "divine" }, listing_of(ring, "\nArmageddon Band\nGold Ring\n").price)
 		assert.are.equal("Weapon 1", weapon.slot)
 		assert.are.same({ amount = 125, currency = "perfect-chaos-orb" },
@@ -157,17 +161,123 @@ describe("pob-agent trade", function()
 		assert.is_truthy(output.url:find("/Second$"), output.url)
 	end)
 
-	it("raises the minimum weight and searches again when it finds too many", function()
-		local box = sandbox({ leagues, found(ids(100), 10000, "First"), fetched(ids(10)),
-			found(ids(40, "best"), nil, "Second"), fetched(ids(10, "best")) })
+	-- The listings with those weights in the query, by the id "<prefix><weight>".
+	local function weighing(prefix, weights)
+		return tablex.imap(function(weight)
+			return listing(prefix .. weight, { pseudoMods = { { description = "Sum: " .. weight } } })
+		end, weights)
+	end
+
+	local function ids_of(listings)
+		return tablex.imap(function(item)
+			return item.id
+		end, listings)
+	end
+
+	local function sorted_sellers(output)
+		local sellers = tablex.imap(function(item)
+			return (item.seller:gsub("^Seller of ", ""))
+		end, output.listings)
+		table.sort(sellers)
+		return sellers
+	end
+
+	it("raises the minimum weight while the site says that the list is incomplete, whatever it counts", function()
+		local first, second = weighing("a", { 900, 400 }), weighing("b", { 1200 })
+		local box = sandbox({ leagues, found_part(ids_of(first), 700, "First"), fetched(first),
+			found_part(ids_of(second), 2000, "Second"), fetched(second),
+			found(ids(40, "best"), nil, "Third"), fetched(ids(10, "best")) })
 		local output = search(box)
 		local sent = minimums(box)
-		assert.are.equal(2, #sent)
-		-- 90.5 is the weight of the first listing.
-		assert_near((sent[1] + 90.5) / 2, sent[2])
+		assert.are.equal(3, #sent)
+		-- Halfway to the best listing of each answer.
+		assert_near((sent[1] + 900) / 2, sent[2])
+		assert_near((sent[2] + 1200) / 2, sent[3])
 		assert_counts(40, 10, output.counts)
 		assert.are.equal("Seller of best1", output.listings[1].seller)
-		assert.is_truthy(output.url:find("/Second$"), output.url)
+		assert.is_truthy(output.url:find("/Third$"), output.url)
+	end)
+
+	it("takes a complete list of any size as it is", function()
+		local box = sandbox({ leagues, found(ids(50), 10000), fetched(ids(10)) })
+		assert_counts(10000, 10, search(box).counts)
+		assert.are.equal(1, #minimums(box))
+	end)
+
+	it("does not go back to a minimum that is known to be incomplete", function()
+		local part = weighing("a", { 900 })
+		local raised = sandbox({ leagues, found_part(ids_of(part), 2000), fetched(part), found(ids(3), nil, "Second"),
+			found_part(ids_of(part), 2000), found(ids(12), nil, "Fourth"), fetched(ids(10)) })
+		local lowered = sandbox({ leagues, found(ids(3)), found_part(ids_of(part), 2000), found(ids(12)),
+			fetched(ids(10)) })
+		local results = search_all({ { raised }, { lowered } })
+
+		local sent = minimums(raised)
+		assert.are.equal(4, #sent)
+		assert_near((sent[1] + sent[2]) / 2, sent[3])
+		assert_near((sent[3] + sent[2]) / 2, sent[4])
+		assert_counts(12, 10, output_of(results[1]).counts)
+
+		sent = minimums(lowered)
+		assert.are.equal(3, #sent)
+		assert_near(sent[1] / 2, sent[2])
+		assert_near((sent[1] + sent[2]) / 2, sent[3])
+		assert_counts(12, 10, output_of(results[2]).counts)
+	end)
+
+	it("stops after 5 searches with the best listings of all of them, each one once", function()
+		local first = weighing("a", { 1000, 300 })
+		local last = weighing("b", { 990, 980 })
+		local box = sandbox({ leagues,
+			found_part(ids_of(first), 2000, "First"), fetched(first),
+			found_part({ "a1000" }, 2000, "Second"),
+			found_part({ "a1000" }, 2000, "Third"),
+			found_part({ "a1000" }, 2000, "Fourth"),
+			found_part({ "a1000", "b990", "b980" }, 1999, "Fifth"), fetched(last) })
+		local output = search(box, '"limit": 3')
+		assert.are.equal(5, #minimums(box))
+		assert.are.same({ "a1000", "b980", "b990" }, sorted_sellers(output))
+		assert_counts(1999, 3, output.counts, false)
+		assert.is_truthy(output.url:find("/Fifth$"), output.url)
+	end)
+
+	it("prefers what an earlier search found when it weighs more than what the last one did", function()
+		local first, last = weighing("a", { 1000, 300 }), weighing("b", { 700, 600 })
+		local part = found_part({ "a1000" }, 2000)
+		local box = sandbox({ leagues, found_part(ids_of(first), 2000), fetched(first), part, part, part,
+			found_part(ids_of(last), 2000, "Fifth"), fetched(last) })
+		assert.are.same({ "a1000", "b700" }, sorted_sellers(search(box, '"limit": 2')))
+	end)
+
+	it("completes a list with too few with the best of the incomplete ones, and says so", function()
+		local part, few = weighing("a", { 900, 500, 400 }), weighing("b", { 800 })
+		local box = sandbox({ leagues, found_part(ids_of(part), 2000, "First"), fetched(part),
+			found({ "a900", "b800" }, nil, "Second"), found({ "a900", "b800" }, nil, "Third"),
+			found({ "a900", "b800" }, nil, "Fourth"), found({ "a900", "b800" }, nil, "Fifth"), fetched(few) })
+		local output = search(box, '"limit": 3')
+		assert.are.equal(5, #minimums(box))
+		assert.are.same({ "a500", "a900", "b800" }, sorted_sellers(output))
+		assert_counts(2, 3, output.counts, false)
+		assert.is_truthy(output.url:find("/Fifth$"), output.url)
+	end)
+
+	it("links to the last search that has a listing of the output", function()
+		local nothing = found({}, 0, "Empty")
+		local box = sandbox({ leagues, found(ids(3), nil, "First"), nothing, nothing, nothing, nothing, fetched(ids(3)) })
+		local output = search(box)
+		assert_counts(3, 3, output.counts)
+		assert.is_truthy(output.url:find("/First$"), output.url)
+	end)
+
+	it("never searches for a radius jewel from a minimum of zero", function()
+		local nothing = found({}, 0)
+		local box = sandbox({ leagues, nothing, nothing, nothing, nothing, nothing })
+		search(box, '"slot": "Jewel 61419", "jewelType": "Radius"')
+		local sent = minimums(box)
+		assert.are.equal(5, #sent)
+		for _, minimum in ipairs(sent) do
+			assert.is_true(minimum > 0)
+		end
 	end)
 
 	it("prints an empty list when nothing is found", function()
@@ -192,12 +302,12 @@ describe("pob-agent trade", function()
 		end
 		local replaced = sandbox({ leagues, found(ids(5)), gone_and("item2"), fetched({ "item3" }) })
 		local ran_out = sandbox({ leagues, found(ids(2)), gone_and("item2") })
-		local too_many = sandbox({ leagues, found(ids(100), 10000), gone_and(), fetched({ "item2" }),
-			found(ids(40, "best")), fetched({ "best1" }) })
+		local all_gone = sandbox({ leagues, found_part(ids(2), 2000), gone_and(), found(ids(40, "best")),
+			fetched({ "best1" }) })
 		local results = search_all({
 			{ replaced, fields = '"limit": 2' },
 			{ ran_out, fields = '"limit": 2' },
-			{ too_many, fields = '"limit": 1' },
+			{ all_gone, fields = '"limit": 1' },
 		})
 		local function sellers(result)
 			return tablex.imap(function(item)
@@ -209,6 +319,9 @@ describe("pob-agent trade", function()
 		assert.are.same({ "Seller of item2" }, sellers(results[2]))
 		assert_counts(2, 1, output_of(results[2]).counts)
 		assert.are.same({ "Seller of best1" }, sellers(results[3]))
+		-- With no listing to tell how far to go, the minimum still rises.
+		local sent = minimums(all_gone)
+		assert.is_true(sent[2] > sent[1])
 	end)
 end)
 
@@ -270,18 +383,6 @@ describe("the session of the search", function()
 	end)
 end)
 
--- For LUA_INIT, in tests about something other than how long a wait takes: a sleep moves
--- the clock of the process instead.
-local skip_waits = [[
-	local time, skipped = os.time, 0
-	os.time = function(date)
-		return date and time(date) or time() + skipped
-	end
-	require("socket").sleep = function(seconds)
-		skipped = skipped + seconds
-	end
-]]
-
 describe("a failure of the search", function()
 	it("has a code for the network, for the site and for an answer that is not the expected one", function()
 		local cases = {
@@ -315,7 +416,7 @@ describe("a failure of the search", function()
 	it("gives up when the site keeps answering that there are too many requests", function()
 		local refused = answer("{}", 429, { "Retry-After: 0" })
 		local box = sandbox({ refused, refused, refused, refused, refused })
-		box.env.LUA_INIT = skip_waits
+		box.env.LUA_INIT = trade_site.skip_waits
 		assert.are.equal("rate_limited", error_of(search_all({ { box } })[1]).code)
 		assert.are.equal(5, #paths(box))
 	end)

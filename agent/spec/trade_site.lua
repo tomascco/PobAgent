@@ -46,6 +46,12 @@ function trade_site.found(list, total, id)
 		result = setmetatable(list, { __jsontype = "array" }) })
 end
 
+-- The same for a search that matched more than the site counts: some listings are missing.
+function trade_site.found_part(list, total, id)
+	return trade_site.answer({ id = id or "Query1", total = total, inexact = true,
+		result = setmetatable(list, { __jsontype = "array" }) })
+end
+
 -- A listing as the site gives it, of a ring. `item` replaces some of the item's fields, and
 -- `price` those of the price.
 function trade_site.listing(id, item, price)
@@ -99,11 +105,32 @@ function trade_site.sandbox(answers, seconds)
 	}
 end
 
--- The sandbox of a recorded search.
+-- For LUA_INIT, in tests about something other than how long a wait takes: a sleep moves
+-- the clock of the process instead.
+trade_site.skip_waits = [[
+	local time, skipped = os.time, 0
+	os.time = function(date)
+		return date and time(date) or time() + skipped
+	end
+	require("socket").sleep = function(seconds)
+		skipped = skipped + seconds
+	end
+]]
+
+-- The sandbox of a recorded search. One with an incomplete answer is repeated, and gets the
+-- same answer each time.
 function trade_site.recorded_box(name)
-	return trade_site.sandbox({ trade_site.recorded("leagues"), trade_site.recorded(name .. "-search"),
-		trade_site.recorded(name .. "-fetch"), trade_site.recorded("currency-names"),
-		trade_site.recorded("exchange-rates") })
+	local search = trade_site.recorded(name .. "-search")
+	local answers = { trade_site.recorded("leagues"), search, trade_site.recorded(name .. "-fetch") }
+	if search.response:find('"inexact":true', 1, true) then
+		for _ = 2, 5 do
+			answers[#answers + 1] = trade_site.recorded(name .. "-search")
+		end
+	end
+	local box = trade_site.sandbox(tablex.insertvalues(answers,
+		{ trade_site.recorded("currency-names"), trade_site.recorded("exchange-rates") }))
+	box.env.LUA_INIT = trade_site.skip_waits
+	return box
 end
 
 -- The sandbox of a search that finds the listings and nothing else.

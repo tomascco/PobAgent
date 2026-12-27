@@ -271,6 +271,35 @@ describe("pob-agent trade --query-only", function()
 		assert.is_true(minimum(with) > minimum(without) + 1)
 	end)
 
+	-- PoB asks for half of the score of the current item, and so for nothing in an empty slot.
+	it("starts from what the two best mods add up to, or from PoB's own minimum when it is higher", function()
+		local jewelled = support.with_jewel("61419",
+			"Rarity: Rare\nDoom Eye\nEmerald\nImplicits: 0\n+500 to maximum Life")
+		local damage = '{"slot": "Jewel 61419", "statWeights": [{"stat": "FullDPS", "weightMult": %d}], %s}'
+		local life = '{"slot": "Jewel 61419", "jewelType": "Base", "statWeights": [{"stat": "Life", "weightMult": 1}]}'
+		local base, scaled, radius, special, empty, filled = unpack(tablex.imap(function(output)
+			return { minimum = output.query.stats[1].value.min,
+				best = output.mods[1].contribution + output.mods[2].contribution }
+		end, generate_all({
+			{ damage:format(1, '"jewelType": "Base"') },
+			{ damage:format(10, '"jewelType": "Base"') },
+			{ damage:format(1, '"jewelType": "Radius"') },
+			{ damage:format(1, '"special": {"itemName": "Heart of the Well"}') },
+			{ life },
+			{ life, jewelled },
+		})))
+		for _, start in ipairs({ base, scaled, radius, special, empty }) do
+			assert.is_true(start.minimum > 0)
+			support.assert_near(start.best, start.minimum)
+		end
+		-- On the real site 45 is too low for this search, and 60 is enough.
+		assert.is_true(base.minimum > 60 and base.minimum < 75, base.minimum)
+		support.assert_near(base.minimum * 10, scaled.minimum)
+		-- The half that PoB asks for alone.
+		support.assert_near(90.15594541910332, filled.minimum)
+		assert.is_true(filled.minimum > filled.best)
+	end)
+
 	it("generates a query for every other equipment slot, also when it is empty", function()
 		local empty = support.replace(support.fixture_xml, 'itemId="5" itemPbURL="" name="Helmet"',
 			'itemId="0" itemPbURL="" name="Helmet"')

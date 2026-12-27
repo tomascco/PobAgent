@@ -300,7 +300,7 @@ describe("a constrained search", function()
 
 		local output = output_of(results[1])
 		assert.are.same({ "item12", "item15", "item1" }, sellers(output))
-		assert.are.same({ found = 500, fetched = 23,
+		assert.are.same({ found = 500, fetched = 23, complete = true,
 			dropped = { unparsed = 0, wrongSlot = 0, constraint = 20, overLimit = 0 } }, output.counts)
 		assert.is_nil(output.searchWarnings)
 		assert.are.same({
@@ -312,7 +312,7 @@ describe("a constrained search", function()
 		-- Of those left over the limit, the best are printed.
 		output = output_of(results[2])
 		assert.are.same({ "item5", "item6" }, sellers(output))
-		assert.are.same({ found = 500, fetched = 12,
+		assert.are.same({ found = 500, fetched = 12, complete = true,
 			dropped = { unparsed = 0, wrongSlot = 0, constraint = 9, overLimit = 1 } }, output.counts)
 	end)
 
@@ -348,6 +348,20 @@ describe("a constrained search", function()
 		assert.is_nil(outputs[4].searchWarnings)
 	end)
 
+	it("goes on to the incomplete searches, and links to the last one with a listing that is left", function()
+		local part, few = rings_of({ count = 14, [13] = 80 }), { bad("few1") }
+		local part_ids = trade_site.ids(14)
+		local found_few = trade_site.found({ "few1" }, nil, "Few")
+		local box = trade_site.sandbox({ trade_site.leagues, trade_site.found_part(part_ids, 2000, "Part"),
+			trade_site.fetched(tablex.sub(part, 1, 10)), found_few, found_few, found_few, found_few,
+			trade_site.fetched(few), trade_site.fetched(tablex.sub(part, 11, 14)) })
+		local output = trade_site.search(box, '"limit": 2, "constraints": "strict"')
+		assert.are.same({ "item13" }, sellers(output))
+		assert.are.same({ found = 2000, fetched = 15, complete = false,
+			dropped = { unparsed = 0, wrongSlot = 0, constraint = 14, overLimit = 0 } }, output.counts)
+		assert.is_truthy(output.url:find("/Part$"), output.url)
+	end)
+
 	it("replaces the listings that do not fit the slot too, and waits when the site limits it", function()
 		local rings = rings_of({ count = 6, [3] = 80 })
 		rings[1] = trade_site.listing("item1", { typeLine = "Amber Amulet" })
@@ -370,7 +384,8 @@ describe("a constrained search", function()
 		local box = trade_site.sandbox(answers_for(rings, { 3 }))
 		local output = trade_site.search(box, '"limit": 3')
 		assert.are.equal(2, #output.listings)
-		assert.are.same({ found = 500, fetched = 3, dropped = { unparsed = 0, wrongSlot = 1 } }, output.counts)
+		assert.are.same({ found = 500, fetched = 3, complete = true,
+			dropped = { unparsed = 0, wrongSlot = 1 } }, output.counts)
 		assert.is_nil(output.searchWarnings)
 		assert.are.equal(1, #fetch_paths(box))
 	end)
