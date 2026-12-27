@@ -106,6 +106,14 @@ function trade_site.recorded_box(name)
 		trade_site.recorded("exchange-rates") })
 end
 
+-- The sandbox of a search that finds the listings and nothing else.
+function trade_site.handmade_box(listings)
+	local list = trade_site.found(tablex.imap(function(listing)
+		return listing.id
+	end, listings), 50)
+	return trade_site.sandbox({ trade_site.leagues, list, trade_site.fetched(listings) })
+end
+
 -- Runs one search per case, `{ box, fields = , build = }`: `fields` is the rest of the
 -- request, as JSON text, and may name another slot; `build` is the fixture unless given.
 -- `exe` is another executable to run. No run may show the token.
@@ -137,6 +145,15 @@ end
 function trade_site.search(box, fields)
 	local result = trade_site.search_all({ { box, fields = fields } })[1]
 	return trade_site.output_of(result), result.stderr
+end
+
+-- The listings of an output by the id they were made with.
+function trade_site.by_seller(output)
+	local list = {}
+	for _, listing in ipairs(output.listings) do
+		list[listing.seller:match("^Seller of (.*)$")] = listing
+	end
+	return list
 end
 
 -- The addresses asked for, without the site's.
