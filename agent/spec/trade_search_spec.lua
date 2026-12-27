@@ -53,12 +53,15 @@ describe("pob-agent trade", function()
 			"api/trade2/data/leagues",
 			search_path,
 			"api/trade2/fetch/" .. table.concat(ids(10), ",") .. "?query=Query1",
+			-- For the exchange rates, which this site does not give.
+			"api/trade2/data/static",
 		}, paths(box))
 		local requests = box.curl.requests()
 		local sent = decode(requests[2].options["data-raw"])
 		assert.are.same({ ["statgroup.0"] = "desc" }, sent.sort)
 		assert.are.equal("accessory.ring", sent.query.filters.type_filters.filters.category.option)
-		for _, request in ipairs(requests) do
+		for index = 1, 3 do
+			local request = requests[index]
 			assert.is_truthy(request.configuration:find('"Authorization: Bearer ' .. access_token .. '"', 1, true))
 			assert.is_truthy(request.options["user-agent"]:match("^Path of Building/"))
 		end
@@ -178,7 +181,7 @@ describe("pob-agent trade", function()
 	it("does not search again when it finds exactly as many as the limit", function()
 		local box = sandbox({ leagues, found(ids(3)), fetched(ids(3)) })
 		assert_counts(3, 3, search(box, '"limit": 3').counts)
-		assert.are.equal(3, #paths(box))
+		assert.are.equal(1, #minimums(box))
 	end)
 
 	it("takes the next listings in place of those gone since the search", function()
