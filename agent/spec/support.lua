@@ -141,6 +141,13 @@ function support.temp_dir(finally)
 	return temp
 end
 
+-- The path of a new build file with the text, removed by support.clean_up.
+function support.build_file(text)
+	local target = support.temp_dir(support.on_cleanup) .. "/build.xml"
+	support.write(target, text)
+	return target
+end
+
 -- Removes a temporary folder, including the parts a test made read-only.
 function support.remove(folder)
 	os.execute("chmod -R u+w " .. support.quote(folder) .. " 2>/dev/null; rm -rf " .. support.quote(folder))

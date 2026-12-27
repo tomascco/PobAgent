@@ -5,16 +5,9 @@ local support = require("support")
 local trade_site = require("trade_site")
 local recorded_box, search_all, output_of = trade_site.recorded_box, trade_site.search_all, trade_site.output_of
 local handmade_box, by_seller = trade_site.handmade_box, trade_site.by_seller
-local near, assert_near = support.near, support.assert_near
+local near, assert_near, build_file = support.near, support.assert_near, support.build_file
 
 after_each(support.clean_up)
-
--- The path of a new build file with the text.
-local function build_file(text)
-	local target = support.temp_dir(support.on_cleanup) .. "/build.xml"
-	support.write(target, text)
-	return target
-end
 
 -- A copy of the fixture (or of the given build) with the item in the slot.
 local function with_item(slot, item, text)

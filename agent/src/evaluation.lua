@@ -132,11 +132,11 @@ end
 local function new_judge(build, request, weights)
 	local calculator = build.calcsTab:GetMiscCalculator()
 	local before, output_before = read_stats(build, calculator)
-	-- The score needs calculations of its own only to leave Runic Ward out.
-	local score_base = output_before
-	local score_calculator
+	-- The score and the constraints need calculations of their own only to leave Runic Ward out.
+	local compared_before = output_before
+	local wardless_calculator
 	if not request.includeRunicWard then
-		score_calculator, score_base = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
+		wardless_calculator, compared_before = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
 	end
 	-- PoB's trade pane, only for the functions of its score, which read nothing else of it.
 	-- Its constructor is left out on purpose: it changes the build's items tab.
@@ -155,11 +155,11 @@ local function new_judge(build, request, weights)
 		local adjusted = adjustment.apply(item, equipped)
 		local override = { repSlotName = request.slot, repItem = item }
 		local after, output_after = read_stats(build, calculator, override)
-		if request.constraints and not constraints.keeps(request.constraints, output_before, output_after) then
+		local compared_after = wardless_calculator and wardless_calculator(override) or output_after
+		if request.constraints and not constraints.keeps(request.constraints, compared_before, compared_after) then
 			return nil, "constraint"
 		end
-		local score_after = score_calculator and score_calculator(override) or output_after
-		local details = pane:ComputeStatDetails(score_base, score_after)
+		local details = pane:ComputeStatDetails(compared_before, compared_after)
 		return tablex.merge(listing, {
 			adjusted = adjusted,
 			gainPercent = pane:GetResultScorePercent({ statDetails = details }),
@@ -220,6 +220,8 @@ end
 -- With a constraint, the listings that break it are dropped too and others are fetched in
 -- their place. Those over the limit are dropped as `overLimit`, and `searchWarnings` says
 -- when there are fewer because the search has no more.
+-- The constraint and `gainPercent` leave Runic Ward out unless the request includes it;
+-- `changes` never does.
 function evaluation.judge(build, result, request, fetch_more)
 	local weights, weights_err = trade_query.resolve_weights(request.statWeights)
 	if not weights then
