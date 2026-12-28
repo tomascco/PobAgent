@@ -283,8 +283,8 @@ local function with_elemental_weakness(level, quality)
 end
 
 -- The fixture without the Doedre's Undoing support of Elemental Weakness.
-local function without_doedres_undoing(text)
-	return support.replace(text or support.fixture_xml,
+local function without_doedres_undoing()
+	return support.replace(support.fixture_xml,
 		'enabled="true" gemId="Metadata/Items/Gem/SupportGemDoedresUndoing"',
 		'enabled="false" gemId="Metadata/Items/Gem/SupportGemDoedresUndoing"')
 end
@@ -337,6 +337,12 @@ describe("a gem in pob-agent simulate", function()
 		assert.is_truthy(in_err.message:find("changes[0].in", 1, true), in_err.message)
 		assert.is_truthy(in_err.message:find("Elemental Weakness", 1, true), in_err.message)
 		assert.is_truthy(in_err.message:find("Despair", 1, true), in_err.message)
+
+		local ambiguous = support.error_of(run_cases({ { { { gem = "Efficiency II",
+			["in"] = "Magnified Area II", level = 2 } } } })[1])
+		assert.are.equal("invalid_request", ambiguous.code)
+		assert.is_truthy(ambiguous.message:find("changes[0].in", 1, true), ambiguous.message)
+		assert.is_truthy(ambiguous.message:find("Efficiency II", 1, true), ambiguous.message)
 	end)
 
 	it("refuses a gem that the build does not have and lists those it has", function()
@@ -558,6 +564,8 @@ describe("the request of pob-agent simulate", function()
 			{ { gem = "Elemental Weakness", enabled = "no" }, "'changes[1].enabled'" },
 			{ { gem = "Elemental Weakness", ["in"] = 3, level = 21 }, "'changes[1].in'" },
 			{ { slot = "Helmet", gem = "Elemental Weakness", level = 21 }, "both 'slot' and 'gem'" },
+			{ { slot = "Helmet", level = 21 }, "unknown field 'changes[1].level'" },
+			{ { slot = "Helmet", ["in"] = "Despair" }, "unknown field 'changes[1].in'" },
 			{ { gem = "Elemental Weakness", level = 21, item = ring }, "unknown field 'changes[1].item' for a gem change" },
 		})
 	end)

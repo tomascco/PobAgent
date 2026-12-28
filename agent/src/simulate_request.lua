@@ -1,11 +1,12 @@
 -- Reads the JSON request of `simulate`: checks each field and brings the listings that it names.
 -- What only PoB can tell, such as whether a slot or a rune exists, is checked in simulation.lua.
 local checks = require("checks")
+local json = require("json")
 local saved_result = require("saved_result")
 
 local simulate_request = {}
 
-local list_of, object_of, non_empty, whole = checks.list_of, checks.object_of, checks.non_empty, checks.whole
+local list_of, non_empty, whole = checks.list_of, checks.non_empty, checks.whole
 local text = checks.text
 
 local names = list_of(text)
@@ -13,7 +14,7 @@ local names = list_of(text)
 local item_fields = {
 	slot = text,
 	item = text,
-	listing = object_of({ result = text, position = whole(1) }, { "result", "position" }),
+	listing = checks.object_of({ result = text, position = whole(1) }, { "result", "position" }),
 	empty = function(value, name)
 		return value ~= true and "'" .. name .. "' must be true" or nil
 	end,
@@ -32,49 +33,29 @@ local gem_fields = {
 	enabled = checks.boolean,
 }
 
-local all_fields = {}
-for field, check in pairs(item_fields) do
-	all_fields[field] = check
-end
-for field, check in pairs(gem_fields) do
-	all_fields[field] = check
-end
-
-local change = object_of(all_fields, {})
-local item_change, gem_change = object_of(item_fields, { "slot" }), object_of(gem_fields, { "gem" })
+local item_change = checks.fields_of(item_fields, { "slot" })
+local gem_change = checks.fields_of(gem_fields, { "gem" }, " for a gem change")
 
 -- The change with its fields, which have to go together.
 local function check_change(value, name)
-	local message = change(value, name)
-	if message then
-		return message
+	if not json.is_object(value) then
+		return "'" .. name .. "' must be an object"
 	end
 	local has_gem_field = value.gem ~= nil or value["in"] ~= nil or value.level ~= nil or value.enabled ~= nil
-	if has_gem_field then
+	if value.gem ~= nil or value.slot == nil and has_gem_field then
 		if value.slot ~= nil then
 			return "'" .. name .. "' has both 'slot' and 'gem'"
 		end
-		for field in pairs(value) do
-			if not gem_fields[field] then
-				return "unknown field '" .. name .. "." .. field .. "' for a gem change"
-			end
-		end
-		message = gem_change(value, name)
+		local message = gem_change(value, name)
 		if message then
 			return message
 		end
-		local count = 0
-		for field in pairs(value) do
-			if field ~= "gem" and field ~= "in" then
-				count = count + 1
-			end
-		end
-		if count == 0 then
+		if value.level == nil and value.quality == nil and value.enabled == nil then
 			return "'" .. name .. "' changes nothing: it has no 'level', 'quality' or 'enabled'"
 		end
 		return nil
 	end
-	message = item_change(value, name)
+	local message = item_change(value, name)
 	if message then
 		return message
 	end

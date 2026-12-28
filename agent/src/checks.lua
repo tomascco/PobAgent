@@ -57,8 +57,9 @@ function checks.one_of(options)
 	end
 end
 
--- An object with only the given fields. `prefix` goes before their names.
-local function check_fields(object, fields, required, prefix)
+-- An object with only the given fields. `prefix` goes before their names, and
+-- `unknown_suffix` after the name of one that does not belong.
+local function check_fields(object, fields, required, prefix, unknown_suffix)
 	local names = {}
 	for name in pairs(object) do
 		names[#names + 1] = name
@@ -66,7 +67,7 @@ local function check_fields(object, fields, required, prefix)
 	table.sort(names)
 	for _, name in ipairs(names) do
 		if not fields[name] then
-			return "unknown field '" .. prefix .. name .. "'"
+			return "unknown field '" .. prefix .. name .. "'" .. (unknown_suffix or "")
 		end
 		local message = fields[name](object[name], prefix .. name)
 		if message then
@@ -80,12 +81,20 @@ local function check_fields(object, fields, required, prefix)
 	end
 end
 
+-- Checks the fields of an object that is already known to be one.
+function checks.fields_of(fields, required, unknown_suffix)
+	return function(value, name)
+		return check_fields(value, fields, required, name .. ".", unknown_suffix)
+	end
+end
+
 function checks.object_of(fields, required)
+	local check = checks.fields_of(fields, required)
 	return function(value, name)
 		if not json.is_object(value) then
 			return "'" .. name .. "' must be an object"
 		end
-		return check_fields(value, fields, required, name .. ".")
+		return check(value, name)
 	end
 end
 
