@@ -24,22 +24,15 @@ local function same_gem_name(left, right)
 	return left:lower() == right:lower()
 end
 
--- Whether the socket group still counts in the build.
-local function is_active(group)
-	return not group.removed
-end
-
 -- The names that the gems of the active skill set have, sorted.
 local function gem_names(skills_tab)
 	local seen, names = {}, {}
 	for _, group in ipairs(skills_tab.socketGroupList) do
-		if is_active(group) then
-			for _, gem in ipairs(group.gemList or {}) do
-				local name = gem_name(gem)
-				if name:match("%S") and not seen[name:lower()] then
-					seen[name:lower()] = true
-					names[#names + 1] = name
-				end
+		for _, gem in ipairs(group.gemList or {}) do
+			local name = gem_name(gem)
+			if name:match("%S") and not seen[name:lower()] then
+				seen[name:lower()] = true
+				names[#names + 1] = name
 			end
 		end
 	end
@@ -72,7 +65,7 @@ local function find_gem(skills_tab, change, place)
 	local wanted = change.gem
 	local groups = {}
 	for _, group in ipairs(skills_tab.socketGroupList) do
-		if is_active(group) and group_has_gem(group, wanted) then
+		if group_has_gem(group, wanted) then
 			groups[#groups + 1] = group
 		end
 	end
@@ -117,6 +110,32 @@ local function find_gem(skills_tab, change, place)
 	return found, group
 end
 
+-- What grants the gem to the build, or nil for one that the owner put there. PoB writes the first
+-- gem of a group that has a source again in each calculation, and all those of the explosions.
+local function granted_by(group, gem)
+	if not group.source or gem ~= group.gemList[1] and group.source ~= "Explode" then
+		return nil
+	elseif group.sourceItem then
+		return "the item '" .. group.sourceItem.name .. "'"
+	end
+	return group.sourceNode and "the passive tree" or "PoB"
+end
+
+-- What is wrong with a level for the gem, if anything: PoB would use the nearest one that it has.
+-- A gem that PoB does not know has no levels to check.
+local function level_problem(gem, level)
+	local effect = gem.grantedEffect or gem.gemData and gem.gemData.grantedEffect
+	if not effect or effect.levels[level] then
+		return nil
+	end
+	local levels = tablex.keys(effect.levels)
+	table.sort(levels)
+	if #levels == 1 then
+		return "its only level is " .. levels[1]
+	end
+	return "its levels are " .. levels[1] .. " to " .. levels[#levels]
+end
+
 -- What `applied` tells of a gem, besides its name.
 local function details_of(gem)
 	return {
@@ -126,22 +145,20 @@ local function details_of(gem)
 	}
 end
 
--- What changed from `before` to `after`, as `applied` writes it.
-local function differences(before, after)
-	local changed = {}
-	for name, value in pairs(before) do
-		if value ~= after[name] then
-			changed[name] = { before = value, after = after[name] }
-		end
-	end
-	return changed
-end
-
 -- Changes the gem of the change and returns what `applied` tells of it, or nil and the error.
 function gems.apply(skills_tab, change, place)
 	local gem, group = find_gem(skills_tab, change, place)
 	if not gem then
 		return nil, group
+	end
+	local source = granted_by(group, gem)
+	if source then
+		return invalid("'" .. place .. ".gem' '" .. change.gem .. "' cannot be changed: it is granted by " .. source)
+	end
+	local problem = change.level and level_problem(gem, change.level)
+	if problem then
+		return invalid("'" .. place .. ".level' " .. change.level .. " does not go with '" .. gem_name(gem) .. "': "
+			.. problem)
 	end
 	local before = details_of(gem)
 	if change.level ~= nil then
@@ -154,8 +171,11 @@ function gems.apply(skills_tab, change, place)
 		gem.enabled = change.enabled
 	end
 	skills_tab:ProcessSocketGroup(group)
-	local entry = differences(before, details_of(gem))
-	entry.gem = gem_name(gem)
+	-- Also what is the same, since a change to a gem that is disabled makes no difference.
+	local entry = { gem = gem_name(gem) }
+	for name, value in pairs(details_of(gem)) do
+		entry[name] = { before = before[name], after = value }
+	end
 	return entry
 end
 
