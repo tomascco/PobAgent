@@ -1,5 +1,5 @@
--- Runs PoB's what-if calculator and scores overrides of the build, as `trade` and `anoints`
--- do. The build itself stays as it is.
+-- Runs PoB's what-if calculator and scores overrides of the build, for `trade`, `anoints`
+-- and `weights`. The build itself stays as it is.
 -- luacheck: globals new
 local constraints = require("constraints")
 local finally = require("finally")

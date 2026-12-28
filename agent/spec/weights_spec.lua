@@ -1,16 +1,10 @@
-local dkjson = require("dkjson")
 local tablex = require("pl.tablex")
 local support = require("support")
 local trade_site = require("trade_site")
 local changes_by_stat, output_of = trade_site.changes_by_stat, trade_site.output_of
+local request_file = support.request_file
 
 after_each(support.clean_up)
-
-local function request_file(fields)
-	local target = support.temp_dir(support.on_cleanup) .. "/request.json"
-	support.write(target, type(fields) == "string" and fields or dkjson.encode(fields))
-	return target
-end
 
 -- Runs `weights` once per case, `{ slot, fields = , build = }`, on the fixture unless it has a
 -- `build`, and with a request only when it has `fields`.
@@ -192,6 +186,9 @@ describe("pob-agent weights", function()
 		assert.is_truthy(output.warnings[2]:find("so they are not in 'gains': ", 1, true), output.warnings[2])
 		assert.is_truthy(output.warnings[2]:find("Remnants can be collected from 51% further away", 1, true))
 		assert.are.same({ text = "+5 to Splendid Nonsense", lossPercent = 0 }, output.equipped[2])
+		-- PoB has a stat without words in one of the mods of boots.
+		local listed = weights("Boots").warnings[1]:match("not in 'gains': (.*)$")
+		assert.is_truthy(listed:find("^[^ |]"), listed)
 	end)
 
 	it("refuses a slot that is empty or unknown and a request that is wrong", function()

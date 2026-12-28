@@ -152,7 +152,8 @@ local function each_rolled_mod(data, add)
 	end
 end
 
--- Calls add(kind, mod) for each mod that can roll on the base, one of PoB's, and has trade hashes.
+-- Calls add(kind, mod) for each mod that can roll on the base, one of PoB's, but those that
+-- each_rolled_mod() skips.
 -- `data` holds the files, by name.
 function mod_sources.each_on_base(data, base, add)
 	each_rolled_mod(data, function(kind, mod, base_type)

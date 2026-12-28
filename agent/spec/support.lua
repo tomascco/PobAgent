@@ -173,6 +173,13 @@ function support.build_file(text)
 	return target
 end
 
+-- The path of a new file with the request, a table or its JSON text, removed by support.clean_up.
+function support.request_file(fields)
+	local target = support.temp_dir(support.on_cleanup) .. "/request.json"
+	support.write(target, type(fields) == "string" and fields or dkjson.encode(fields))
+	return target
+end
+
 -- Removes a temporary folder, including the parts a test made read-only.
 function support.remove(folder)
 	os.execute("chmod -R u+w " .. support.quote(folder) .. " 2>/dev/null; rm -rf " .. support.quote(folder))
