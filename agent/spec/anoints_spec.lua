@@ -1,0 +1,221 @@
+local dkjson = require("dkjson")
+local tablex = require("pl.tablex")
+local support = require("support")
+local trade_site = require("trade_site")
+local stats_of, changes_by_stat, assert_changes = trade_site.stats_of, trade_site.changes_by_stat,
+	trade_site.assert_changes
+local assert_near = support.assert_near
+
+after_each(support.clean_up)
+
+local function request_file(fields)
+	local target = support.temp_dir(support.on_cleanup) .. "/request.json"
+	support.write(target, type(fields) == "string" and fields or dkjson.encode(fields))
+	return target
+end
+
+local function run_cases(cases)
+	return support.run_all(tablex.imap(function(case)
+		local args = { "anoints", case.build or support.fixture }
+		if case.fields then
+			args[#args + 1] = "--request"
+			args[#args + 1] = request_file(case.fields)
+		end
+		return { args }
+	end, cases))
+end
+
+local function anoints_all(cases)
+	return tablex.imap(trade_site.output_of, run_cases(cases))
+end
+
+local function anoints(fields, build)
+	return anoints_all({ { fields = fields, build = build } })[1]
+end
+
+-- The changes of an entry, keyed by stat, for the player.
+local function assert_same_changes(expected, found)
+	local left, right = changes_by_stat({ changes = expected }), changes_by_stat({ changes = found })
+	assert.are.same(tablex.map(function() return true end, left), tablex.map(function() return true end, right))
+	for stat, change in pairs(left) do
+		assert_near(change.before, right[stat].before, stat)
+		assert_near(change.after, right[stat].after, stat)
+	end
+end
+
+local function xml_escape(text)
+	return (text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+-- The build with the amulet's anoint replaced by the passive.
+local function with_anoint(name)
+	return support.replace(support.fixture_xml, "{enchant}Allocates Chakra of Sight",
+		"{enchant}Allocates " .. xml_escape(name))
+end
+
+-- The default weighted gain of a build over another, from what `stats` prints. No skill of the
+-- fixture is in Full DPS, so its damage is the main skill's.
+local function default_gain(before, after)
+	local function gain_of(stat)
+		return (after.stats[stat] / before.stats[stat] - 1) * 100
+	end
+	return (gain_of("TotalDPS") + 0.5 * gain_of("TotalEHP")) / 1.5
+end
+
+describe("pob-agent anoints", function()
+	it("ranks the amulet anoints, with recipes, stats, gain and changes", function()
+		local output = anoints()
+		assert.are.same({ name = "gui-build" }, output.build)
+		assert.are.equal("Amulet", output.slot)
+		assert.are.equal(10, #output.anoints)
+		assert.is_truthy(output.warnings and output.warnings[1]:find("corrupted", 1, true),
+			output.warnings and output.warnings[1])
+		local seen = {}
+		for index, entry in ipairs(output.anoints) do
+			assert.is_string(entry.name)
+			assert.is_table(entry.recipe)
+			assert.is_true(#entry.recipe > 0)
+			assert.is_string(entry.stats)
+			assert.is_number(entry.gainPercent)
+			assert.is_table(entry.changes)
+			assert.is_nil(seen[entry.name])
+			seen[entry.name] = true
+			if index > 1 then
+				local previous = output.anoints[index - 1]
+				assert.is_true(previous.gainPercent > entry.gainPercent
+					or previous.gainPercent == entry.gainPercent and previous.name <= entry.name)
+			end
+		end
+	end)
+
+	it("orders the entries with the same gain by name", function()
+		local output = anoints({ statWeights = { { stat = "MinionMana", weightMult = 1 } }, limit = 20 })
+		assert.are.equal(20, #output.anoints)
+		assert.are.equal(0, output.anoints[1].gainPercent)
+		for index = 2, #output.anoints do
+			local previous, entry = output.anoints[index - 1], output.anoints[index]
+			assert.is_true(previous.gainPercent >= entry.gainPercent)
+			if previous.gainPercent == entry.gainPercent then
+				assert.is_true(previous.name < entry.name)
+			end
+		end
+	end)
+
+	it("gives the same changes and gains as `simulate` and `stats`", function()
+		local output = anoints()
+		local entries = { output.anoints[1], output.anoints[5], output.anoints[10] }
+		local simulated = tablex.imap(function(entry)
+			local request = request_file({ changes = { { slot = "Amulet", anoints = { entry.name } } } })
+			return trade_site.output_of(support.run({ "simulate", support.fixture, "--request", request }))
+		end, entries)
+		local printed = stats_of(tablex.insertvalues({ support.fixture_xml },
+			tablex.imap(function(entry) return with_anoint(entry.name) end, entries)))
+		for index, entry in ipairs(entries) do
+			assert_same_changes(simulated[index].changes, entry.changes)
+			assert_changes(printed[1].stats, printed[index + 1].stats, changes_by_stat(entry))
+			assert_near(default_gain(printed[1], printed[index + 1]), entry.gainPercent, entry.name)
+		end
+	end)
+
+	it("ranks another item with `item` and `listing`, including the item's change", function()
+		local amulet = "Rarity: Rare\nDoom Loop\nAmber Amulet\nImplicits: 0\n+100 to maximum Life"
+		local by_item = anoints({ item = amulet, limit = 3 })
+		assert.are.equal(3, #by_item.anoints)
+		assert.is_nil(by_item.warnings)
+		local folder = support.temp_dir(support.on_cleanup)
+		local result = folder .. "/result.json"
+		support.write(result, dkjson.encode({ listings = { {
+			item = amulet, seller = "Someone", price = { amount = 1, currency = "divine" },
+			url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
+		} } }))
+		local by_listing = anoints({ listing = { result = result, position = 1 }, limit = 3 })
+		for index, entry in ipairs(by_item.anoints) do
+			local in_listing = by_listing.anoints[index]
+			assert.are.equal(entry.name, in_listing.name)
+			assert_near(entry.gainPercent, in_listing.gainPercent, entry.name)
+			assert_same_changes(entry.changes, in_listing.changes)
+		end
+		local top = by_item.anoints[1]
+		local simulate_request = request_file({ changes = {
+			{ slot = "Amulet", item = amulet, anoints = { top.name } },
+		} })
+		local simulated = trade_site.output_of(support.run({ "simulate", support.fixture, "--request", simulate_request }))
+		assert_same_changes(simulated.changes, top.changes)
+		local with_item = support.with_item("Amulet", amulet)
+		local anointed = support.replace(amulet, "Implicits: 0",
+			"Implicits: 1\n{enchant}Allocates " .. xml_escape(top.name))
+		local with_anointed = support.with_item("Amulet", anointed)
+		local printed = stats_of({ support.fixture_xml, with_item, with_anointed })
+		assert.is_true(default_gain(printed[1], printed[3]) ~= default_gain(printed[1], printed[2]))
+		assert_near(default_gain(printed[1], printed[3]), top.gainPercent, top.name)
+	end)
+
+	it("takes the same request fields as `trade` and defaults to the amulet", function()
+		local output = anoints({ slot = "Amulet", constraints = "strict", limit = 5,
+			statWeights = { { stat = "Life", weightMult = 2 } } })
+		assert.are.equal("Amulet", output.slot)
+		for _, entry in ipairs(output.anoints) do
+			local found = changes_by_stat(entry)
+			for _, stat in ipairs({ "Life", "TotalEHP", "Armour", "Evasion", "EnergyShield" }) do
+				if found[stat] then
+					assert.is_true(found[stat].after >= found[stat].before, stat)
+				end
+			end
+		end
+	end)
+
+	it("refuses a slot whose item cannot be anointed and an item that does not fit", function()
+		local cases = {
+			{ { slot = "Ring 1" }, "cannot be anointed" },
+			{ { slot = "Ring 2" }, "cannot be anointed" },
+			{ { slot = "Hat" }, "Hat" },
+			{ { slot = "Ring 1", item = "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0" }, "cannot be anointed" },
+			{ { item = "Rarity: Rare\nDoom Crown\nIron Crown\nImplicits: 0" }, "does not take" },
+			{ { item = "not an item" }, "item" },
+		}
+		local results = run_cases(tablex.imap(function(case)
+			return { fields = case[1] }
+		end, cases))
+		for index, case in ipairs(cases) do
+			local err = support.error_of(results[index])
+			assert.are.equal("invalid_request", err.code, err.message)
+			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
+		end
+	end)
+
+	it("refuses a request with a field that is wrong or unknown", function()
+		local cases = {
+			{ '{"limit": 0}', "limit" },
+			{ '{"limit": 51}', "limit" },
+			{ '{"slot": 3}', "slot" },
+			{ '{"constraints": "loose"}', "constraints" },
+			{ '{"statWeights": [{"stat": "Spam", "weightMult": 1}]}', "Spam" },
+			{ '{"statWeights": []}', "statWeights" },
+			{ '{"item": "a", "listing": {"result": "x", "position": 1}}', "both" },
+			{ '{"itme": "a"}', "itme" },
+			{ '{"listing": {"result": "x", "position": 0}}', "position" },
+		}
+		local results = run_cases(tablex.imap(function(case)
+			return { fields = case[1] }
+		end, cases))
+		for index, case in ipairs(cases) do
+			local err = support.error_of(results[index])
+			assert.are.equal("invalid_request", err.code, err.message)
+			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
+		end
+	end)
+
+	it("reads the request from standard input and lists the command in usage", function()
+		local result = support.run({ "anoints", support.fixture, "--request", "-" }, { stdin = '{"limit": 1}' })
+		local output = trade_site.output_of(result)
+		assert.are.equal(1, #output.anoints)
+		local usage = "pob-agent anoints <build> [--request <file>]"
+		for _, args in ipairs({ { "anoints" }, { "unknown" } }) do
+			local failed = support.run(args)
+			assert.are.equal(2, failed.code)
+			local err = support.decode(failed.stdout).error
+			assert.are.equal("usage", err.code)
+			assert.is_truthy(err.message:find(usage, 1, true), err.message)
+		end
+	end)
+end)

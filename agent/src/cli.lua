@@ -1,6 +1,8 @@
 -- The command line: parses arguments, calls the modules and prints one JSON
 -- document. A future MCP server would be another layer at this same level.
 local argparse = require("argparse")
+local anoints = require("anoints")
+local anoints_request = require("anoints_request")
 local browser = require("browser")
 local build_input = require("build_input")
 local evaluation = require("evaluation")
@@ -37,6 +39,7 @@ local usage = {
 	mods = "pob-agent mods <text> [--category <category>]",
 	trade = "pob-agent trade <build> --request <file> [--query-only]",
 	simulate = "pob-agent simulate <build> --request <file>",
+	anoints = "pob-agent anoints <build> [--request <file>]",
 	open = "pob-agent open <result> <position>",
 	login = "pob-agent login [--status]",
 }
@@ -45,7 +48,8 @@ local usage = {
 local login_timeout = 300
 
 local function usage_error(message, command)
-	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.open, usage.login }, " | ")
+	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.anoints, usage.open,
+		usage.login }, " | ")
 	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
 end
 
@@ -77,6 +81,7 @@ local function build_parser()
 	trade:option("--request"):count(1):overwrite(false)
 	trade:flag("--query-only")
 	add_command(parser, "simulate", "build"):option("--request"):count(1):overwrite(false)
+	add_command(parser, "anoints", "build"):option("--request"):overwrite(false)
 	add_command(parser, "open", "result", "position")
 	add_command(parser, "login"):flag("--status")
 	return parser
@@ -305,6 +310,29 @@ local function run_simulate(args, root)
 	return 0
 end
 
+local function run_anoints(args, root)
+	local request, request_err = anoints_request.load(args.request)
+	if not request then
+		return fail(request_err.code, request_err.message, 1)
+	end
+	local opened, open_err = open_build(args.build, root)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
+	end
+	local input = opened.input
+	local build, load_err = opened.pob.load(input.xml, input.name)
+	if not build then
+		return fail(load_err.code, load_err.message, 1)
+	end
+	local result, anoints_err = anoints.run(build, request)
+	if not result then
+		return fail(anoints_err.code, anoints_err.message, 1)
+	end
+	result.build = { name = input.name }
+	write_json(result)
+	return 0
+end
+
 local function sign_in(root)
 	local sha2, sha2_err = loader.library(root, "sha2")
 	if not sha2 then
@@ -362,6 +390,7 @@ local commands = {
 	mods = run_mods,
 	trade = run_trade,
 	simulate = run_simulate,
+	anoints = run_anoints,
 	open = run_open,
 	login = run_login,
 }
