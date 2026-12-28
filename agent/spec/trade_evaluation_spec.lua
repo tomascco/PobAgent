@@ -93,7 +93,8 @@ end
 
 describe("a listing", function()
 	it("has every stat that `stats` prints differently with the item equipped", function()
-		local results = search_all({ { recorded_box("ring") }, { recorded_box("weapon"), fields = '"slot": "Weapon 1"' } })
+		local results = search_all({ { recorded_box("ring") },
+			{ recorded_box("weapon"), fields = '"slot": "Weapon 1", "runes": "listed"' } })
 		local ring, weapon = output_of(results[1]).listings, output_of(results[2]).listings
 		local printed = stats_of({
 			support.fixture_xml,
@@ -276,7 +277,6 @@ describe("a listing", function()
 			return trade_site.listing(id, tablex.merge({ typeLine = "Iron Crown", implicitMods = {},
 				properties = quality and quality_property(quality) }, fields or {}, true))
 		end
-		-- The item in the slot has other runes, which are not copied.
 		local runes = { sockets = { { group = 0, type = "rune" } },
 			runeMods = { { description = "+18% to [Resistances|Lightning Resistance]" } } }
 		local output = output_of(search_all({
@@ -286,7 +286,7 @@ describe("a listing", function()
 				quality_listing("corrupted", 12, { corrupted = true }), quality_listing("mirrored", 12, { mirrored = true }),
 				quality_listing("sanctified", 12, { sanctified = true }),
 				quality_listing("corrupted none", nil, { corrupted = true }),
-			}), fields = '"slot": "Helmet"' },
+			}), fields = '"slot": "Helmet", "runes": "listed"' },
 		})[1])
 		local helmets = by_seller(output)
 		assert.are.same({ quality = { before = 0, after = 20 } }, helmets.none.adjusted)

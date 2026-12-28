@@ -1,0 +1,265 @@
+-- Chooses the runes that a listing is judged with: those it has for sale, those of the equipped
+-- item, the common ones that suit it best or those that the request names. PoB's
+-- CopyAnointsAndAugments does not fit: it only copies, and it empties the sockets left over.
+-- luacheck: globals data new
+local tablex = require("pl.tablex")
+local mod_sources = require("mod_sources")
+
+local runes = {}
+
+-- The runes that the owner has plenty of. Any other may cost more than the item.
+local common = tablex.imap(function(name)
+	return "Greater " .. name .. " Rune"
+end, { "Body", "Desert", "Glacial", "Storm", "Iron", "Mind", "Resolve", "Robust", "Adept" })
+
+-- What PoB has for a socket with nothing in it.
+local none = "None"
+
+-- What the line of a unique item that takes the runes of another type says.
+local other_type = "gains bonuses from Socketed "
+
+-- Up to this many sockets, every combination of the common runes is tried.
+local max_combined = 2
+
+-- Two gains closer than this are the same one but for rounding.
+local tolerance = 1e-9
+
+local function is_rune(name)
+	return name ~= none
+end
+
+local function names_of(sockets)
+	return tablex.filter(sockets, is_rune)
+end
+
+-- The names of the runes that PoB lets the item have, as a set.
+local function fitting_names(valid_runes)
+	local names = {}
+	for _, rune in ipairs(valid_runes) do
+		names[rune.name] = is_rune(rune.name) or nil
+	end
+	return names
+end
+
+-- One item of each kind that takes runes in the category: PoB tells them by the type of the base.
+-- Some unique items take the runes of another type, which one of their lines says.
+local function samples_of(category)
+	local samples = {}
+	local function add(base_name, line)
+		local item = new("Item"):Item("Rarity: RARE\nSample\n" .. base_name .. "\nSockets: S\nImplicits: 0\n" .. line)
+		if item.base then
+			samples[#samples + 1] = item
+		end
+	end
+	local seen = {}
+	for _, base in pairs(data.itemBases) do
+		if (base.socketLimit or 0) > 0 and not seen[base.type] and mod_sources.is_in_category(base, category) then
+			seen[base.type] = true
+			add(base.name, "")
+		end
+	end
+	for _, texts in pairs(data.uniques) do
+		for _, text in ipairs(texts) do
+			if text:find(other_type, 1, true) then
+				local unique = new("Item"):Item(text, "UNIQUE")
+				if unique.base and mod_sources.is_in_category(unique.base, category) then
+					for line in text:gmatch("[^\n]*" .. other_type .. "[^\n]*") do
+						add(unique.base.name, (line:gsub("{[^}]*}", "")))
+					end
+				end
+			end
+		end
+	end
+	return samples
+end
+
+-- What is wrong with a list of names for a slot, if anything. `category` is that of the items
+-- searched for the slot, as mod_sources names it.
+function runes.check(items_tab, names, slot, category)
+	local fitting = {}
+	for _, sample in ipairs(samples_of(category)) do
+		tablex.update(fitting, fitting_names(items_tab:GetValidRunesForItem(sample)))
+	end
+	for position, name in ipairs(names) do
+		if not fitting[name] then
+			local place = "'" .. name .. "' in 'runes[" .. position - 1 .. "]'"
+			local known = tablex.keys(fitting)
+			table.sort(known)
+			return (data.itemMods.Runes[name] and "the rune " .. place .. " does not fit '" .. slot .. "'"
+				or "unknown rune " .. place) .. "; runes for '" .. slot .. "': "
+				.. (#known > 0 and table.concat(known, ", ") or "none")
+		end
+	end
+end
+
+-- What each socket of the item has, with `none` for the empty ones.
+local function sockets_of(item)
+	local sockets = {}
+	for index = 1, item.itemSocketCount do
+		sockets[index] = item.runes[index] or none
+	end
+	return sockets
+end
+
+-- How many sockets the item can have: as many as the equipped one, up to the limit of its base,
+-- and never fewer than its own.
+local function socket_count(item, equipped)
+	local wanted = equipped and equipped.itemSocketCount or 0
+	return math.max(item.itemSocketCount, math.min(wanted, item.base.socketLimit or 0))
+end
+
+-- What a judgement is worth against another: one that is closer to keeping the constraint wins,
+-- and then the one with the larger gain. A gain that is not a number loses to any that is.
+local function is_better(a, b)
+	if a.shortfall ~= b.shortfall then
+		return a.shortfall < b.shortfall
+	elseif a.gain ~= a.gain then
+		return false
+	end
+	return b.gain ~= b.gain or a.gain > b.gain + tolerance
+end
+
+-- The best of the ways, the first one of those that are as good.
+local function best_of(ways)
+	return tablex.reduce(function(best, way)
+		return is_better(way.judgement, best.judgement) and way or best
+	end, ways)
+end
+
+-- What tries ways to fill the sockets of the item. It has `listed`, the way that the item is for
+-- sale; `free`, how many sockets can take another rune; `fits`, the set of the runes that do;
+-- `try`, which returns the way with other runes; and `wear`, which leaves the item in one.
+local function new_fitting(items_tab, item, equipped, judge)
+	local valid_runes = items_tab:GetValidRunesForItem(item)
+	local own = sockets_of(item)
+	local bound = tablex.imap(function(name)
+		return items_tab:IsSocketBoundRune(item, name, valid_runes)
+	end, own)
+	local count = socket_count(item, equipped)
+	-- PoB does not always know which rune a line is from, so the lines are kept too.
+	local own_runes, own_count, own_lines = item.runes, item.itemSocketCount, tablex.copy(item.runeModLines)
+
+	local fitting = {
+		listed = { sockets = own, judgement = judge() },
+		fits = fitting_names(valid_runes),
+		free = count - #tablex.filter(bound, function(is_bound)
+			return is_bound
+		end),
+	}
+
+	-- The sockets with the names in those that are free, in order. The others keep what they have,
+	-- and a socket is added only for a rune.
+	local function fill(names)
+		local sockets, position = {}, 0
+		for index = 1, count do
+			if not bound[index] then
+				position = position + 1
+			end
+			sockets[index] = not bound[index] and names[position] or own[index] or none
+		end
+		while #sockets > #own and not is_rune(sockets[#sockets]) do
+			table.remove(sockets)
+		end
+		return sockets
+	end
+
+	function fitting.wear(way)
+		if way == fitting.listed then
+			item.runes, item.itemSocketCount = own_runes, own_count
+			item.runeModLines = tablex.copy(own_lines)
+		else
+			item.runes, item.itemSocketCount = tablex.copy(way.sockets), #way.sockets
+			item:UpdateRunes()
+		end
+		item:BuildModList()
+	end
+
+	function fitting.try(names)
+		local way = { sockets = fill(names) }
+		if #way.sockets == #own and tablex.compare_no_order(way.sockets, own) then
+			return fitting.listed
+		end
+		fitting.wear(way)
+		way.judgement = judge()
+		return way
+	end
+
+	return fitting
+end
+
+-- The way with the common runes that suit the item best, or nil when none fits.
+local function try_common(fitting)
+	local names = tablex.filter(common, function(name)
+		return fitting.fits[name]
+	end)
+	if #names == 0 or fitting.free == 0 then
+		return nil
+	elseif fitting.free > max_combined then
+		-- One socket at a time, with the next ones still empty.
+		local chosen, best = tablex.new(fitting.free, none), nil
+		for position = 1, fitting.free do
+			best = best_of(tablex.imap(function(name)
+				local tried = tablex.copy(chosen)
+				tried[position] = name
+				local way = fitting.try(tried)
+				return { name = name, way = way, judgement = way.judgement }
+			end, names))
+			chosen[position] = best.name
+		end
+		return best.way
+	end
+	local ways = {}
+	for first, name in ipairs(names) do
+		for second = first, fitting.free == max_combined and #names or first do
+			ways[#ways + 1] = fitting.try({ name, names[second] })
+		end
+	end
+	return best_of(ways)
+end
+
+-- The way that counts, for the `runes` of the request.
+local function choose(fitting, equipped, wanted)
+	local listed = fitting.listed
+	local function try_fitting(names)
+		return fitting.try(tablex.filter(names, function(name)
+			return fitting.fits[name]
+		end))
+	end
+	if wanted == "best" then
+		local ways = { listed }
+		if equipped then
+			ways[#ways + 1] = try_fitting(equipped.runes)
+		end
+		ways[#ways + 1] = try_common(fitting)
+		return best_of(ways)
+	end
+	-- Runes never drop a listing that keeps the constraint without them.
+	local named = try_fitting(wanted)
+	return named.judgement.shortfall > 0 and listed.judgement.shortfall == 0 and listed or named
+end
+
+-- Puts in the item, which can be changed, the runes that it is judged with, given the one in its
+-- slot, if any, and what the request wants: "best" or a list of names. `judge` judges the item as
+-- it is at that moment and returns the `gain` and the `shortfall`, which is 0 when it keeps
+-- the constraint. Returns what changed (`runes` and `sockets`), or nil when nothing did, the
+-- judgement of the item and that of the item with the sockets it has for sale.
+function runes.fit(items_tab, item, equipped, wanted, judge)
+	local fitting = new_fitting(items_tab, item, equipped, judge)
+	local listed = fitting.listed
+	local way = choose(fitting, equipped, wanted)
+	fitting.wear(way)
+	if way == listed then
+		return nil, listed.judgement, listed.judgement
+	end
+	local before, after = names_of(listed.sockets), names_of(way.sockets)
+	local changed = {}
+	if not tablex.compare_no_order(before, after) then
+		changed.runes = { before = before, after = after }
+	end
+	if #way.sockets ~= #listed.sockets then
+		changed.sockets = { before = #listed.sockets, after = #way.sockets }
+	end
+	return changed, way.judgement, listed.judgement
+end
+
+return runes

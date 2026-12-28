@@ -124,6 +124,24 @@ end
 local weights = list_of({ stat = text, weightMult = positive }, { "stat", "weightMult" })
 local mods = list_of({ tradeId = text, value = number }, { "tradeId" })
 
+-- The modes of `runes`. The other value that it takes is a list of names.
+local rune_modes = { "best", "listed" }
+
+local function runes(value, name)
+	if not json.is_array(value) then
+		return one_of(rune_modes)(value, name) and "'" .. name .. "' must be one of: "
+			.. table.concat(rune_modes, ", ") .. ", or a list of names" or nil
+	elseif #value == 0 then
+		return "'" .. name .. "' must have at least one name"
+	end
+	for position, rune in ipairs(value) do
+		local message = text(rune, name .. "[" .. position - 1 .. "]")
+		if message then
+			return message
+		end
+	end
+end
+
 local request_fields = {
 	slot = text,
 	statWeights = function(value, name)
@@ -144,6 +162,7 @@ local request_fields = {
 	constraints = one_of({ "strict", "cap", "aggregate" }),
 	limit = whole(max_listings),
 	league = text,
+	runes = runes,
 }
 
 local function invalid(message)
@@ -175,6 +194,7 @@ function trade_request.load(source)
 	end
 	request.statWeights = request.statWeights or default_weights()
 	request.limit = request.limit or 10
+	request.runes = request.runes or "best"
 	for _, name in ipairs(on_by_default) do
 		if request[name] == nil then
 			request[name] = true

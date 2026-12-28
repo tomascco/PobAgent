@@ -576,6 +576,11 @@ describe("pob-agent trade request errors", function()
 			{ '{"slot": "Ring 1", "limit": 0}', "'limit' must be a whole number from 1 to 50" },
 			{ '{"slot": "Ring 1", "limit": 51}', "'limit' must be a whole number from 1 to 50" },
 			{ '{"slot": "Ring 1", "constraints": "none"}', "'constraints' must be one of: strict, cap, aggregate" },
+			{ '{"slot": "Helmet", "runes": "all"}', "'runes' must be one of: best, listed, or a list of names" },
+			{ '{"slot": "Helmet", "runes": {}}', "'runes' must be one of: best, listed, or a list of names" },
+			{ '{"slot": "Helmet", "runes": null}', "'runes' must be one of: best, listed, or a list of names" },
+			{ '{"slot": "Helmet", "runes": []}', "'runes' must have at least one name" },
+			{ '{"slot": "Helmet", "runes": ["Greater Storm Rune", 1]}', "'runes[1]' must be a text" },
 			{ '{"slot": "Ring 1", "league": ""}', "'league' must be a text" },
 			{ '{"slot": "Ring 1", "statWeights": {}}', "'statWeights' must be a list" },
 			{ '{"slot": "Ring 1", "statWeights": []}', "'statWeights' must have at least one stat" },
@@ -608,6 +613,30 @@ describe("pob-agent trade request errors", function()
 			{ '{"slot": "Ring 1", "blockedMods": [{"tradeId": "explicit.stat_1"}]}',
 				"unknown trade id 'explicit.stat_1' in 'blockedMods[0].tradeId'" },
 		})
+	end)
+
+	it("names the rune that PoB does not know or that fits no item of the slot", function()
+		assert_refused({
+			{ '{"slot": "Helmet", "runes": ["Greater Storm Rune", "Great Storm Rune"]}',
+				"unknown rune 'Great Storm Rune' in 'runes[1]'; runes for 'Helmet': " },
+			{ '{"slot": "Helmet", "runes": ["None"]}', "unknown rune 'None' in 'runes[0]'" },
+			{ '{"slot": "Helmet", "runes": ["Fenumus\' Rune of Spinning"]}',
+				"the rune 'Fenumus' Rune of Spinning' in 'runes[0]' does not fit 'Helmet'; runes for 'Helmet': " },
+			-- The item in the slot is a wand.
+			{ '{"slot": "Weapon 1", "runes": ["Countess Seske\'s Rune of Archery"]}', "does not fit 'Weapon 1'" },
+			{ '{"slot": "Ring 1", "runes": ["Greater Storm Rune"]}', "does not fit 'Ring 1'; runes for 'Ring 1': none" },
+			{ '{"slot": "Jewel 61419", "jewelType": "Base", "runes": ["Greater Storm Rune"]}', "does not fit 'Jewel 61419'" },
+		})
+	end)
+
+	-- Darkness Enthroned is a belt with sockets, which counts as an item of another slot.
+	it("takes the runes that fit only a unique item of the slot", function()
+		for _, result in ipairs(run_all({
+			{ '{"slot": "Belt", "runes": ["Greater Storm Rune", "Tzamoto\'s Soul Core of Ferocity"]}' },
+			{ '{"slot": "Weapon 1", "runes": ["Ancient Rune of Decay"]}' },
+		})) do
+			assert.are.equal(0, result.code, result.stdout)
+		end
 	end)
 
 	it("lists the valid slots for a slot that is unknown or not supported", function()
