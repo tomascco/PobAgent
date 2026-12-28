@@ -3,7 +3,7 @@ type: Reference
 title: Calculadora de what-if (getMiscCalculator)
 description: calcs.getMiscCalculator(build) devolve uma função que calcula o build com um override (item trocado, nós a mais ou a menos) sem alterar o build.
 tags: [pob, calcs, what-if]
-timestamp: 2026-12-27T00:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 resource: pob/src/Modules/Calcs.lua
 ---
 
@@ -37,8 +37,8 @@ resource: pob/src/Modules/Calcs.lua
   "node power" (`CalcsTab` `PowerBuilder`).
 - O trade: pesos dos mods e avaliação dos anúncios
   ([pipeline de trade](trade-pipeline.md)).
-- O `agent/src/evaluation.lua`, que avalia os anúncios do `pob-agent trade`. Dois
-  cuidados:
+- O `agent/src/calculation.lua`, que dá o ganho e os stats de cada troca ao `pob-agent trade` e
+  ao `pob-agent anoints`. Dois cuidados:
   - Ele completa o que falta no output repetindo cinco fórmulas do `calcs.buildOutput`:
     conferir ao mover o pin do PoB. Os 30 anúncios gravados deram os mesmos stats que o
     `stats` numa cópia do build com o item (2026-12-26).
