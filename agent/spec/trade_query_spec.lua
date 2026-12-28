@@ -713,6 +713,19 @@ describe("pob-agent trade request errors", function()
 		end
 	end)
 
+	it("takes an anoint id in `requiredMods` and `blockedMods`, in the right group", function()
+		local anoint = '"tradeId": "enchant.stat_2954116742|35324"'
+		local output = generate('{"slot": "Amulet", "requiredMods": [{' .. anoint .. '}], '
+			.. '"blockedMods": [{"tradeId": "enchant.stat_2954116742|16330"}]}')
+		local groups = tablex.imap(function(group)
+			return tablex.imap(function(filter)
+				return filter.id
+			end, group.filters)
+		end, output.query.stats)
+		assert.are.same({ "enchant.stat_2954116742|35324" }, groups[2])
+		assert.are.same({ "enchant.stat_2954116742|16330" }, groups[3])
+	end)
+
 	it("says when the required mods leave no room for the weighted ones", function()
 		local mod = '{"tradeId": "explicit.stat_3299347043"}'
 		assert_refused({ { '{"slot": "Ring 1", "requiredMods": [' .. mod .. (", " .. mod):rep(33) .. "]}",

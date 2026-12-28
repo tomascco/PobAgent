@@ -187,6 +187,15 @@ local function bases_by_category(data, wanted)
 	return by_category
 end
 
+-- The categories of the items that take an anoint: every amulet, and the Raven-Touched
+-- uniques, which are body armour, gloves and helmets.
+mod_sources.anoint_categories = { "Amulet", "Chest", "Gloves", "Helmet" }
+
+-- Whether the trade id is that of an anoint, the enchantment that allocates a passive skill.
+function mod_sources.is_anoint(trade_id)
+	return trade_id:match("^enchant%.stat_2954116742|%d+$") ~= nil
+end
+
 -- The trade hashes of each line of the mods that no base rolls, as the keys of a table, each
 -- with the lines of its mod. A base has only the text of its implicit mods: their hashes are
 -- those of the same line here. Lines that grant a skill have none.

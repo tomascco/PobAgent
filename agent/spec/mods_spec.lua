@@ -198,6 +198,18 @@ describe("pob-agent mods", function()
 		assert.are.same({ "AnyJewel" }, leech.categories)
 	end)
 
+	it("lists the anoints with the categories of the items that take one", function()
+		local found = search("Allocates Burnout")
+		assert.are.same({
+			tradeId = "enchant.stat_2954116742|35324",
+			text = "Allocates Burnout",
+			kind = "anoint",
+			categories = { "Amulet", "Chest", "Gloves", "Helmet" },
+		}, by_id(found)["enchant.stat_2954116742|35324"])
+		assert.are.same(found, search("allocates burnout", "--category", "Amulet"))
+		assert.are.same({}, search("Allocates Burnout", "--category", "Ring"))
+	end)
+
 	it("prints an empty list when nothing matches", function()
 		local result = support.run({ "mods", "no such modifier" })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
