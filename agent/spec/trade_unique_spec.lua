@@ -211,14 +211,20 @@ describe("the link of a unique item", function()
 	end
 
 	it("has the query of the search with the seller, the price and what the item rolled", function()
-		local linked, query = links_of({ amulet("item1", {
+		local listing = amulet("item1", {
 			fire_skills(3), rolled_mod("35% increased Mana Regeneration Rate", 789117908, "", nil, nil, { { 30, 40 } }),
-		}) }, ', "maxPrice": 9, "requiredMods": [{"tradeId": "explicit.stat_599749213", "value": 2}]')
+		})
+		local spirit = rolled_mod("+12 to [Spirit|Spirit]", 3981240776, nil, nil, nil, { { 10, 15 } })
+		spirit.hash = "stat.implicit.stat_3981240776"
+		listing.item.implicitMods = { spirit }
+		local linked, query = links_of({ listing }, ', "maxPrice": 9, '
+			.. '"requiredMods": [{"tradeId": "explicit.stat_599749213", "value": 2}]')
 		local expected = tablex.deepcopy(query)
 		expected.filters.trade_filters.filters = {
 			account = { input = "Seller of item1" }, price = { option = "exalted", min = 5, max = 5 },
 		}
 		expected.stats[3] = { type = "and", filters = {
+			{ id = "implicit.stat_3981240776", value = { min = 12, max = 12 } },
 			{ id = "explicit.stat_599749213", value = { min = 3, max = 3 } },
 			{ id = "explicit.stat_789117908", value = { min = 35, max = 35 } },
 		} }

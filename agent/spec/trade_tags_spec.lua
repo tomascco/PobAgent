@@ -99,6 +99,13 @@ local foci = {
 		rolled_mod("Non-Channelling Spells cost an additional 6% of your maximum Life", 1920747151, ""),
 	}),
 }
+-- PoB makes the text of this one from its mods, without their tags.
+local hearts = {
+	unique("generated", "Heart of the Well", "Diamond", {
+		rolled_mod("+1% to Maximum [Resistances|Fire Resistance]", 4095671657, "", nil, { desecrated = true }),
+		rolled_mod("+50 to maximum Life", 3299347043, "", nil, { desecrated = true }),
+	}),
+}
 -- PoB's base says "Has (1-3) Charm Slot".
 local belt = trade_site.listing("plural", { typeLine = "Double Belt", explicitMods = {},
 	implicitMods = { implicit_mod("Has 3 [Charm] Slots", 1416292992) } })
@@ -121,6 +128,7 @@ describe("the text of a listing", function()
 			{ handmade_box(rolled) }, { handmade_box(others) }, { handmade_box({ belt }), fields = '"slot": "Belt"' },
 			{ handmade_box(amulets), fields = '"slot": "Amulet", "unique": "Fireflower"' },
 			{ handmade_box(foci), fields = '"slot": "Weapon 2", "unique": "Rathpith Globe"' },
+			{ handmade_box(hearts), fields = '"slot": "Jewel 61419", "special": {"itemName": "Heart of the Well"}' },
 		})) do
 			tablex.update(listings, by_seller(output_of(result)))
 		end
@@ -173,6 +181,11 @@ describe("the text of a listing", function()
 		}, "\n"), mods_of("fireflower"))
 		assert.are.equal("+3 to Level of all Fire Skills", mods_of("unknown"))
 		assert.are.equal("+3 to Level of all Fire Skills", mods_of("rare"))
+	end)
+
+	it("has the tags of PoB's mod when PoB makes the text of the unique item from its mods", function()
+		assert.are.equal("{tags:elemental_resistance,fire_resistance,elemental,fire,resistance}{desecrated}"
+			.. "+1% to Maximum Fire Resistance\n{desecrated}+50 to maximum Life", mods_of("generated"))
 	end)
 
 	it("has only the tags of all the lines of the unique item that the stat hash fits", function()

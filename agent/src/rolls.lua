@@ -41,15 +41,20 @@ local function value_of(helpers, site_mod)
 	return range.max <= 0 and -math.abs(value) or value
 end
 
--- The filters, as a query has them, for the explicit mods of an item, as the site gives it.
+-- The filters, as a query has them, for the implicit and the explicit mods of an item, as the site
+-- gives it.
 function rolls.filters(helpers, item)
 	local filters = {}
-	for _, site_mod in ipairs(item.explicitMods or {}) do
-		local hash, value = mod_tags.hash_of(site_mod), value_of(helpers, site_mod)
-		if hash and value then
-			filters[#filters + 1] = { id = mod_sources.trade_id("explicit", hash), value = { min = value, max = value } }
+	local function add(kind, site_mods)
+		for _, site_mod in ipairs(site_mods or {}) do
+			local hash, value = mod_tags.hash_of(site_mod), value_of(helpers, site_mod)
+			if hash and value then
+				filters[#filters + 1] = { id = mod_sources.trade_id(kind, hash), value = { min = value, max = value } }
+			end
 		end
 	end
+	add("implicit", item.implicitMods)
+	add("explicit", item.explicitMods)
 	return filters
 end
 

@@ -217,27 +217,28 @@ function mod_sources.wording_of(line)
 	return (line:gsub("%s+", " "):gsub("%(%-?[%d.]+%-%-?[%d.]+%)", "#"):gsub("%d+%.?%d*", "#"):gsub("[+-]#", "#"))
 end
 
--- The trade hashes of the mods with a line of each wording, as the keys of a table. `data` holds
--- the files, by name.
-function mod_sources.hashes_by_wording(data)
-	local hashes = {}
-	local function add(line, hash)
+-- The mods with a line of each wording, as a list for each trade hash that the line has. `data`
+-- holds the files, by name.
+function mod_sources.mods_by_wording(data)
+	local mods = {}
+	local function add(mod, line, hash)
 		local wording = mod_sources.wording_of(line)
-		hashes[wording] = hashes[wording] or {}
-		hashes[wording][hash] = true
+		mods[wording] = mods[wording] or {}
+		mods[wording][hash] = mods[wording][hash] or {}
+		table.insert(mods[wording][hash], mod)
 	end
 	local function add_mod(mod)
 		for hash, lines in pairs(mod.tradeHashes or {}) do
 			for _, line in ipairs(lines) do
-				add(line, hash)
+				add(mod, line, hash)
 			end
 			-- PoB joins some of the lines when it reads an item.
-			add(table.concat(lines, " "), hash)
+			add(mod, table.concat(lines, " "), hash)
 		end
 	end
 	tablex.foreach(data.ModItemExclusive, add_mod)
 	mod_sources.each_affix(data, add_mod)
-	return hashes
+	return mods
 end
 
 -- The three functions below call add(kind, hash, category, lines) for each

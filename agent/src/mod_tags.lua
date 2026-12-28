@@ -90,6 +90,13 @@ local function shared_tags(lists)
 	end)
 end
 
+-- The tags that all of PoB's mods have.
+local function tags_of_all(mods)
+	return shared_tags(tablex.imap(function(mod)
+		return mod.modTags
+	end, mods))
+end
+
 -- The tags of PoB's mod for the affix. Some mods have the same hash and name: the level tells
 -- them apart, or else their other stats, which have to be on the item: a mod with more of them
 -- wins over one with only some. When neither does, only the tags that all of them have are
@@ -108,9 +115,7 @@ local function affix_tags(index, affix, item_hashes)
 	mods = tablex.filter(mods, function(mod)
 		return count_stats(mod, hashes) == most
 	end)
-	return shared_tags(tablex.imap(function(mod)
-		return mod.modTags
-	end, mods))
+	return tags_of_all(mods)
 end
 
 -- The tags of an explicit mod: those of each affix that it is from.
@@ -128,18 +133,19 @@ end
 
 -- What gives the tags of an explicit mod of a unique item, by the name of the item: those that
 -- PoB gives to the line of that item with the same stat hash, or that all of them share when
--- there are more, as in the older variants of the item.
+-- there are more, as in the older variants of the item. PoB makes the text of some items, such as
+-- Heart of the Well, from its mods and leaves the tags out: theirs are those of the mods.
 local function unique_tagger(mod_files)
-	local hashes_of_wording = mod_sources.hashes_by_wording(mod_files)
+	local mods_by_wording = mod_sources.mods_by_wording(mod_files)
 	local lists_by_name = {}
 	-- The lists of tags of the lines of the item, by stat hash.
 	local function lists_of(name)
 		local lists = {}
-		local item = uniques.find(name)
+		local item, _, is_generated = uniques.find(name)
 		for _, mod_line in ipairs(item and item.explicitModLines or {}) do
-			for hash in pairs(hashes_of_wording[mod_sources.wording_of(mod_line.line)] or {}) do
+			for hash, mods in pairs(mods_by_wording[mod_sources.wording_of(mod_line.line)] or {}) do
 				lists[hash] = lists[hash] or {}
-				table.insert(lists[hash], mod_line.modTags or {})
+				table.insert(lists[hash], is_generated and tags_of_all(mods) or mod_line.modTags or {})
 			end
 		end
 		return lists

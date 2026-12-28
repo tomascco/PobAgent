@@ -7,6 +7,7 @@ local tablex = require("pl.tablex")
 local utils = require("pl.utils")
 local json = require("json")
 local rolls = require("rolls")
+local trade_query = require("trade_query")
 
 local trade_search = {}
 
@@ -240,11 +241,6 @@ local function search_address(requests, league, id)
 	return requests:buildUrl(requests.hostName .. "trade2/search", realm, league, id)
 end
 
--- Whether the query weighs the mods of the listings. The one for a unique item does not.
-local function has_weights(query)
-	return query.stats[1].type == "weight"
-end
-
 -- Searches once, for the listings with at least that weight, heaviest first, or for the
 -- cheapest ones when the query has no weights. Returns the search: its `query`, its `minimum`,
 -- its place in the `order` of the searches, its `url`, the `id` that the site gave it, how many
@@ -256,7 +252,7 @@ local function search_from(context, league, query, minimum, order)
 	local requests = context.requests
 	local adjusted = tablex.deepcopy(query)
 	local sort = { price = "asc" }
-	if has_weights(query) then
+	if trade_query.has_weights(query) then
 		adjusted.stats[1].value.min = minimum
 		sort = { ["statgroup.0"] = "desc" }
 	end
@@ -283,7 +279,7 @@ local function search_from(context, league, query, minimum, order)
 		id = answer.id,
 		total = answer.total,
 		ids = found,
-		complete = answer.inexact ~= true and (has_weights(query) or #found >= answer.total),
+		complete = answer.inexact ~= true and (trade_query.has_weights(query) or #found >= answer.total),
 	}
 end
 
@@ -378,7 +374,7 @@ end
 -- site does not count to. A query without weights has no minimum to change, and is sent once.
 -- Returns the searches, or nil and the error.
 local function search_until_complete(context, league, query, limit)
-	if not has_weights(query) then
+	if not trade_query.has_weights(query) then
 		local search, err = search_from(context, league, query, nil, 1)
 		return search and { search }, err
 	end

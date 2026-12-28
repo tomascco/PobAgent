@@ -71,9 +71,14 @@ end
 -- `base` that the site knows it by, and its item `category`.
 local function requested_unique(request, items_tab, helpers)
 	local item, name = uniques.find(request.unique)
-	if not item or not items_tab:IsItemValidForSlot(item, request.slot) then
-		return invalid((item and "the unique item '" .. name .. "' in 'unique' does not fit '" .. request.slot .. "'"
-			or "unknown unique item '" .. request.unique .. "' in 'unique'") .. "; those for '" .. request.slot .. "': "
+	local problem
+	if not item then
+		problem = "unknown unique item '" .. request.unique .. "' in 'unique'"
+	elseif not items_tab:IsItemValidForSlot(item, request.slot) then
+		problem = "the unique item '" .. name .. "' in 'unique' does not fit '" .. request.slot .. "'"
+	end
+	if problem then
+		return invalid(problem .. "; those for '" .. request.slot .. "': "
 			.. table.concat(uniques.names_for(items_tab, request.slot), ", "))
 	end
 	local _, category = helpers.getTradeCategory(request.slot, item)
@@ -306,11 +311,15 @@ local function generate(generator, slot, options, texts, unique)
 	return query, message, runic_ward_left_out
 end
 
+-- Whether the query weighs the mods of the listings. The one for a unique item does not.
+function trade_query.has_weights(query)
+	return query.stats[1].type == "weight"
+end
+
 -- The query with what the reader needs to understand it: its mods, with their text
 -- and what PoB found each to add to the build, and the stats they were weighed by.
 local function describe(generator, query, slot, weights, texts)
-	-- There is no such group in the query for a unique item.
-	local weighted = query.stats[1].type == "weight" and query.stats[1].filters or {}
+	local weighted = trade_query.has_weights(query) and query.stats[1].filters or {}
 	local contributions = {}
 	for _, weight in ipairs(generator.modWeights) do
 		contributions[weight.tradeModId] = weight.meanStatDiff
@@ -338,7 +347,7 @@ end
 
 -- The query for the request, as the trade site takes it, and its weighted mods.
 -- `mod_files` holds PoB's data files named in trade_query.files. The query for a `unique` item has
--- no weighted mod: its first group is not of weights.
+-- no weighted mod, as trade_query.has_weights() tells.
 function trade_query.build(build, request, mod_files)
 	local helpers = LoadModule("Classes/TradeHelpers")
 	local items_tab = build.itemsTab
