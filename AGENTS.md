@@ -98,6 +98,42 @@ jq '[.listings[].seller] | index("Vendedor#1234") + 1' "$T/ring1.out.json"
 - O anúncio pode ter sido vendido desde a busca. Se ele disser que sumiu, vá para a
   alternativa ou refaça a busca.
 
+### Testar uma mudança
+
+`./pob-agent simulate <build> --request <arquivo|->` faz uma lista de mudanças nos itens, todas
+juntas, e diz o que muda nos stats. Não usa rede nem login, leva uns 2 s e nunca grava no
+build. É a resposta para "e se eu trocar X?", para combinações e para saber de onde vem um
+ganho. Não escreva cópias do build à mão para isso.
+
+```sh
+echo '{"changes": [
+  {"slot": "Helmet", "listing": {"result": "'"$T"'/helm.out.json", "position": 1}},
+  {"slot": "Belt", "addMods": ["{tags:chaos,resistance}+10% to Chaos Resistance"]}
+]}' | ./pob-agent simulate curses --request -
+```
+
+| Mudança, sempre com `slot` | Efeito |
+|---|---|
+| `listing`: `{"result", "position"}` | equipa um anúncio de uma busca salva, com o que o `adjusted` dele diz |
+| `item`: texto | equipa o item como está no texto, sem ajuste |
+| `empty: true` | tira o item; não combina com outro campo |
+| `runes`, `anoints`: listas de nomes | a lista inteira com que o item fica; `[]` esvazia. Sockets que faltam são acrescentados até o limite da base |
+| `quality`: 0 a 100 | a qualidade do item |
+| `removeMods`, `addMods`: listas de textos | tira a linha que contém o texto, e acrescenta linhas |
+
+- Os slots são os do `trade`, mais flasks e charms; joia é `Jewel <nó>`. Sem `item` nem
+  `listing`, a mudança vale para o item equipado. No mesmo slot, valem na ordem da lista.
+- **Mod novo só conta para joias como Pale Sovereign's Demand com as tags**, como no exemplo.
+- **Leia `warnings`**: diz quando o jogo não permite a mudança (item corrompido, anoint sem
+  receita), quando um item deixa de contar e quais linhas o PoB não entende. Estas valem zero
+  na conta, mas podem valer no jogo: conte ao dono as que importam.
+- **`applied`** diz o que foi achado e mudado em cada passo: confira se é o item certo, e veja
+  ali os sockets acrescentados, que custam caro.
+- `changes` só traz os stats que mudaram, como no `trade`: resistência ausente não mudou.
+- O que não dá para aplicar é `invalid_request`, com o lugar na mensagem (`changes[1].slot`). Um
+  resultado salvo com defeito dá os erros do [`open`](#abrir-um-anúncio).
+- Ainda não muda gemas, a árvore nem a configuração.
+
 ### Do pedido para o JSON
 
 | Ele diz | Use |
@@ -152,15 +188,9 @@ Para "o que mais aumenta X com N", compare as duas saídas, e ganha a de maior e
    (metade, um quarto): com o teto cheio, os baratos bons ficam fora da lista.
 
 Ganhos de itens diferentes **não se somam**. Antes de recomendar uma combinação, equipe os
-itens juntos numa cópia do build e rode `./pob-agent stats <cópia.xml>`: acrescente cada um em
-`<Items>` como `<Item id="novo">` com o texto do campo `item` (escape `&` e `<`) e aponte para
-ele o `itemId` do `<Slot>` no `ItemSet` ativo; joia vai em `<Sockets>`, como
-`<Socket nodeId="..." itemId="..."/>`. O campo `item` é o texto à venda: se há `adjusted`,
-aplique na cópia o anoint, a qualidade, os sockets e as runas (linhas `Sockets: S S` e uma
-`Rune: <nome>` por socket, antes de `Implicits:`, no lugar das linhas `{rune}`). Mantenha os
-`{tags:...}` das linhas: é por eles que joias como Pale Sovereign's Demand contam o item. A
-restrição vale para o conjunto: confira as resistências elementais nesse `stats`, porque dois
-itens que passam sozinhos podem quebrar o cap juntos.
+itens juntos com o [`simulate`](#testar-uma-mudança). A restrição vale para o conjunto: confira
+as resistências elementais no `changes` dele, porque dois itens que passam sozinhos podem
+quebrar o cap juntos.
 
 ### Bom senso
 
@@ -182,7 +212,8 @@ itens que passam sozinhos podem quebrar o cap juntos.
   conta supõe. Diga sempre, some esse custo ao preço, e mostre ao lado um item que já tenha os
   sockets.
 - **Runa cara já no item**: `adjusted.runes.before` lista as que a conta substitui. Não se testa
-  manter uma delas ao lado de uma comum; se houver uma boa ali, confira essa mistura numa cópia.
+  manter uma delas ao lado de uma comum; se houver uma boa ali, confira essa mistura no
+  [`simulate`](#testar-uma-mudança), com `listing` e `runes` na mesma mudança.
 - **Sugestão estranha pede explicação.** Se o ganho vem de um mod que não parece da build, como
   dano de fogo numa skill de caos, descubra o motivo (leech, conversão) e conte, ou desconfie.
 - **Custo-benefício na moeda dele.** Use `gainPer` em exalted ou chaos quando o orçamento é

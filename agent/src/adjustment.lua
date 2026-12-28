@@ -1,5 +1,5 @@
--- Changes PoB's item of a listing as the owner does after buying it, so that it is judged
--- as it will be worn. PoB's own functions for this do not fit: NormaliseQuality changes
+-- Changes the quality and the anoints of an item. For a listing, as the owner does after buying it,
+-- so that it is judged as it will be worn. PoB's own functions for this do not fit: NormaliseQuality changes
 -- sanctified items and flasks, and raises to the default quality set in PoB's options, not
 -- always 20%; CopyAnointsAndAugments copies every enchantment, also those of a corruption, and erases
 -- the listing's when the equipped item has none.
@@ -9,9 +9,14 @@ local adjustment = {}
 
 local full_quality = 20
 
+-- Why the game does not let the item be changed any more, in a word, or nil when it does.
+function adjustment.lock_of(item)
+	return item.corrupted and "corrupted" or item.mirrored and "mirrored" or item.sanctified and "sanctified" or nil
+end
+
 -- Whether the owner can still change the item after buying it.
 function adjustment.can_change(item)
-	return not (item.corrupted or item.mirrored or item.sanctified)
+	return not adjustment.lock_of(item)
 end
 
 -- Only weapons and armour: PoB's flasks and charms have a quality too.
@@ -48,6 +53,12 @@ local function anoints_of(item)
 	return lines, tablex.imap(anointed_passive, lines)
 end
 
+local function without_anoints(mod_lines)
+	return tablex.filter(mod_lines, function(mod_line)
+		return not anointed_passive(mod_line)
+	end)
+end
+
 -- Replaces the anoints with those of the equipped item, as many as fit. Returns the
 -- passive skills they allocate, or nil when it has the same ones already, in any order.
 local function copy_anoint(item, equipped)
@@ -61,11 +72,31 @@ local function copy_anoint(item, equipped)
 	if #lines == 0 or tablex.compare_no_order(passives, own_passives) then
 		return nil
 	end
-	local others = tablex.filter(item.enchantModLines, function(mod_line)
-		return not anointed_passive(mod_line)
-	end)
+	local others = without_anoints(item.enchantModLines)
 	-- A copy, since PoB writes in the lines of an item which item they are from.
 	item.enchantModLines = tablex.insertvalues(others, tablex.deepcopy(lines))
+	return passives
+end
+
+-- Gives the item exactly those anoints, by the names of the passive skills. Returns the message
+-- of what is wrong, if anything: an item that takes none does not take an empty list either. The
+-- item has to be read again to count them.
+function adjustment.set_anoints(item, passives)
+	local limit = anoint_limit(item)
+	if limit == 0 then
+		return "it cannot be anointed"
+	elseif #passives > limit then
+		return "it takes at most " .. limit
+	end
+	item.enchantModLines = without_anoints(item.enchantModLines)
+	for _, passive in ipairs(passives) do
+		table.insert(item.enchantModLines, { enchant = true, line = "Allocates " .. passive })
+	end
+end
+
+-- The passive skills that the anoints of the item allocate.
+function adjustment.anoints(item)
+	local _, passives = anoints_of(item)
 	return passives
 end
 

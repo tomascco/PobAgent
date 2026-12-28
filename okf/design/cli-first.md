@@ -40,6 +40,9 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `evaluation_failed` (erro do PoB ao avaliar um anúncio; um só encerra a busca inteira).
   Uma liga que não existe é `invalid_request`, e a mensagem lista as válidas. Uma runa que
   não existe ou não cabe no slot também, com a lista das que cabem.
+- Códigos do `simulate`: `invalid_request` (a mensagem diz o lugar, como `changes[1].slot`),
+  `request_unreadable`, os do build, os do `open` para a busca salva e `simulation_failed` (erro
+  do PoB ao mudar o build).
 - Códigos do `open`: `usage`, `result_unreadable` (o arquivo não existe ou não dá para ler),
   `invalid_result` (não é a saída de uma busca, falta nome, vendedor ou preço no anúncio, ou
   o endereço não fica sob `https://www.pathofexile.com/trade2/`), `listing_not_found` (a
@@ -69,7 +72,7 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   remontar caminhos à mão.
 - **Argumentos**: `lua51-argparse`. A ajuda dele fica desligada, porque é texto puro
   e o stdout só leva JSON. O `stats` recusa `-` e `--`; o `mods` aceita os dois, para
-  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade` aceita `-`
+  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade` e o `simulate` aceitam `-`
   só no `--request`, para ler o pedido da entrada padrão; o `open` não aceita `-`.
 - **XML**: o `xml` que o PoB traz. É o parser que vai ler o build de qualquer jeito,
   então a ferramenta e o PoB concordam sobre o que é um arquivo válido.
@@ -136,6 +139,31 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `fullDpsSource` (`fullDps` ou `mainSkill`) aparece quando o FullDPS entra nos pesos:
   sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `limit` e
   `league` são validados, mas não têm efeito neste modo.
+- `simulate <build> --request <arquivo|->`: faz uma lista de mudanças nos itens, todas juntas, e
+  diz o que muda. O pedido é `{"changes": [...]}`, e cada mudança tem `slot` e pelo menos um
+  entre `item`, `listing` (`result` e `position`), `empty`, `runes`, `quality`, `anoints`,
+  `addMods` e `removeMods`. `item`, `listing` e `empty` se excluem. O caminho em `result` é
+  relativo à pasta atual, não ao pedido. Numa mudança, os mods saem, depois entram, e só então
+  vêm qualidade, anoints e runas. Se um item cabe no slot só é conferido no fim, então a aljava
+  pode vir antes do arco.
+
+  A saída é `{"build", "changes", "unmet", "applied", "warnings"}`, com `changes` e `unmet` como
+  nos anúncios do `trade`. Cada entrada de `applied` tem `slot`, `item` (o nome depois da
+  mudança), `replaced`, `listing` (`seller` e `price`), `addedMods`, `removedMods` e, com `before`
+  e `after`, o que mudou entre `quality`, `runes`, `sockets` e `anoints`. `unmet` e `warnings`
+  faltam quando vazios.
+  - **Aviso ou erro**: vira `warnings` o que o PoB calcula, mas o dono precisa saber: item
+    corrompido, espelhado ou santificado mudado, anoint sem receita, runa presa ao socket que
+    ficou, item que deixa de contar (escudo ao lado de um arco, charm acima do limite do cinto,
+    joia acima do "Limited to") e linha de um item novo que o PoB não entende. É erro o que não
+    dá para fazer, como um `addMods` que o PoB não entende ou um `removeMods` que casa com
+    nenhuma linha ou com mais de uma.
+  - A linha não entendida num `item` ou `listing` é aviso, embora o ticket pedisse erro: itens
+    reais têm linhas assim, 6 dos 18 do `curses` e 259 dos 507 únicos do PoB.
+  - Ficam sem aviso um flask em slot inativo e os charms com um item que tem "Charms cannot be
+    Used".
+  - Um `listing` recebe o que o `adjusted` diz, qualquer que seja o build; as runas não são
+    escolhidas de novo.
 - `open <saída> <posição>`: abre no navegador, pelo `xdg-open`, um anúncio da saída salva de
   um `trade`; a posição 1 é o primeiro de `listings`. Existe porque a `url` é longa, e copiada
   à mão ela quebra; por isso a saída também não a traz: `{"opened": {"position", "name",

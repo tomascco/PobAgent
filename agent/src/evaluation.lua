@@ -5,29 +5,14 @@ local tablex = require("pl.tablex")
 local adjustment = require("adjustment")
 local constraints = require("constraints")
 local finally = require("finally")
+local items = require("items")
+local requirements = require("requirements")
 local runes = require("runes")
 local stats = require("stats")
 local trade_query = require("trade_query")
 local trade_search = require("trade_search")
 
 local evaluation = {}
-
--- Whether the output asks for more of the attribute than the build has.
-local function lacks(attribute)
-	return function(output)
-		return (output["Req" .. attribute] or 0) > (output[attribute] or 0)
-	end
-end
-
--- What the build has to meet, in the order they are printed.
-local requirements = {
-	{ name = "Spirit", unmet = function(output)
-		return (output.SpiritUnreserved or 0) < 0
-	end },
-	{ name = "Strength", unmet = lacks("Str") },
-	{ name = "Dexterity", unmet = lacks("Dex") },
-	{ name = "Intelligence", unmet = lacks("Int") },
-}
 
 -- A stand-in for a table: the given fields and, for the others, those of the table.
 local function with_fields(original, fields)
@@ -87,22 +72,10 @@ local function read_stats(build, calculator, override)
 	return stats.from_build(with_fields(build, { calcsTab = calcs_tab })), output
 end
 
-local function unmet_requirements(before, after)
-	local names = {}
-	for _, requirement in ipairs(requirements) do
-		if requirement.unmet(after) and not requirement.unmet(before) then
-			names[#names + 1] = requirement.name
-		end
-	end
-	return #names > 0 and names or nil
-end
-
 -- PoB's item for the listing, or nil and why it is dropped.
 local function read_item(build, slot, text)
-	local ok, item = pcall(function()
-		return new("Item"):Item(text)
-	end)
-	if not ok or not item.base then
+	local item = items.read(text)
+	if not item then
 		return nil, "unparsed"
 	elseif not build.itemsTab:IsItemValidForSlot(item, slot) then
 		return nil, "wrongSlot"
@@ -176,7 +149,7 @@ local function new_judge(build, request, weights)
 			adjusted = next(adjusted) and adjusted or nil,
 			gainPercent = judgement.gain,
 			changes = stats.changes(before, after),
-			unmet = unmet_requirements(output_before, output_after),
+			unmet = requirements.unmet(output_before, output_after),
 		}, true)
 		if changed then
 			judged.withoutRunes = { gainPercent = listed_judgement.gain }

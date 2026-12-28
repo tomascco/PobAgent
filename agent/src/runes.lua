@@ -1,6 +1,7 @@
--- Chooses the runes that a listing is judged with: those it has for sale, those of the equipped
--- item, the common ones that suit it best or those that the request names. PoB's
--- CopyAnointsAndAugments does not fit: it only copies, and it empties the sockets left over.
+-- Gives an item the runes that a request names, and chooses those that a listing is judged with:
+-- those it has for sale, those of the equipped item, the common ones that suit it best or those
+-- that the request names. PoB's CopyAnointsAndAugments does not fit: it only copies, and it
+-- empties the sockets left over.
 -- luacheck: globals data new
 local tablex = require("pl.tablex")
 local adjustment = require("adjustment")
@@ -78,6 +79,21 @@ local function samples_of(category)
 	return samples
 end
 
+-- What is wrong with a list of names in a field of the request, if anything. `fitting` has the
+-- names that fit, as a set, and `target` says where they would go.
+local function unfit(names, fitting, field, target)
+	for position, name in ipairs(names) do
+		if not fitting[name] then
+			local place = "'" .. name .. "' in '" .. field .. "[" .. position - 1 .. "]'"
+			local known = tablex.keys(fitting)
+			table.sort(known)
+			return (data.itemMods.Runes[name] and "the rune " .. place .. " does not fit '" .. target .. "'"
+				or "unknown rune " .. place) .. "; runes for '" .. target .. "': "
+				.. (#known > 0 and table.concat(known, ", ") or "none")
+		end
+	end
+end
+
 -- What is wrong with a list of names for a slot, if anything. `category` is that of the items
 -- searched for the slot, as mod_sources names it.
 function runes.check(items_tab, names, slot, category)
@@ -85,16 +101,7 @@ function runes.check(items_tab, names, slot, category)
 	for _, sample in ipairs(samples_of(category)) do
 		tablex.update(known_names, fitting_names(items_tab:GetValidRunesForItem(sample)))
 	end
-	for position, name in ipairs(names) do
-		if not known_names[name] then
-			local place = "'" .. name .. "' in 'runes[" .. position - 1 .. "]'"
-			local known = tablex.keys(known_names)
-			table.sort(known)
-			return (data.itemMods.Runes[name] and "the rune " .. place .. " does not fit '" .. slot .. "'"
-				or "unknown rune " .. place) .. "; runes for '" .. slot .. "': "
-				.. (#known > 0 and table.concat(known, ", ") or "none")
-		end
-	end
+	return unfit(names, known_names, "runes", slot)
 end
 
 -- What each socket of the item has, with `none` for the empty ones.
@@ -104,6 +111,50 @@ local function sockets_of(item)
 		sockets[index] = item.runes[index] or none
 	end
 	return sockets
+end
+
+-- The names of the runes of the item, without its empty sockets.
+function runes.of(item)
+	return names_of(sockets_of(item))
+end
+
+-- Gives the item exactly those runes, with more sockets when it has too few and its base takes
+-- them. Those bound to their socket stay, whether the list has them or not. Returns the names of
+-- the bound ones that the list does not have, or nil and the message of what is wrong; `field` is
+-- where the request has the names. The item has to be read again to count them.
+function runes.set(items_tab, item, names, field)
+	local limit = math.max(item.itemSocketCount, item.base.socketLimit or 0)
+	if limit == 0 then
+		return nil, "'" .. field .. "' does not go with " .. item.name .. ", which takes no runes"
+	end
+	local valid_runes = items_tab:GetValidRunesForItem(item)
+	local message = unfit(names, fitting_names(valid_runes), field, item.name)
+	if message then
+		return nil, message
+	end
+	local sockets, free, left, kept = sockets_of(item), {}, tablex.copy(names), {}
+	for index, name in ipairs(sockets) do
+		if not items_tab:IsSocketBoundRune(item, name, valid_runes) then
+			free[#free + 1] = index
+		elseif tablex.find(left, name) then
+			table.remove(left, tablex.find(left, name))
+		else
+			kept[#kept + 1] = name
+		end
+	end
+	local room = limit - #sockets + #free
+	if #left > room then
+		return nil, "'" .. field .. "' has more runes than " .. item.name .. " takes: it has room for " .. room
+	end
+	for index = #sockets + 1, #sockets + #left - #free do
+		free[#free + 1] = index
+	end
+	for position, index in ipairs(free) do
+		sockets[index] = left[position] or none
+	end
+	item.runes, item.itemSocketCount = sockets, #sockets
+	item:UpdateRunes()
+	return kept
 end
 
 -- How many sockets the item can have: as many as the equipped one, up to the limit of its base,
