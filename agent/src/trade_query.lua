@@ -117,10 +117,7 @@ local function complete_table(generator, helpers, category, mod_files)
 		found[group] = {}
 	end
 	generator.modData = found
-	mod_sources.each(mod_files, function(kind, hash, member, lines)
-		if not members[member] then
-			return
-		end
+	mod_sources.each(mod_files, members, function(kind, hash, _, lines)
 		local group = groups[kind]
 		generator:ProcessMod({ type = group, tradeHashes = { [hash] = lines } }, nil, { [category] = true })
 		local entry = found[group][tostring(hash)]

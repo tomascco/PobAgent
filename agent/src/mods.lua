@@ -72,7 +72,7 @@ local function index(data)
 			by_id[id].categories[category] = true
 		end
 	end
-	mod_sources.each(data, add)
+	mod_sources.each(data, nil, add)
 
 	local all_categories = {}
 	for _, mod in pairs(by_id) do

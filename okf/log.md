@@ -25,6 +25,10 @@
   [tags dos mods](pob/trade-pipeline.md#avaliação-dos-anúncios), e Pale Sovereign's Demand
   passa a contar o item à venda. Conferido no site real: em 10 anéis com resistência a caos, a
   avaliação ganhou o bônus que faltava. Os mods explícitos de um único continuam sem tags.
+- Os testes rodam em paralelo sobre um PoB que fica carregado, em uns 105 s em vez de 580 s
+  ([esteira](workflow/esteira.md)). A ferramenta também ficou mais rápida: só monta os itens
+  únicos que o build usa ([runtime headless](design/headless-runtime.md)) e só procura os mods
+  da categoria do slot.
 
 # 2026-12-26
 

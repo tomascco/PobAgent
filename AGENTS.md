@@ -25,7 +25,8 @@ buscas ponderadas no trade. O conhecimento do projeto está no bundle
 ## Comandos
 
 - Testes: `.pipeline/guardrails/10-tests` (o `lua51-busted` não põe `busted` no
-  PATH, então o guardrail chama o runner pelo LuaJIT).
+  PATH, então o guardrail chama o runner pelo LuaJIT). Aceita os argumentos do `busted`,
+  como um arquivo ou `--filter "<texto>"`, e roda em paralelo: não abra vários ao mesmo tempo.
 - Lint: `luacheck agent`
 - Dependências do sistema (pacman): `luajit`, `lua51-luautf8` (não o
   `lua-luautf8`, que é Lua 5.4), `lua51-dkjson`, `lua51-filesystem`,

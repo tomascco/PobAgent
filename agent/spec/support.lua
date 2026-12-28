@@ -1,11 +1,12 @@
--- Shared helpers for the process-level specs. A test runs the `pob-agent`
--- executable and looks only at standard output, standard error and the exit
--- code; it never reaches into the loader or PoB's objects.
+-- Shared helpers for the process-level specs. A test runs the tool and looks only
+-- at standard output, standard error and the exit code; it never reaches into the
+-- loader or PoB's objects.
 local dkjson = require("dkjson")
 local luassert = require("luassert")
 local dir = require("pl.dir")
 local file = require("pl.file")
 local path = require("pl.path")
+local tablex = require("pl.tablex")
 local utils = require("pl.utils")
 
 local support = {}
@@ -265,12 +266,75 @@ local function command_line(args, options)
 	return table.concat(command, " ")
 end
 
+-- What sends requests to warm.lua (`input`) and the file with what it printed (`log`).
+local warm
+local function open_warm()
+	-- 10-tests starts one for all of its shards, which read its requests from this pipe.
+	local shared = os.getenv("POB_AGENT_SPEC_WARM")
+	if shared then
+		warm = { log = shared .. ".log", input = assert(io.open(shared, "w")) }
+	else
+		local folder = support.temp_dir()
+		warm = { log = folder .. "/log" }
+		-- It ends with the input, when this process does.
+		warm.input = assert(io.popen("trap 'rm -rf " .. folder .. "' EXIT; luajit "
+			.. support.quote(spec_dir .. "/warm.lua") .. " " .. support.quote(support.root)
+			.. " >" .. support.quote(warm.log) .. " 2>&1", "w"))
+	end
+	warm.input:setvbuf("full")
+end
+
+-- Whether a run can use the PoB that warm.lua keeps loaded. Not when the test is about another
+-- executable or the standard input, nor when it asks for a `cold` run, one of the executable.
+local function can_be_warm(args, options)
+	return (args[1] == "stats" or args[1] == "trade") and not options.cold and not options.exe
+		and not options.stdin and not options.stdin_open
+end
+
+-- Starts a run on the loaded PoB. Returns the `wait()` of support.start().
+local function start_warm(args, options)
+	if not warm then
+		open_warm()
+	end
+	local folder = support.temp_dir()
+	local files = { stdout = folder .. "/out", stderr = folder .. "/err", code = folder .. "/code" }
+	support.shell("mkfifo", files.code)
+	local code = assert(io.popen("timeout 120 cat " .. support.quote(files.code)))
+	local request = dkjson.encode({
+		fixture = args[2] == support.fixture,
+		args = setmetatable(tablex.copy(args), { __jsontype = "array" }),
+		env = setmetatable(tablex.copy(options.env or {}), { __jsontype = "object" }),
+		cwd = options.cwd or support.root,
+		timeout = tonumber(options.timeout or 60),
+		stdout = files.stdout,
+		stderr = files.stderr,
+		code = files.code,
+	}) .. "\n"
+	-- A longer one could mix with those of the other shards.
+	assert(#request <= 4096, "too long a request for warm.lua")
+	assert(warm.input:write(request))
+	assert(warm.input:flush())
+	local running = {}
+	function running.wait()
+		local ended = code:read("*n")
+		code:close()
+		assert(ended, "the run on the loaded PoB gave no exit code: " .. (file.read(warm.log) or ""))
+		local result = { code = ended, stdout = support.read(files.stdout), stderr = support.read(files.stderr) }
+		support.remove(folder)
+		return result
+	end
+	return running
+end
+
 -- Runs the executable and returns its exit code and both streams. Every run
 -- has a timeout so a PoB prompt cannot hang the suite. With stdin_open, the
 -- standard input is a pipe that never ends, so a read from it blocks; with stdin,
 -- it is that text.
 function support.run(args, options)
 	options = options or {}
+	if can_be_warm(args, options) then
+		return start_warm(args, options).wait()
+	end
 	local command = command_line(args, options)
 	local fifo
 	if options.stdin_open then
@@ -299,7 +363,7 @@ end
 
 -- Starts the executable without waiting for it, for a test that has to act while
 -- it runs. `stderr()` is what it has printed so far; `ended()` tells whether it is over;
--- `wait()` returns the same as run().
+-- `wait()` returns the same as run(). Such a run is always `cold`.
 function support.start(args, options)
 	options = options or {}
 	assert(not options.stdin_open and not options.stdin, "start gives no standard input")
@@ -331,15 +395,17 @@ end
 
 -- Runs the executable once per entry of `runs` ({ args, options }), a few at a time,
 -- and returns the results in the same order. For runs that load a build, which take
--- seconds each and do not depend on each other.
+-- seconds each and do not depend on each other. POB_AGENT_SPEC_RUNS sets how many: 10-tests,
+-- which already runs tests at the same time, asks for one.
 function support.run_all(runs)
-	local at_once = 4
+	local at_once = tonumber(os.getenv("POB_AGENT_SPEC_RUNS")) or 4
 	local results, started = {}, {}
 	for index, run in ipairs(runs) do
 		if index > at_once then
 			results[index - at_once] = started[index - at_once].wait()
 		end
-		started[index] = support.start(run[1], run[2])
+		local options = run[2] or {}
+		started[index] = (can_be_warm(run[1], options) and start_warm or support.start)(run[1], options)
 	end
 	for index = math.max(1, #runs - at_once + 1), #runs do
 		results[index] = started[index].wait()

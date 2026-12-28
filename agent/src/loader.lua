@@ -5,9 +5,12 @@
 -- handle returned by boot(), or takes what it needs from data(), library() and
 -- version() when PoB does not have to run.
 -- luacheck: globals Deflate main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
+-- luacheck: globals data itemLib new sanitiseText
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
 local file = require("pl.file")
+local stringx = require("pl.stringx")
+local tablex = require("pl.tablex")
 local zlib = require("zlib")
 
 local loader = {}
@@ -50,10 +53,43 @@ local function print_to_stderr()
 	end
 end
 
+-- The title of a unique item in PoB's files, the first line of its text, as PoB writes it in
+-- the name of the item.
+local function title_of(raw)
+	return sanitiseText(raw:match("^%s*([^\n]*)"))
+end
+
+-- PoB's unique items by name, each one made when it is first asked for. To judge an item PoB
+-- looks up only the unique with its name, and making all of them takes longer than the rest
+-- of the start-up.
+local function lazy_uniques()
+	local pending
+	return setmetatable({}, {
+		__index = function(list, name)
+			pending = pending or tablex.reduce(tablex.insertvalues, tablex.values(data.uniques), {})
+			local index = 1
+			while index <= #pending do
+				if stringx.startswith(name, title_of(pending[index]) .. ", ") then
+					-- Out of the list first: an item looks itself up while it is made.
+					local item = new("Item"):Item(table.remove(pending, index), "UNIQUE", true)
+					if item.base then
+						itemLib.addRuneforgingBaseVariants(item)
+						rawset(list, item.name, item)
+					end
+				else
+					index = index + 1
+				end
+			end
+			return rawget(list, name)
+		end,
+	})
+end
+
 -- PoB's Main reads Settings.xml (where the GUI keeps its login token) from
 -- inside main:Init and saves it on the way out. Stub those methods on the Main
 -- object before launch:OnInit runs Init, so the settings are neither loaded
--- nor saved, wherever PoB's user path points.
+-- nor saved, wherever PoB's user path points. Init also leaves a task that makes every
+-- unique and rare item of PoB's lists on the first frame; only its item browser needs them all.
 local function protect_main(main_object)
 	main_object.LoadSettings = function()
 		return true
@@ -62,6 +98,12 @@ local function protect_main(main_object)
 		return true
 	end
 	main_object.SaveSettings = function() end
+	local init = main_object.Init
+	main_object.Init = function(self, ...)
+		init(self, ...)
+		self.onFrameFuncs.LoadItems = nil
+		self.uniqueDB = { list = lazy_uniques() }
+	end
 end
 
 local function take_prompt()

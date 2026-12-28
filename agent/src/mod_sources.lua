@@ -110,8 +110,15 @@ local function can_roll(mod, base)
 	return false
 end
 
--- The bases of each category.
-local function bases_by_category(data)
+-- A set with every category.
+local every_category = setmetatable({}, {
+	__index = function(_, category)
+		return category and true
+	end,
+})
+
+-- The bases of each category in `wanted`, a set.
+local function bases_by_category(data, wanted)
 	local bases = {}
 	for _, file in ipairs(base_files) do
 		data[file](bases)
@@ -122,7 +129,7 @@ local function bases_by_category(data)
 		if category == nil then
 			category = category_of_type[base.type]
 		end
-		if category then
+		if wanted[category] then
 			by_category[category] = by_category[category] or {}
 			table.insert(by_category[category], base)
 		end
@@ -186,12 +193,14 @@ local function each_implicit(data, by_category, add)
 	end
 end
 
-local function each_rune(data, add)
+local function each_rune(data, wanted, add)
 	for _, slots in pairs(data.ModRunes) do
 		for slot, categories in pairs(categories_of_slot) do
 			for hash, lines in pairs(slots[slot] and slots[slot].tradeHashes or {}) do
 				for _, category in ipairs(categories) do
-					add("rune", hash, category, lines)
+					if wanted[category] then
+						add("rune", hash, category, lines)
+					end
 				end
 			end
 		end
@@ -200,12 +209,14 @@ end
 
 -- Calls add(kind, hash, category, lines) for each mod and each category it can
 -- appear on, more than once for a mod with several tiers. The lines are the text
--- of that tier, with its range of values. `data` holds the files, by name.
-function mod_sources.each(data, add)
-	local by_category = bases_by_category(data)
+-- of that tier, with its range of values. `data` holds the files, by name. `wanted` is the set of
+-- the categories to look at, or nil for all of them, which takes much longer.
+function mod_sources.each(data, wanted, add)
+	wanted = wanted or every_category
+	local by_category = bases_by_category(data, wanted)
 	each_rolled(data, by_category, add)
 	each_implicit(data, by_category, add)
-	each_rune(data, add)
+	each_rune(data, wanted, add)
 end
 
 -- Calls add(mod) for each mod with trade hashes that bases roll. `data` holds the files, by
