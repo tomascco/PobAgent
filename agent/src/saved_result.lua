@@ -1,8 +1,11 @@
 -- Reads a listing back from a file with the output of `trade`. Anything may have written the
 -- file, so nothing in it is taken for granted.
 local file = require("pl.file")
+local adjustment = require("adjustment")
 local checks = require("checks")
+local items = require("items")
 local json = require("json")
+local runes = require("runes")
 
 local saved_result = {}
 
@@ -97,6 +100,28 @@ function saved_result.to_equip(source, position)
 		return invalid(message)
 	end
 	return listing
+end
+
+-- The item of the listing as `trade` judged it, with its `adjusted` changes made, and the item
+-- as it was for sale before they were made. Or nil and the error. `place` is the name of the
+-- field in the request, such as "listing" or "changes[0].listing".
+function saved_result.listed_item(items_tab, listing, place)
+	local listed = items.read(listing.item)
+	if not listed then
+		return invalid("PoB cannot read the item of '" .. place .. "'")
+	end
+	local item = items.reread(listed)
+	local adjusted = listing.adjusted or {}
+	local message = adjusted.anoint and adjustment.set_anoints(item, adjusted.anoint)
+	if not message and adjusted.runes then
+		local _, runes_message = runes.set(items_tab, item, adjusted.runes.after, place .. ".adjusted.runes.after")
+		message = runes_message
+	end
+	if message then
+		return invalid("the item of '" .. place .. "' cannot have what was adjusted: " .. message)
+	end
+	item.quality = adjusted.quality and adjusted.quality.after or item.quality
+	return items.reread(item), listed
 end
 
 return saved_result

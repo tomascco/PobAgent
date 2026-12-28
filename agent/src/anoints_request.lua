@@ -1,33 +1,24 @@
 -- Reads the JSON request of `anoints`: checks each field and brings the listing that it names.
 -- What only PoB can tell, such as whether a slot or a stat exists, is checked in anoints.lua.
 local checks = require("checks")
+local constraints = require("constraints")
 local saved_result = require("saved_result")
+local trade_query = require("trade_query")
 
 local anoints_request = {}
 
--- PoB's default weights, as in `trade`.
-local function default_weights()
-	return { { stat = "FullDPS", weightMult = 1 }, { stat = "TotalEHP", weightMult = 0.5 } }
-end
-
-local list_of, object_of, one_of = checks.list_of, checks.object_of, checks.one_of
-local non_empty, whole = checks.non_empty, checks.whole
-local text, positive = checks.text, checks.positive
-
-local weights = non_empty(list_of(object_of({ stat = text, weightMult = positive }, { "stat", "weightMult" })), "stat")
-
 local request_fields = {
-	slot = text,
-	statWeights = weights,
-	constraints = one_of({ "strict", "cap", "aggregate" }),
-	limit = whole(1, 50),
-	item = text,
-	listing = object_of({ result = text, position = whole(1) }, { "result", "position" }),
+	slot = checks.text,
+	statWeights = checks.stat_weights,
+	constraints = constraints.check,
+	limit = checks.whole(1, 50),
+	item = checks.text,
+	listing = checks.listing_reference,
 }
 
 local function defaults(request)
 	request.slot = request.slot or "Amulet"
-	request.statWeights = request.statWeights or default_weights()
+	request.statWeights = request.statWeights or trade_query.default_weights()
 	request.limit = request.limit or 10
 	return request
 end

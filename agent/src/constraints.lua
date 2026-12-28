@@ -1,6 +1,7 @@
 -- Decides whether a listing keeps the defences of the build, from PoB's output before and
 -- after it is equipped. What counts is the final stats, not the mods of the item.
 local tablex = require("pl.tablex")
+local checks = require("checks")
 
 local constraints = {}
 
@@ -55,6 +56,10 @@ local modes = {
 		"LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	}),
 }
+
+-- The modes that a request's `constraints` takes in the request.
+constraints.modes = { "strict", "cap", "aggregate" }
+constraints.check = checks.one_of(constraints.modes)
 
 -- How far the listing is from being kept in the mode, one of those `constraints` takes in the
 -- request: 0 when it is kept.

@@ -2,6 +2,7 @@
 -- luacheck: globals new itemLib StripEscapes
 local stringx = require("pl.stringx")
 local tablex = require("pl.tablex")
+local checks = require("checks")
 
 local items = {}
 
@@ -14,6 +15,22 @@ function items.read(text)
 		return new("Item"):Item(text)
 	end)
 	return ok and item.base and item or nil
+end
+
+-- The slot that the request names, as `trade` names them, or nil and the error. `place` is the
+-- name of the field in the request, such as "slot" or "changes[0].slot".
+function items.find_slot(items_tab, name, place)
+	local names = {}
+	for _, slot in ipairs(items_tab.orderedSlots) do
+		if slot.shown() then
+			if slot.slotName == name then
+				return slot
+			end
+			names[#names + 1] = slot.slotName
+		end
+	end
+	return checks.invalid("unknown '" .. place .. "' '" .. name .. "', or not one that the build has; slots: "
+		.. table.concat(names, ", "))
 end
 
 -- A new item from what the item has now, as PoB does when it saves a build: some mods change

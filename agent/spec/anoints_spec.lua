@@ -75,7 +75,7 @@ describe("pob-agent anoints", function()
 			assert.is_string(entry.name)
 			assert.is_table(entry.recipe)
 			assert.is_true(#entry.recipe > 0)
-			assert.is_string(entry.stats)
+			assert.is_true(#entry.stats > 0, entry.name)
 			assert.is_number(entry.gainPercent)
 			assert.is_table(entry.changes)
 			assert.is_nil(seen[entry.name])
@@ -98,6 +98,16 @@ describe("pob-agent anoints", function()
 			if previous.gainPercent == entry.gainPercent then
 				assert.is_true(previous.name < entry.name)
 			end
+		end
+	end)
+
+	it("leaves out passives already allocated in the tree, even when the item has one", function()
+		local amulet = "Rarity: Rare\nDoom Loop\nAmber Amulet\nImplicits: 1\n"
+			.. "{enchant}Allocates Arcane Intensity\n+100 to maximum Life"
+		local output = anoints({ item = amulet, statWeights = { { stat = "MinionMana", weightMult = 1 } }, limit = 50 })
+		assert.are.equal(50, #output.anoints)
+		for _, entry in ipairs(output.anoints) do
+			assert.are_not.equal("Arcane Intensity", entry.name)
 		end
 	end)
 
@@ -150,11 +160,61 @@ describe("pob-agent anoints", function()
 		assert_near(default_gain(printed[1], printed[3]), top.gainPercent, top.name)
 	end)
 
-	it("takes the same request fields as `trade` and defaults to the amulet", function()
-		local output = anoints({ slot = "Amulet", constraints = "strict", limit = 5,
-			statWeights = { { stat = "Life", weightMult = 2 } } })
-		assert.are.equal("Amulet", output.slot)
-		for _, entry in ipairs(output.anoints) do
+	it("accepts an adjusted listing", function()
+		local helmet = "Rarity: Rare\nDoom Crown\nIron Crown\nQuality: 0\nSockets: S\nImplicits: 0\n"
+			.. "This item can be anointed by Cassia\n+70 to maximum Life"
+		local adjusted_helmet = "Rarity: Rare\nDoom Crown\nIron Crown\nQuality: 20\nSockets: S\n"
+			.. "Rune: Greater Body Rune\nImplicits: 0\n"
+			.. "This item can be anointed by Cassia\n+70 to maximum Life"
+		local folder = support.temp_dir(support.on_cleanup)
+		local function listing_file(name, adjusted)
+			local result = folder .. "/" .. name .. ".json"
+			support.write(result, dkjson.encode({ listings = { {
+				item = helmet, seller = "Someone", price = { amount = 1, currency = "divine" },
+				url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
+				adjusted = adjusted,
+			} } }))
+			return result
+		end
+		local raw = listing_file("raw")
+		local adjusted = listing_file("adjusted", {
+			quality = { before = 0, after = 20 },
+			runes = { before = {}, after = { "Greater Body Rune" } },
+		})
+		local outputs = anoints_all({
+			{ fields = { slot = "Helmet", listing = { result = raw, position = 1 }, limit = 3 } },
+			{ fields = { slot = "Helmet", listing = { result = adjusted, position = 1 }, limit = 3 } },
+			{ fields = { slot = "Helmet", item = adjusted_helmet, limit = 3 } },
+		})
+		local from_raw, from_adjusted, from_item = outputs[1], outputs[2], outputs[3]
+		for index, entry in ipairs(from_item.anoints) do
+			local listed = from_adjusted.anoints[index]
+			assert.are.equal(entry.name, listed.name)
+			assert_near(entry.gainPercent, listed.gainPercent, entry.name)
+			assert_same_changes(entry.changes, listed.changes)
+		end
+		local differs = false
+		for index, entry in ipairs(from_adjusted.anoints) do
+			local listed = from_raw.anoints[index]
+			if entry.name ~= listed.name or entry.gainPercent ~= listed.gainPercent then
+				differs = true
+			end
+		end
+		assert.is_true(differs)
+	end)
+
+	it("takes the same request fields as `trade`, with the constraints and the limit", function()
+		local amulet = "Rarity: Rare\nDoom Loop\nAmber Amulet\nImplicits: 1\n"
+			.. "{enchant}Allocates Chakra of Life\n+100 to maximum Life"
+		local outputs = anoints_all({
+			{ fields = { item = amulet, constraints = "strict", limit = 5 } },
+			{ fields = { item = amulet, limit = 5 } },
+		})
+		local strict, free = outputs[1], outputs[2]
+		assert.are.equal("Amulet", strict.slot)
+		assert.is_true(#strict.anoints >= 1 and #strict.anoints <= 5, #strict.anoints)
+		assert.are.equal(5, #free.anoints)
+		for _, entry in ipairs(strict.anoints) do
 			local found = changes_by_stat(entry)
 			for _, stat in ipairs({ "Life", "TotalEHP", "Armour", "Evasion", "EnergyShield" }) do
 				if found[stat] then
@@ -162,6 +222,21 @@ describe("pob-agent anoints", function()
 				end
 			end
 		end
+		local dropped = false
+		for _, entry in ipairs(free.anoints) do
+			local found = changes_by_stat(entry)
+			if found and found.Armour and found.Armour.after < found.Armour.before then
+				local kept = false
+				for _, strict_entry in ipairs(strict.anoints) do
+					if strict_entry.name == entry.name then
+						kept = true
+					end
+				end
+				assert.is_false(kept, entry.name)
+				dropped = true
+			end
+		end
+		assert.is_true(dropped)
 	end)
 
 	it("refuses a slot whose item cannot be anointed and an item that does not fit", function()

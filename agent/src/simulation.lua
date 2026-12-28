@@ -21,22 +21,6 @@ local flags_while_loading = {
 	giantsBlood = true, instrumentsOfPower = true, lordOfTheWilds = true, arcaneArchery = true,
 }
 
--- The slot that the change names, as `trade` names them, or nil and the error. A socket is there
--- only while the tree or the item that it is in has it.
-local function find_slot(items_tab, name, place)
-	local names = {}
-	for _, slot in ipairs(items_tab.orderedSlots) do
-		if slot.shown() then
-			if slot.slotName == name then
-				return slot
-			end
-			names[#names + 1] = slot.slotName
-		end
-	end
-	return invalid("unknown '" .. place .. ".slot' '" .. name .. "', or not one that the build has; slots: "
-		.. table.concat(names, ", "))
-end
-
 -- Whether another slot has the same item: PoB lets one be in two.
 local function is_shared(items_tab, slot)
 	return tablex.find_if(items_tab.orderedSlots, function(other)
@@ -83,26 +67,6 @@ local function add_differences(entry, before, after)
 			entry[name] = { before = value, after = after[name] }
 		end
 	end
-end
-
--- The item of the listing as `trade` judged it, or nil and the error.
-local function listed_item(items_tab, listing, place)
-	local item = items.read(listing.item)
-	if not item then
-		return saved_result.invalid("PoB cannot read the item of '" .. place .. ".listing'")
-	end
-	local adjusted = listing.adjusted or {}
-	local before = details_of(item)
-	local message = adjusted.anoint and adjustment.set_anoints(item, adjusted.anoint)
-	if not message and adjusted.runes then
-		local _, runes_message = runes.set(items_tab, item, adjusted.runes.after, "adjusted.runes.after")
-		message = runes_message
-	end
-	if message then
-		return saved_result.invalid("the item of '" .. place .. ".listing' cannot have what was adjusted: " .. message)
-	end
-	item.quality = adjusted.quality and adjusted.quality.after or item.quality
-	return items.reread(item), before
 end
 
 -- What the functions below take as `step` is one change being made. It has:
@@ -213,7 +177,11 @@ local function make_item(step, slot, worn)
 		end
 		return item, details_of(item)
 	elseif change.listing then
-		return listed_item(build.itemsTab, change.listing, place)
+		local item, listed = saved_result.listed_item(build.itemsTab, change.listing, place .. ".listing")
+		if not item then
+			return nil, listed
+		end
+		return item, details_of(listed)
 	elseif not worn then
 		return invalid("'" .. place .. ".slot' '" .. slot.slotName .. "' has no item to change")
 	end
@@ -242,7 +210,7 @@ end
 local function apply(step)
 	local build, change, place, entry, outcomes = step.build, step.change, step.place, step.entry, step.outcomes
 	local items_tab = build.itemsTab
-	local slot, slot_err = find_slot(items_tab, change.slot, place)
+	local slot, slot_err = items.find_slot(items_tab, change.slot, place .. ".slot")
 	if not slot then
 		return nil, slot_err
 	end

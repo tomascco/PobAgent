@@ -129,6 +129,18 @@ function checks.invalid(message)
 	return nil, { code = "invalid_request", message = message }
 end
 
+-- PoB's weights of the stats that score a build, as `trade` and `anoints` take them.
+checks.stat_weights = checks.non_empty(checks.list_of(checks.object_of({
+	stat = checks.text,
+	weightMult = checks.positive,
+}, { "stat", "weightMult" })), "stat")
+
+-- A saved listing of a search, by its result file and its position in it.
+checks.listing_reference = checks.object_of({
+	result = checks.text,
+	position = checks.whole(1),
+}, { "result", "position" })
+
 -- The request in a file or, with "-", in standard input, with only the given fields. Or nil
 -- and the error.
 function checks.load(source, fields, required)

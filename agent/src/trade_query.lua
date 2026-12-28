@@ -66,6 +66,11 @@ local function requested_category(request, items_tab, helpers)
 	return category
 end
 
+-- PoB's default weights, as `trade` and `anoints` use them.
+function trade_query.default_weights()
+	return { { stat = "FullDPS", weightMult = 1 }, { stat = "TotalEHP", weightMult = 0.5 } }
+end
+
 -- PoB's own entries for the requested stats: some carry a transform, for stats
 -- where lower is better. Returns nil and the error for a stat that PoB does not know.
 function trade_query.resolve_weights(requested)

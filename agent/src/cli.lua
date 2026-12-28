@@ -285,10 +285,11 @@ local function run_trade(args, root)
 	return 0
 end
 
-local function run_simulate(args, root)
-	-- Before PoB starts, which changes the current folder: the request and the results that it
-	-- names are relative to it.
-	local request, request_err = simulate_request.load(args.request)
+-- Loads the request before PoB starts, which changes the current folder: the request and the
+-- results that it names are relative to it. Boots PoB and runs the command on the loaded build,
+-- writing its result with the build's name.
+local function run_with_request(args, root, load_request, command)
+	local request, request_err = load_request(args.request)
 	if not request then
 		return fail(request_err.code, request_err.message, 1)
 	end
@@ -301,36 +302,23 @@ local function run_simulate(args, root)
 	if not build then
 		return fail(load_err.code, load_err.message, 1)
 	end
-	local result, simulate_err = simulation.run(build, request.changes)
+	local result, command_err = command(build, request)
 	if not result then
-		return fail(simulate_err.code, simulate_err.message, 1)
+		return fail(command_err.code, command_err.message, 1)
 	end
 	result.build = { name = input.name }
 	write_json(result)
 	return 0
 end
 
+local function run_simulate(args, root)
+	return run_with_request(args, root, simulate_request.load, function(build, request)
+		return simulation.run(build, request.changes)
+	end)
+end
+
 local function run_anoints(args, root)
-	local request, request_err = anoints_request.load(args.request)
-	if not request then
-		return fail(request_err.code, request_err.message, 1)
-	end
-	local opened, open_err = open_build(args.build, root)
-	if not opened then
-		return fail(open_err.code, open_err.message, 1)
-	end
-	local input = opened.input
-	local build, load_err = opened.pob.load(input.xml, input.name)
-	if not build then
-		return fail(load_err.code, load_err.message, 1)
-	end
-	local result, anoints_err = anoints.run(build, request)
-	if not result then
-		return fail(anoints_err.code, anoints_err.message, 1)
-	end
-	result.build = { name = input.name }
-	write_json(result)
-	return 0
+	return run_with_request(args, root, anoints_request.load, anoints.run)
 end
 
 local function sign_in(root)
