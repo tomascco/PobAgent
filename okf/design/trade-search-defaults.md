@@ -69,6 +69,8 @@ timestamp: 2026-12-28T00:00:00Z
   - Anoint: amuleto, ou outro item que aceite anoint, recebe o do item equipado no lugar do
     seu. Se o equipado não tem, o anúncio fica com o próprio. Quando o equipado tem mais
     anoints do que cabem no anúncio (Strugglescream tem até 4), entram só os primeiros.
+    Se `requiredMods` tem um anoint, todo anúncio fica com o próprio, e `adjusted` não traz
+    `anoint`: quem pede o anoint quer o item que já vem com ele. Em `blockedMods`, não muda nada.
   - Qualidade: arma ou armadura com menos de 20% conta com 20%; acima disso, mantém. Frascos
     e charms ficam como estão à venda.
 - **Runas** (decisão do dono, 2026-12-27): um item bom não pode ficar de fora por causa dos

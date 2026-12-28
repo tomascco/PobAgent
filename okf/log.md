@@ -8,6 +8,10 @@
 - `pob-agent weights` diz quanto vale cada mod num slot: os que podem sair na base e os que o item
   já tem ([CLI](design/cli-first.md)). Conferido no `curses`: 56 ganhos e perdas, em 12 slots, deram
   o mesmo que o `simulate`.
+- `pob-agent mods` acha os anoints, e `requiredMods` e `blockedMods` aceitam o id deles
+  ([CLI](design/cli-first.md)). Com um anoint exigido, o anúncio
+  [fica com o próprio](design/trade-search-defaults.md). Conferido no site real: os 10 anúncios de
+  amuleto com Burnout exigido tinham o Burnout, e nenhum dos 10 com ele bloqueado tinha.
 
 # 2026-12-27
 

@@ -88,11 +88,12 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 - `mods <texto> [--category <categoria>]`: acha o id de trade de um mod, para mods
   obrigatórios ou bloqueados. Todas as palavras do texto precisam aparecer no mod, em
   qualquer ordem. A saída é `{"mods": [{"tradeId", "text", "kind", "categories"}]}`,
-  com `kind` igual a `explicit`, `implicit`, `rune` ou `corrupted`. As categorias
+  com `kind` igual a `explicit`, `implicit`, `rune`, `corrupted` ou `anoint`. As categorias
   `1HWeapon`, `2HWeapon`, `Shield` e `AnyJewel` incluem tudo o que as categorias
   contidas nelas têm. Não roda o motor do PoB, só lê os dados, e completa as
-  [lacunas da tabela dele](../pob/trade-pipeline.md). Ficam de fora os anoints
-  ("Allocates X"); mods que só uma essência corrompida põe no item aparecem sem essa
+  [lacunas da tabela dele](../pob/trade-pipeline.md). Os anoints ("Allocates X") têm as
+  categorias dos itens que aceitam um: `Amulet` e, pelos itens Raven-Touched, `Chest`,
+  `Gloves` e `Helmet`. Mods que só uma essência corrompida põe no item aparecem sem essa
   categoria.
 - `trade <build> --request <arquivo|->`: a busca ([padrões](trade-search-defaults.md),
   [restrições](defense-constraints.md)). A saída é `{"build", "slot", "league", "url",
