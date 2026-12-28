@@ -61,8 +61,9 @@ end
 
 -- Replaces the anoints with those of the equipped item, as many as fit. Returns the
 -- passive skills they allocate, or nil when it has the same ones already, in any order.
-local function copy_anoint(item, equipped)
-	if not equipped then
+-- When `keep` is true, the item keeps its own anoints.
+local function copy_anoint(item, equipped, keep)
+	if keep or not equipped then
 		return nil
 	end
 	local limit = adjustment.anoint_limit(item)
@@ -100,13 +101,13 @@ function adjustment.anoints(item)
 	return passives
 end
 
--- Changes the item, given the one in its slot, if any. Returns what changed (`anoint` and
--- `quality`), or nil when nothing did.
-function adjustment.apply(item, equipped)
+-- Changes the item, given the one in its slot, if any, and whether it keeps its own anoint.
+-- Returns what changed (`anoint` and `quality`), or nil when nothing did.
+function adjustment.apply(item, equipped, keep_anoint)
 	if not adjustment.can_change(item) then
 		return nil
 	end
-	local adjusted = { anoint = copy_anoint(item, equipped), quality = raise_quality(item) }
+	local adjusted = { anoint = copy_anoint(item, equipped, keep_anoint), quality = raise_quality(item) }
 	if not next(adjusted) then
 		return nil
 	end

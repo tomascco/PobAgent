@@ -211,6 +211,7 @@ echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' \
 | "sem perder defesa no geral" | `constraints: "aggregate"` |
 | "mantendo minhas defesas" | `constraints: "strict"` |
 | "tem que ter X" / "sem X" | `requiredMods` / `blockedMods`, com o id de `./pob-agent mods "<texto>"` |
+| "que já venha com o anoint X" | `requiredMods`, com o id de `./pob-agent mods "Allocates X"` |
 | "sem corrompido", "sem mirrored" | `includeCorrupted: false`, `includeMirrored: false` |
 | "com a runa X", "quero pôr X no socket" | `runes`, com a lista de nomes do PoB: `["Greater Storm Rune"]` |
 | "do jeito que está à venda", "sem mexer nas runas" | `runes: "listed"` |
@@ -270,6 +271,10 @@ quebrar o cap juntos.
   Só recomende com a solução.
 - **`adjusted`**: a conta supõe refazer o anoint e subir a qualidade para 20% (só em item que
   aceita mudança). Avise que isso custa além do preço.
+- **Anoint pronto importa sobretudo em item que não aceita mudança** (corrompido, sanctified,
+  mirrored): nos outros, dá para refazer o anoint, pelo preço das emoções. Com um anoint em `requiredMods`, cada
+  anúncio é avaliado com o anoint que tem, e `adjusted` não traz `anoint`. Compare com a busca sem
+  essa exigência antes de recomendar.
 - **Runas**: por padrão, a conta põe nos sockets as runas comuns (Greater, que o dono tem de
   sobra) ou as do item equipado, o que render mais. `adjusted.runes` diz quais: conte ao dono o
   que ele precisa pôr. `withoutRunes` dá o ganho sem isso, e `keepsConstraint: false` nele quer

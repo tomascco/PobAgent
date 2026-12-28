@@ -4,6 +4,7 @@ local tablex = require("pl.tablex")
 local adjustment = require("adjustment")
 local calculation = require("calculation")
 local items = require("items")
+local mod_sources = require("mod_sources")
 local requirements = require("requirements")
 local runes = require("runes")
 local stats = require("stats")
@@ -47,6 +48,12 @@ local function new_judge(build, request, weights)
 
 	local items_tab = build.itemsTab
 	local equipped = items_tab.items[items_tab.slots[request.slot].selItemId]
+	local requires_anoint = false
+	for _, mod in ipairs(request.requiredMods or {}) do
+		if mod_sources.is_anoint(mod.tradeId) then
+			requires_anoint = true
+		end
+	end
 
 	-- The listing judged, or nil and why it is dropped.
 	local function judge_listing(listing)
@@ -54,7 +61,7 @@ local function new_judge(build, request, weights)
 		if not item then
 			return nil, reason
 		end
-		local adjusted = adjustment.apply(item, equipped) or {}
+		local adjusted = adjustment.apply(item, equipped, requires_anoint) or {}
 		local override = { repSlotName = request.slot, repItem = item }
 		-- Without the stats to print, which only the way that counts needs.
 		local function judge_item()

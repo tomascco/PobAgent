@@ -9,8 +9,7 @@ local mods = {}
 
 -- PoB's groups of mods and the kind each one is printed as. The mods of the
 -- special unique jewels are explicit mods too, and some are also in Explicit
--- under the same id. AllocatesXEnchant stays out: an anoint is none of these
--- kinds, and PoB does not offer it as a required or blocked mod either.
+-- under the same id. An anoint is the enchantment of AllocatesXEnchant.
 local kinds = {
 	Explicit = "explicit",
 	HeartOfTheWell = "explicit",
@@ -19,6 +18,7 @@ local kinds = {
 	Implicit = "implicit",
 	Rune = "rune",
 	Corrupted = "corrupted",
+	AllocatesXEnchant = "anoint",
 }
 
 -- The PoB data files that search() needs, for loader.data().
@@ -65,6 +65,15 @@ local function index(data)
 		end
 	end
 	mod_sources.each(data, nil, add)
+
+	local anoint_categories = mod_sources.anoint_categories
+	for _, mod in pairs(by_id) do
+		if mod.kind == "anoint" then
+			for _, category in ipairs(anoint_categories) do
+				mod.categories[category] = true
+			end
+		end
+	end
 
 	local all_categories = {}
 	for _, mod in pairs(by_id) do

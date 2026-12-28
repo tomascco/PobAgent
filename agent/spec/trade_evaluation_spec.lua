@@ -367,6 +367,28 @@ describe("a listing", function()
 		assert.is_truthy(changes_by_stat(listings.raven).Armour)
 	end)
 
+	it("keeps its own anoint when the request requires an anoint", function()
+		local build = with_item("Amulet", amulet_text({ "+13% to Chaos Resistance", "Allocates Pure Energy" }))
+		local box = handmade_box({
+			amulet_listing("burnout", { "Allocates Burnout" }),
+			amulet_listing("beef", { "Allocates Beef" }),
+			amulet_listing("none", {}),
+		})
+		local fields = '"slot": "Amulet", "requiredMods": [{"tradeId": "enchant.stat_2954116742|35324"}]'
+		local output = output_of(search_all({ { box, fields = fields, build = build_file(build) } })[1])
+		local listings = by_seller(output)
+		for _, name in ipairs({ "burnout", "beef", "none" }) do
+			assert.is_nil(listings[name].adjusted, name)
+		end
+		local printed = stats_of({ build,
+			with_item("Amulet", amulet_text({ "Allocates Burnout" })),
+			with_item("Amulet", amulet_text({ "Allocates Beef" })),
+			with_item("Amulet", amulet_text({})) })
+		assert_changes(printed[1].stats, printed[2].stats, changes_by_stat(listings.burnout))
+		assert_changes(printed[1].stats, printed[3].stats, changes_by_stat(listings.beef))
+		assert_changes(printed[1].stats, printed[4].stats, changes_by_stat(listings.none))
+	end)
+
 	it("keeps its own anoint when the item in the slot has none, or there is no item", function()
 		local cases = {
 			with_item("Amulet", amulet_text({})),
