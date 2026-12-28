@@ -21,14 +21,6 @@ local kinds = {
 	Corrupted = "corrupted",
 }
 
--- How the trade site starts the id of a mod of each kind, before the mod's hash.
-local id_prefixes = {
-	explicit = "explicit.stat_",
-	implicit = "implicit.stat_",
-	rune = "rune.stat_",
-	corrupted = "enchant.stat_",
-}
-
 -- The PoB data files that search() needs, for loader.data().
 mods.files = tablex.insertvalues({ "QueryMods", "TradeSiteStats" }, mod_sources.files)
 
@@ -64,7 +56,7 @@ local function index(data)
 	-- Two mods can share a line, such as a local and a global one. The hash that
 	-- does not exist in this kind has no id on the site.
 	local function add(kind, hash, category)
-		local id = id_prefixes[kind] .. hash
+		local id = mod_sources.trade_id(kind, hash)
 		if not by_id[id] and texts[id] then
 			by_id[id] = { text = texts[id], kind = kind, categories = {} }
 		end

@@ -1,0 +1,226 @@
+local dkjson = require("dkjson")
+local tablex = require("pl.tablex")
+local support = require("support")
+local trade_site = require("trade_site")
+local changes_by_stat, output_of = trade_site.changes_by_stat, trade_site.output_of
+
+after_each(support.clean_up)
+
+local function request_file(fields)
+	local target = support.temp_dir(support.on_cleanup) .. "/request.json"
+	support.write(target, type(fields) == "string" and fields or dkjson.encode(fields))
+	return target
+end
+
+-- Runs `weights` once per case, `{ slot, fields = , build = }`, on the fixture unless it has a
+-- `build`, and with a request only when it has `fields`.
+local function run_cases(cases)
+	return support.run_all(tablex.imap(function(case)
+		local args = { "weights", case.build or support.fixture, case[1] }
+		if case.fields then
+			tablex.insertvalues(args, { "--request", request_file(case.fields) })
+		end
+		return { args }
+	end, cases))
+end
+
+local function weights_all(cases)
+	return tablex.imap(output_of, run_cases(cases))
+end
+
+local function weights(slot, fields, build)
+	return weights_all({ { slot, fields = fields, build = build } })[1]
+end
+
+-- What `simulate` prints for each change of the item in the slot.
+local function simulate_all(slot, changes, build)
+	return tablex.imap(output_of, support.run_all(tablex.imap(function(change)
+		local request = request_file({ changes = { tablex.merge({ slot = slot }, change, true) } })
+		return { { "simulate", build or support.fixture, "--request", request } }
+	end, changes)))
+end
+
+-- The gain in percent by the default weights, from what `simulate` prints. No skill of the fixture
+-- is in Full DPS, so its damage is the main skill's.
+local function default_gain(output)
+	local changes = changes_by_stat(output)
+	local function gain_of(stat)
+		return changes[stat] and (changes[stat].after / changes[stat].before - 1) * 100 or 0
+	end
+	return (gain_of("TotalDPS") + 0.5 * gain_of("TotalEHP")) / 1.5
+end
+
+local function texts_of(entries)
+	return tablex.imap(function(entry) return entry.text end, entries)
+end
+
+local function assert_ordered(entries, field)
+	for index = 2, #entries do
+		assert.is_true(entries[index - 1][field] >= entries[index][field], entries[index].text)
+	end
+end
+
+describe("pob-agent weights", function()
+	it("gives the loss of each mod of the equipped item, as `simulate` does without it", function()
+		local output = weights("Ring 1")
+		assert.are.same({ name = "gui-build" }, output.build)
+		assert.are.equal("Ring 1", output.slot)
+		assert.are.same(tablex.makeset({ "+25% to Cold Resistance", "31% increased Chaos Damage",
+			"+133 to Evasion Rating", "+29 to maximum Life", "+32 to Intelligence", "+35% to Fire Resistance",
+			"11.1 Life Regeneration per second" }), tablex.makeset(texts_of(output.equipped)))
+		assert_ordered(output.equipped, "lossPercent")
+		local simulated = simulate_all("Ring 1", tablex.imap(function(entry)
+			return { removeMods = { entry.text } }
+		end, output.equipped))
+		for index, entry in ipairs(output.equipped) do
+			support.assert_near(-default_gain(simulated[index]), entry.lossPercent, entry.text)
+		end
+		assert.is_true(output.equipped[1].lossPercent > 0)
+	end)
+
+	it("gives the gain of each mod that can roll on the base, as `simulate` does with it", function()
+		local output = weights("Ring 1", { limit = 50 })
+		assert_ordered(output.gains, "gainPercent")
+		local simulated = simulate_all("Ring 1", tablex.imap(function(entry)
+			return { addMods = { entry.text } }
+		end, output.gains))
+		local kinds = {}
+		for index, entry in ipairs(output.gains) do
+			assert.is_true(entry.gainPercent > 0, entry.text)
+			support.assert_near(default_gain(simulated[index]), entry.gainPercent, entry.text)
+			kinds[entry.kind] = true
+		end
+		assert.are.same({ explicit = true, corrupted = true }, kinds)
+	end)
+
+	it("measures the mods of a weapon, of armour and of a jewel", function()
+		local jewel = support.build_file(support.with_jewel("61419", "Rarity: Rare\nDoom Eye\nTime-Lost Diamond\n"
+			.. "Radius: Small\nImplicits: 0\nNotable Passive Skills in Radius also grant 2% increased maximum Life"))
+		-- Not the default ones, which count the damage over time as well.
+		local fields = { limit = 3, statWeights = { { stat = "TotalDPS", weightMult = 1 },
+			{ stat = "TotalEHP", weightMult = 0.5 } } }
+		local cases = {
+			{ "Weapon 1", fields = fields }, { "Body Armour", fields = fields },
+			{ "Jewel 61419", fields = fields, build = jewel },
+		}
+		for index, output in ipairs(weights_all(cases)) do
+			local slot, build = cases[index][1], cases[index].build
+			assert.are.equal(3, #output.gains, slot)
+			assert.is_true(#output.equipped > 0, slot)
+			local gain, loss = output.gains[1], output.equipped[1]
+			local simulated = simulate_all(slot, { { addMods = { gain.text } }, { removeMods = { loss.text } } }, build)
+			support.assert_near(default_gain(simulated[1]), gain.gainPercent, gain.text)
+			support.assert_near(-default_gain(simulated[2]), loss.lossPercent, loss.text)
+		end
+	end)
+
+	it("adds the best tier of each mod at its best roll, once by trade id", function()
+		local output = weights("Ring 1", { limit = 50 })
+		local gains = support.by_id(output.gains)
+		-- The tiers of PoB's data for rings: (120-139) is the best of life, and (24-27)% of chaos resistance.
+		assert.are.equal("{tags:resource,life}+139 to maximum Life", gains["explicit.stat_3299347043"].text)
+		assert.are.equal("{tags:chaos_resistance,chaos,resistance}+27% to Chaos Resistance",
+			gains["explicit.stat_2923486259"].text)
+		-- Corruptions have tiers and an id of their own.
+		assert.are.equal("{enchant}+19% to Chaos Resistance", gains["enchant.stat_2923486259"].text)
+		assert.are.equal("corrupted", gains["enchant.stat_2923486259"].kind)
+	end)
+
+	it("counts the tags of a mod, so that one that completes an affinity shows that gain", function()
+		-- As in the spec of `simulate`: the bonus for the fifth item with a life mod is 6% increased Life.
+		local text = support.replace(support.with_jewel("61419", "Rarity: Unique\nPale Sovereign's Demand\n"
+			.. "Diamond\nImplicits: 0\nGrants Greater Vitae Affinity\nCorrupted"),
+			'<Slot itemId="18"', '<Slot itemId="0"')
+		local ring = "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0\n+30% to Fire Resistance"
+		local build = support.build_file(support.with_item("Ring 1", ring, text))
+		local output = weights("Ring 1", { limit = 50, statWeights = { { stat = "Life", weightMult = 1 } } }, build)
+		local life = support.by_id(output.gains)["explicit.stat_3299347043"]
+		local simulated = simulate_all("Ring 1", { { addMods = { life.text } },
+			{ addMods = { "+139 to maximum Life" } } }, build)
+		local function gain_of(result)
+			local change = changes_by_stat(result).Life
+			return (change.after / change.before - 1) * 100
+		end
+		support.assert_near(gain_of(simulated[1]), life.gainPercent)
+		assert.is_true(life.gainPercent > gain_of(simulated[2]) + 1)
+	end)
+
+	it("leaves out the mods that add nothing, and keeps those of the item that are worth nothing", function()
+		local output = weights("Ring 1", { limit = 50, statWeights = { { stat = "Life", weightMult = 1 } } })
+		for _, entry in ipairs(output.gains) do
+			assert.is_true(entry.gainPercent > 0, entry.text)
+			assert.is_nil(entry.text:find("to Evasion Rating", 1, true))
+		end
+		assert.are.equal(7, #output.equipped)
+		assert.are.equal("+29 to maximum Life", output.equipped[1].text)
+		assert.is_true(output.equipped[1].lossPercent > 0)
+		for index = 2, 7 do
+			assert.are.equal(0, output.equipped[index].lossPercent, output.equipped[index].text)
+		end
+	end)
+
+	it("gives 20 gains unless the request has a limit, which leaves `equipped` whole", function()
+		local outputs = weights_all({ { "Ring 1" }, { "Ring 1", fields = { limit = 2 } } })
+		assert.are.equal(20, #outputs[1].gains)
+		assert.are.same(tablex.sub(outputs[1].gains, 1, 2), outputs[2].gains)
+		assert.are.same(outputs[1].equipped, outputs[2].equipped)
+	end)
+
+	it("gives trade ids that `trade` takes in `requiredMods`", function()
+		local gains = weights("Belt", { limit = 50 }).gains
+		local function id_of(text)
+			return gains[tablex.find_if(gains, function(entry)
+				return entry.text:find(text, 1, true) ~= nil
+			end)].tradeId
+		end
+		-- The site has the first one as a mod of its own among those of the same stat.
+		local ids = { id_of("Legacy of Diamond"), id_of("}+179 to maximum Life"), id_of("{enchant}+40 to maximum Life") }
+		local request = request_file({ slot = "Belt", requiredMods = tablex.imap(function(id)
+			return { tradeId = id }
+		end, ids) })
+		local output = output_of(support.run({ "trade", support.fixture, "--request", request, "--query-only" }))
+		local required = tablex.filter(output.query.stats, function(group) return group.type == "and" end)[1]
+		assert.are.same(ids, tablex.imap(function(filter) return filter.id end, required.filters))
+	end)
+
+	it("warns of the mods that PoB does not understand, on the item and among those of the base", function()
+		local ring = "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0\n+30% to Fire Resistance\n+5 to Splendid Nonsense"
+		local output = weights("Ring 1", nil, support.build_file(support.with_item("Ring 1", ring)))
+		assert.are.equal(2, #output.warnings)
+		assert.are.equal("PoB does not understand, and does not count, these lines of Doom Loop, Sapphire Ring in 'Ring 1': "
+			.. "+5 to Splendid Nonsense", output.warnings[1])
+		assert.is_truthy(output.warnings[2]:find("so they are not in 'gains': ", 1, true), output.warnings[2])
+		assert.is_truthy(output.warnings[2]:find("Remnants can be collected from 51% further away", 1, true))
+		assert.are.same({ text = "+5 to Splendid Nonsense", lossPercent = 0 }, output.equipped[2])
+	end)
+
+	it("refuses a slot that is empty or unknown and a request that is wrong", function()
+		local empty = support.build_file(support.replace(support.fixture_xml, '<Slot itemId="18"', '<Slot itemId="0"'))
+		local cases = {
+			{ { "Ring 2", build = empty }, "'slot' 'Ring 2' has no item" },
+			{ { "Hat" }, "unknown 'slot' 'Hat'" },
+			{ { "Hat" }, "slots: Weapon 1, Weapon 2, Helmet," },
+			{ { "Ring 1", fields = '{"limit": 0}' }, "limit" },
+			{ { "Ring 1", fields = '{"statWeights": [{"stat": "Spam", "weightMult": 1}]}' }, "Spam" },
+			{ { "Ring 1", fields = '{"slot": "Ring 1"}' }, "slot" },
+		}
+		local results = run_cases(tablex.imap(function(case) return case[1] end, cases))
+		for index, case in ipairs(cases) do
+			local err = support.error_of(results[index])
+			assert.are.equal("invalid_request", err.code, err.message)
+			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
+		end
+	end)
+
+	it("reads the request from standard input and lists the command in usage", function()
+		local result = support.run({ "weights", support.fixture, "Ring 1", "--request", "-" }, { stdin = '{"limit": 1}' })
+		assert.are.equal(1, #output_of(result).gains)
+		for _, args in ipairs({ { "weights" }, { "weights", support.fixture }, { "unknown" } }) do
+			local failed = support.run(args)
+			assert.are.equal(2, failed.code)
+			local err = support.decode(failed.stdout).error
+			assert.are.equal("usage", err.code)
+			assert.is_truthy(err.message:find("pob-agent weights <build> <slot> [--request <file>]", 1, true), err.message)
+		end
+	end)
+end)

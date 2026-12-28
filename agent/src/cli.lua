@@ -21,6 +21,8 @@ local stats = require("stats")
 local trade_query = require("trade_query")
 local trade_request = require("trade_request")
 local trade_search = require("trade_search")
+local weights = require("weights")
+local weights_request = require("weights_request")
 
 local cli = {}
 
@@ -40,6 +42,7 @@ local usage = {
 	trade = "pob-agent trade <build> --request <file> [--query-only]",
 	simulate = "pob-agent simulate <build> --request <file>",
 	anoints = "pob-agent anoints <build> [--request <file>]",
+	weights = "pob-agent weights <build> <slot> [--request <file>]",
 	open = "pob-agent open <result> <position>",
 	login = "pob-agent login [--status]",
 }
@@ -48,8 +51,8 @@ local usage = {
 local login_timeout = 300
 
 local function usage_error(message, command)
-	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.anoints, usage.open,
-		usage.login }, " | ")
+	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.anoints, usage.weights,
+		usage.open, usage.login }, " | ")
 	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
 end
 
@@ -82,6 +85,7 @@ local function build_parser()
 	trade:flag("--query-only")
 	add_command(parser, "simulate", "build"):option("--request"):count(1):overwrite(false)
 	add_command(parser, "anoints", "build"):option("--request"):overwrite(false)
+	add_command(parser, "weights", "build", "slot"):option("--request"):overwrite(false)
 	add_command(parser, "open", "result", "position")
 	add_command(parser, "login"):flag("--status")
 	return parser
@@ -321,6 +325,16 @@ local function run_anoints(args, root)
 	return run_with_request(args, root, anoints_request.load, anoints.run)
 end
 
+local function run_weights(args, root)
+	return run_with_request(args, root, weights_request.load, function(build, request)
+		local mod_files, files_err = loader.data(root, weights.files)
+		if not mod_files then
+			return nil, files_err
+		end
+		return weights.run(build, args.slot, request, mod_files)
+	end)
+end
+
 local function sign_in(root)
 	local sha2, sha2_err = loader.library(root, "sha2")
 	if not sha2 then
@@ -379,6 +393,7 @@ local commands = {
 	trade = run_trade,
 	simulate = run_simulate,
 	anoints = run_anoints,
+	weights = run_weights,
 	open = run_open,
 	login = run_login,
 }

@@ -87,7 +87,7 @@ local function unread_lines(item)
 end
 
 -- The warning of the lines of the item that PoB does not understand, or nil when there is none.
--- `place` is the name of the field in the request that has the item, such as "changes[0].item".
+-- `place` is where the item is: the field in the request, such as "changes[0].item", or the slot.
 function items.unread_warning(item, place)
 	local unread = unread_lines(item)
 	if #unread > 0 then
@@ -115,6 +115,29 @@ function items.remove_mod(item, text)
 	end
 	table.remove(list, tablex.find(list, found[1].mod_line))
 	return found[1].line
+end
+
+-- The implicit and explicit mods that count in the item: each with its `line`, as PoB shows it, and
+-- the `item` without it. The item given stays as it is.
+function items.without_each_mod(item)
+	local work = items.reread(item)
+	local mods = tablex.filter(mods_of(work), function(mod)
+		return mod.list ~= work.enchantModLines
+	end)
+	return tablex.imap(function(mod)
+		local position = tablex.find(mod.list, mod.mod_line)
+		table.remove(mod.list, position)
+		local without = items.reread(work)
+		table.insert(mod.list, position, mod.mod_line)
+		return { line = mod.line, item = without }
+	end, mods)
+end
+
+-- The item with one more mod, as add_mod() takes it, or nil when PoB does not understand it. The
+-- item given stays as it is.
+function items.with_mod(item, text)
+	local work = items.reread(item)
+	return items.add_mod(work, text) and items.reread(work) or nil
 end
 
 -- Adds the mod with the text, which may have PoB's marks, such as {tags:life}. Returns its line,
