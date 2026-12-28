@@ -139,8 +139,8 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `fullDpsSource` (`fullDps` ou `mainSkill`) aparece quando o FullDPS entra nos pesos:
   sem skill marcada no Full DPS, o PoB pesa o dano da skill principal. `limit` e
   `league` são validados, mas não têm efeito neste modo.
-- `simulate <build> --request <arquivo|->`: faz uma lista de mudanças nos itens, todas juntas, e
-  diz o que muda. O pedido é `{"changes": [...]}`, e cada mudança tem `slot` e pelo menos um
+- `simulate <build> --request <arquivo|->`: faz uma lista de mudanças nos itens e nas gemas,
+  todas juntas, e diz o que muda. O pedido é `{"changes": [...]}`, e cada mudança tem `slot` e pelo menos um
   entre `item`, `listing` (`result` e `position`), `empty`, `runes`, `quality`, `anoints`,
   `addMods` e `removeMods`. `item`, `listing` e `empty` se excluem. O caminho em `result` é
   relativo à pasta atual, não ao pedido. Numa mudança, os mods saem, depois entram, e só então
@@ -164,6 +164,13 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
     Used".
   - Um `listing` recebe o que o `adjusted` diz, qualquer que seja o build; as runas não são
     escolhidas de novo.
+  - **Gemas**: a mudança tem `gem` no lugar de `slot`, e pelo menos um entre `level`, `quality` e
+    `enabled`. `in` nomeia outra gema do mesmo grupo, para escolher entre gemas de mesmo nome. A
+    entrada em `applied` tem `gem` e sempre os três valores com `before` e `after`, mesmo iguais.
+    São `invalid_request`: gema que o build não tem (a mensagem lista as que tem), gema em mais de
+    um grupo ou repetida no mesmo, nível que a gema não tem e gema concedida por um item, pela
+    árvore ou pelo PoB, que a refaz a cada cálculo. Uma gema num grupo desligado, ou que o PoB
+    não conhece, dá um aviso de que não conta.
 - `open <saída> <posição>`: abre no navegador, pelo `xdg-open`, um anúncio da saída salva de
   um `trade`; a posição 1 é o primeiro de `listings`. Existe porque a `url` é longa, e copiada
   à mão ela quebra; por isso a saída também não a traz: `{"opened": {"position", "name",

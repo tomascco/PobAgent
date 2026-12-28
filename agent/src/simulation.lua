@@ -1,10 +1,11 @@
--- Changes the items of the loaded build in memory, all together, and tells what changes in its
--- stats. PoB's what-if calculator does not fit: it replaces only one item. Its functions for the
--- GUI are used only as far as a build that was saved with the changes would load the same.
+-- Changes the items and gems of the loaded build in memory, all together, and tells what changes
+-- in its stats. PoB's what-if calculator does not fit: it replaces only one item. Its functions
+-- for the GUI are used only as far as a build that was saved with the changes would load the same.
 -- luacheck: globals wipeGlobalCache
 local tablex = require("pl.tablex")
 local adjustment = require("adjustment")
 local checks = require("checks")
+local gems = require("gems")
 local items = require("items")
 local requirements = require("requirements")
 local runes = require("runes")
@@ -398,15 +399,26 @@ local function simulate(build, changes)
 	local used, idle_before = slots_in_use(items_tab), idle_items(build)
 	local applied, warnings, outcomes, changed = {}, {}, {}, {}
 	for position, change in ipairs(changes) do
-		local entry = {}
-		local slot, apply_err = apply({
-			build = build, warnings = warnings, outcomes = outcomes,
-			change = change, place = "changes[" .. position - 1 .. "]", entry = entry,
-		})
-		if not slot then
-			return nil, apply_err
+		local place = "changes[" .. position - 1 .. "]"
+		if change.gem then
+			local entry, gem_err = gems.apply(build.skillsTab, change, place, warnings)
+			if not entry then
+				return nil, gem_err
+			end
+			applied[position] = entry
+		else
+			local entry = {}
+			local step = {
+				build = build, warnings = warnings, outcomes = outcomes,
+				change = change, place = place, entry = entry,
+			}
+			local slot, apply_err = apply(step)
+			if not slot then
+				return nil, apply_err
+			end
+			applied[position] = entry
+			changed[#changed + 1] = slot
 		end
-		applied[position], changed[position] = entry, slot
 	end
 	-- After all the changes, since what fits in some slots depends on the item in another.
 	for _, slot in ipairs(changed) do

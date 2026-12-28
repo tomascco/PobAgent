@@ -100,19 +100,20 @@ jq '[.listings[].seller] | index("Vendedor#1234") + 1' "$T/ring1.out.json"
 
 ### Testar uma mudança
 
-`./pob-agent simulate <build> --request <arquivo|->` faz uma lista de mudanças nos itens, todas
-juntas, e diz o que muda nos stats. Não usa rede nem login, leva uns 2 s e nunca grava no
+`./pob-agent simulate <build> --request <arquivo|->` faz uma lista de mudanças nos itens e nas
+gemas, todas juntas, e diz o que muda nos stats. Não usa rede nem login, leva uns 2 s e nunca grava no
 build. É a resposta para "e se eu trocar X?", para combinações e para saber de onde vem um
 ganho. Não escreva cópias do build à mão para isso.
 
 ```sh
 echo '{"changes": [
   {"slot": "Helmet", "listing": {"result": "'"$T"'/helm.out.json", "position": 1}},
-  {"slot": "Belt", "addMods": ["{tags:chaos,resistance}+10% to Chaos Resistance"]}
+  {"slot": "Belt", "addMods": ["{tags:chaos,resistance}+10% to Chaos Resistance"]},
+  {"gem": "Elemental Weakness", "level": 21}
 ]}' | ./pob-agent simulate curses --request -
 ```
 
-| Mudança, sempre com `slot` | Efeito |
+| Mudança num item, sempre com `slot` | Efeito |
 |---|---|
 | `listing`: `{"result", "position"}` | equipa um anúncio de uma busca salva, com o que o `adjusted` dele diz |
 | `item`: texto | equipa o item como está no texto, sem ajuste |
@@ -121,18 +122,28 @@ echo '{"changes": [
 | `quality`: 0 a 100 | a qualidade do item |
 | `removeMods`, `addMods`: listas de textos | tira a linha que contém o texto, e acrescenta linhas |
 
+| Mudança numa gema, sempre com `gem` | Efeito |
+|---|---|
+| `level`, `quality`, `enabled` | o nível, a qualidade, e ligar ou desligar; um ou mais juntos |
+| `in`: nome de outra gema | escolhe o grupo que tem essa outra gema, quando `gem` está em mais de um |
+
+- **Quanto vale uma gema ou um support**: desligue com `enabled: false` e leia a queda. Para um
+  preço de gema, suba o `level`. O nome é o do PoB, em inglês. Se um support não muda nada, diga
+  que o PoB não conta o efeito dele, não que ele é inútil.
+- Só mudam gemas que o build já tem. As que um item, a árvore ou o próprio PoB concede são
+  recusadas (os supports delas, não).
 - Os slots são os do `trade`, mais flasks e charms; joia é `Jewel <nó>`. Sem `item` nem
   `listing`, a mudança vale para o item equipado. No mesmo slot, valem na ordem da lista.
 - **Mod novo só conta para joias como Pale Sovereign's Demand com as tags**, como no exemplo.
 - **Leia `warnings`**: diz quando o jogo não permite a mudança (item corrompido, anoint sem
-  receita), quando um item deixa de contar e quais linhas o PoB não entende. Estas valem zero
+  receita), quando um item ou uma gema não conta e quais linhas o PoB não entende. Estas valem zero
   na conta, mas podem valer no jogo: conte ao dono as que importam.
 - **`applied`** diz o que foi achado e mudado em cada passo: confira se é o item certo, e veja
   ali os sockets acrescentados, que custam caro.
 - `changes` só traz os stats que mudaram, como no `trade`: resistência ausente não mudou.
 - O que não dá para aplicar é `invalid_request`, com o lugar na mensagem (`changes[1].slot`). Um
   resultado salvo com defeito dá os erros do [`open`](#abrir-um-anúncio).
-- Ainda não muda gemas, a árvore nem a configuração.
+- Não muda a árvore nem a configuração, e não põe gemas novas.
 
 ### Do pedido para o JSON
 

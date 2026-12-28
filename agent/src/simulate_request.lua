@@ -5,15 +5,15 @@ local saved_result = require("saved_result")
 
 local simulate_request = {}
 
-local list_of, object_of, non_empty, whole = checks.list_of, checks.object_of, checks.non_empty, checks.whole
+local list_of, non_empty, whole = checks.list_of, checks.non_empty, checks.whole
 local text = checks.text
 
 local names = list_of(text)
 
-local change_fields = {
+local item_fields = {
 	slot = text,
 	item = text,
-	listing = object_of({ result = text, position = whole(1) }, { "result", "position" }),
+	listing = checks.object_of({ result = text, position = whole(1) }, { "result", "position" }),
 	empty = function(value, name)
 		return value ~= true and "'" .. name .. "' must be true" or nil
 	end,
@@ -24,11 +24,34 @@ local change_fields = {
 	removeMods = non_empty(names, "text"),
 }
 
-local change = object_of(change_fields, { "slot" })
+local gem_fields = {
+	gem = text,
+	["in"] = text,
+	level = whole(1),
+	quality = whole(0, 100),
+	enabled = checks.boolean,
+}
+
+local item_change = checks.fields_of(item_fields, { "slot" })
+local gem_change = checks.fields_of(gem_fields, { "gem" }, " for a gem change")
 
 -- The change with its fields, which have to go together.
 local function check_change(value, name)
-	local message = change(value, name)
+	local has_gem_field = value.gem ~= nil or value["in"] ~= nil or value.level ~= nil or value.enabled ~= nil
+	if value.gem ~= nil or value.slot == nil and has_gem_field then
+		if value.slot ~= nil then
+			return "'" .. name .. "' has both 'slot' and 'gem'"
+		end
+		local message = gem_change(value, name)
+		if message then
+			return message
+		end
+		if value.level == nil and value.quality == nil and value.enabled == nil then
+			return "'" .. name .. "' changes nothing: it has no 'level', 'quality' or 'enabled'"
+		end
+		return nil
+	end
+	local message = item_change(value, name)
 	if message then
 		return message
 	end
@@ -45,7 +68,7 @@ local function check_change(value, name)
 	end
 end
 
-local request_fields = { changes = non_empty(list_of(check_change), "change") }
+local request_fields = { changes = non_empty(list_of(checks.object(check_change)), "change") }
 
 -- The request in a file or, with "-", in standard input: its `changes`, in which `listing` is
 -- what saved_result.to_equip() returned. Or nil and the error.

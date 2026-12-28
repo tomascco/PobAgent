@@ -274,6 +274,187 @@ local function build_with_charms()
 	return build_file(xml), "Rarity: Rare\nDoom Cord\nRawhide Belt\nImplicits: 0"
 end
 
+-- The fixture's Elemental Weakness with the given level and quality.
+local function with_elemental_weakness(level, quality)
+	return support.replace(support.fixture_xml,
+		'gemId="Metadata/Items/Gem/SkillGemElementalWeakness" level="18" nameSpec="Elemental Weakness" quality="0"',
+		'gemId="Metadata/Items/Gem/SkillGemElementalWeakness" level="' .. level
+			.. '" nameSpec="Elemental Weakness" quality="' .. quality .. '"')
+end
+
+-- The fixture with the gem disabled, given the end of its id.
+local function without_gem(id)
+	local gem = 'gemId="Metadata/Items/Gem/' .. id .. '"'
+	return support.replace(support.fixture_xml, 'enabled="true" ' .. gem, 'enabled="false" ' .. gem)
+end
+
+-- What `applied` tells of a gem: its level, its quality and its state, each as `{ before, after }`.
+local function applied_gem(name, level, quality, enabled)
+	return {
+		gem = name,
+		level = { before = level[1], after = level[2] },
+		quality = { before = quality[1], after = quality[2] },
+		enabled = { before = enabled[1], after = enabled[2] },
+	}
+end
+
+describe("a gem in pob-agent simulate", function()
+	it("changes its level, its quality and whether it is enabled", function()
+		local outputs = simulate_all({
+			{ { { gem = "Elemental Weakness", level = 21 } } },
+			{ { { gem = "Elemental Weakness", quality = 20 } } },
+			{ { { gem = "Elemental Weakness", level = 21, quality = 20 } } },
+			{ { { gem = "Doedre's Undoing", enabled = false } } },
+			{ { { gem = "Elemental Weakness", enabled = false } } },
+		})
+		assert_same_as_stats(support.fixture_xml, {
+			with_elemental_weakness(21, 0),
+			with_elemental_weakness(18, 20),
+			with_elemental_weakness(21, 20),
+			without_gem("SupportGemDoedresUndoing"),
+			without_gem("SkillGemElementalWeakness"),
+		}, outputs)
+		local on = { true, true }
+		assert.are.same({
+			{ applied_gem("Elemental Weakness", { 18, 21 }, { 0, 0 }, on) },
+			{ applied_gem("Elemental Weakness", { 18, 18 }, { 0, 20 }, on) },
+			{ applied_gem("Elemental Weakness", { 18, 21 }, { 0, 20 }, on) },
+			{ applied_gem("Doedre's Undoing", { 1, 1 }, { 0, 0 }, { true, false }) },
+			{ applied_gem("Elemental Weakness", { 18, 18 }, { 0, 0 }, { true, false }) },
+		}, tablex.imap(function(output) return output.applied end, outputs))
+		assert.is_nil(outputs[1].warnings)
+	end)
+
+	it("tells that the gem it changes is disabled", function()
+		local output = simulate({ { gem = "Elemental Weakness", level = 21 } },
+			build_file(without_gem("SkillGemElementalWeakness")))
+		assert.are.same({ applied_gem("Elemental Weakness", { 18, 21 }, { 0, 0 }, { false, false }) }, output.applied)
+	end)
+
+	it("is told not to count when its group is disabled or PoB does not know it", function()
+		-- The change of one gem and the build with its group, or its name, as it is in the XML.
+		local function build_with(pattern, replacement)
+			local xml, count = support.fixture_xml:gsub(pattern, replacement)
+			assert.are.equal(1, count)
+			return build_file(xml)
+		end
+		local despair = { { gem = "Despair", level = 21 } }
+		local outputs = simulate_all({
+			{ despair,
+				build = build_with('(<Skill enabled=)"true"([^>]*>%s*<Gem [^>]*nameSpec="Despair")', '%1"false"%2') },
+			{ { { gem = "Strange Curse", level = 99 } },
+				build = build_with('gemId="[^"]*" (level="%d+") nameSpec="Despair" (quality="%d+") skillId="[^"]*"',
+					'%1 nameSpec="Strange Curse" %2') },
+			{ despair },
+		})
+		assert.are.same({ "Despair does not count: its group is disabled in the build" }, outputs[1].warnings)
+		assert.are.same({}, outputs[1].changes)
+		assert.are.same({ "Strange Curse does not count: PoB does not know it" }, outputs[2].warnings)
+		assert.are.same({}, outputs[2].changes)
+		assert.is_nil(outputs[3].warnings)
+	end)
+
+	it("chooses among gems of the same name with `in`, and refuses without it", function()
+		local lifetap = 'enabled="true" gemId="Metadata/Items/Gems/SupportGemLifetap" level="1" nameSpec="Lifetap" '
+			.. 'quality="0"'
+		local without_first = support.replace(support.fixture_xml, lifetap,
+			'enabled="false" gemId="Metadata/Items/Gems/SupportGemLifetap" level="1" nameSpec="Lifetap" quality="0"')
+		local output = simulate({ { gem = "Lifetap", ["in"] = "Elemental Weakness", enabled = false } })
+		assert_same_as_stats(support.fixture_xml, { without_first }, { output })
+		assert.are.same({ applied_gem("Lifetap", { 1, 1 }, { 0, 0 }, { true, false }) }, output.applied)
+
+		local err = support.error_of(run_cases({ { { { gem = "Lifetap", enabled = false } } } })[1])
+		assert.are.equal("invalid_request", err.code)
+		assert.is_truthy(err.message:find("changes[0].gem", 1, true), err.message)
+		assert.is_truthy(err.message:find("Elemental Weakness", 1, true), err.message)
+		assert.is_truthy(err.message:find("Despair", 1, true), err.message)
+
+		local in_err = support.error_of(run_cases({ { { { gem = "Lifetap", ["in"] = "Nope", enabled = false } } } })[1])
+		assert.are.equal("invalid_request", in_err.code)
+		assert.is_truthy(in_err.message:find("changes[0].in", 1, true), in_err.message)
+		assert.is_truthy(in_err.message:find("Elemental Weakness", 1, true), in_err.message)
+		assert.is_truthy(in_err.message:find("Despair", 1, true), in_err.message)
+
+		local ambiguous = support.error_of(run_cases({ { { { gem = "Efficiency II",
+			["in"] = "Magnified Area II", level = 2 } } } })[1])
+		assert.are.equal("invalid_request", ambiguous.code)
+		assert.is_truthy(ambiguous.message:find("changes[0].in", 1, true), ambiguous.message)
+		assert.is_truthy(ambiguous.message:find("Efficiency II", 1, true), ambiguous.message)
+	end)
+
+	it("refuses a gem that is in the same group more than once", function()
+		local cascade = 'gemId="Metadata/Items/Gem/SupportGemSpellCascade" level="1" nameSpec="Spell Cascade" quality="0" '
+			.. 'skillId="SupportSpellCascadePlayer" variantId="SpellCascadeSupport"'
+		local lifetap = 'gemId="Metadata/Items/Gems/SupportGemLifetap" level="1" nameSpec="Lifetap" quality="0" '
+			.. 'skillId="SupportBloodMagicPlayer" variantId="BloodMagicSupport"'
+		local build = build_file(support.replace(support.fixture_xml, cascade, lifetap))
+		local err = support.error_of(run_cases({
+			{ { { gem = "Lifetap", ["in"] = "Elemental Weakness", enabled = false } }, build = build },
+		})[1])
+		assert.are.equal("invalid_request", err.code)
+		assert.is_truthy(err.message:find("'changes[0].gem' 'Lifetap' is in the same group more than once: "
+			.. "Elemental Weakness, Doedre's Undoing, Imminent Doom, Efficiency II, Lifetap, Lifetap", 1, true), err.message)
+	end)
+
+	it("refuses a gem that the build does not have and lists those it has", function()
+		local err = support.error_of(run_cases({ { { { gem = "Fireball", level = 21 } } } })[1])
+		assert.are.equal("invalid_request", err.code)
+		assert.is_truthy(err.message:find("changes[0].gem", 1, true), err.message)
+		assert.is_truthy(err.message:find("Fireball", 1, true), err.message)
+		assert.is_truthy(err.message:find("Elemental Weakness", 1, true), err.message)
+		assert.is_truthy(err.message:find("Doedre's Undoing", 1, true), err.message)
+	end)
+
+	it("refuses a gem that the build is granted, but not its supports", function()
+		local cases = {
+			{ "Shard of Winter", "granted by the item 'Golem Spell, Frigid Wand'" },
+			{ "Life Remnants", "granted by the passive tree" },
+			{ "Parry", "granted by PoB" },
+		}
+		local results = run_cases(tablex.imap(function(case)
+			return { { { gem = case[1], level = 3 } } }
+		end, cases))
+		for index, case in ipairs(cases) do
+			local err = support.error_of(results[index])
+			assert.are.equal("invalid_request", err.code)
+			assert.is_truthy(err.message:find("'changes[0].gem' '" .. case[1] .. "'", 1, true), err.message)
+			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
+		end
+
+		local output = simulate({ { gem = "Remnant Potency", ["in"] = "Life Remnants", enabled = false } })
+		assert.are.same({ applied_gem("Remnant Potency", { 1, 1 }, { 0, 0 }, { true, false }) }, output.applied)
+	end)
+
+	it("refuses a level that the gem does not have", function()
+		local cases = {
+			{ "Elemental Weakness", 41, "its levels are 1 to 40" },
+			{ "Spell Cascade", 5, "its only level is 1" },
+		}
+		local results = run_cases(tablex.imap(function(case)
+			return { { { gem = case[1], level = case[2] } } }
+		end, cases))
+		for index, case in ipairs(cases) do
+			local err = support.error_of(results[index])
+			assert.are.equal("invalid_request", err.code)
+			assert.is_truthy(err.message:find("'changes[0].level'", 1, true), err.message)
+			assert.is_truthy(err.message:find(case[3], 1, true), err.message)
+		end
+
+		local output = simulate({ { gem = "Elemental Weakness", level = 40 } })
+		assert_same_as_stats(support.fixture_xml, { with_elemental_weakness(40, 0) }, { output })
+	end)
+
+	it("changes gems and items together", function()
+		local output = simulate({
+			{ gem = "Elemental Weakness", level = 21 },
+			{ slot = "Ring 1", item = ring },
+		})
+		assert_same_as_stats(support.fixture_xml, { with_item("Ring 1", ring, with_elemental_weakness(21, 0)) }, { output })
+		assert.are.same(applied_gem("Elemental Weakness", { 18, 21 }, { 0, 0 }, { true, true }), output.applied[1])
+		assert.are.equal("Ring 1", output.applied[2].slot)
+	end)
+end)
+
 describe("a charm in pob-agent simulate", function()
 	it("is told when the new belt has no slot for it", function()
 		local build, bare_belt = build_with_charms()
@@ -463,6 +644,19 @@ describe("the request of pob-agent simulate", function()
 			{ { slot = "Helmet", quality = 1.5 }, "'changes[1].quality'" },
 			{ { slot = "Helmet", addMods = {} }, "'changes[1].addMods'" },
 			{ { slot = "Helmet", removeMods = { "" } }, "'changes[1].removeMods[0]'" },
+			{ { gem = "Elemental Weakness" }, "'changes[1]' changes nothing" },
+			{ { gem = "Elemental Weakness", ["in"] = "Despair" }, "'changes[1]' changes nothing" },
+			{ { gem = 3, level = 21 }, "'changes[1].gem'" },
+			{ { level = 21 }, "missing field 'changes[1].gem'" },
+			{ { gem = "Elemental Weakness", level = 0 }, "'changes[1].level'" },
+			{ { gem = "Elemental Weakness", level = 1.5 }, "'changes[1].level'" },
+			{ { gem = "Elemental Weakness", quality = -1 }, "'changes[1].quality'" },
+			{ { gem = "Elemental Weakness", enabled = "no" }, "'changes[1].enabled'" },
+			{ { gem = "Elemental Weakness", ["in"] = 3, level = 21 }, "'changes[1].in'" },
+			{ { slot = "Helmet", gem = "Elemental Weakness", level = 21 }, "both 'slot' and 'gem'" },
+			{ { slot = "Helmet", level = 21 }, "unknown field 'changes[1].level'" },
+			{ { slot = "Helmet", ["in"] = "Despair" }, "unknown field 'changes[1].in'" },
+			{ { gem = "Elemental Weakness", level = 21, item = ring }, "unknown field 'changes[1].item' for a gem change" },
 		})
 	end)
 
