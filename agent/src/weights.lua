@@ -39,12 +39,10 @@ end
 
 -- The lines of a stat of a mod, each with the `id` it has on the trade site. The site has a stat
 -- shown as a name, such as "Legacy of Amethyst", as one mod for each name. `texts` are those of
--- the mods on the site, by id. None for a stat that the site does not have, or that has no words.
+-- the mods on the site, by id. None for a stat that the site does not have.
 local function site_mods(kind, hash, lines, texts)
 	local id = mod_sources.trade_id(kind, hash)
-	if table.concat(lines) == "" then
-		return {}
-	elseif texts[id] then
+	if texts[id] then
 		return { { id = id, lines = lines } }
 	end
 	local options = itemLib.getLookupOptions(lines[1]) or { { line = lines[1] } }

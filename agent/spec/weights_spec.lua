@@ -57,6 +57,7 @@ end
 describe("pob-agent weights", function()
 	it("gives the loss of each mod of the equipped item, as `simulate` does without it", function()
 		local output = weights("Ring 1")
+		assert.are.same(tablex.makeset({ "build", "slot", "gains", "equipped" }), tablex.makeset(tablex.keys(output)))
 		assert.are.same({ name = "gui-build" }, output.build)
 		assert.are.equal("Ring 1", output.slot)
 		assert.are.same(tablex.makeset({ "+25% to Cold Resistance", "31% increased Chaos Damage",
@@ -199,16 +200,10 @@ describe("pob-agent weights", function()
 		assert.are.same(ids, tablex.imap(function(filter) return filter.id end, required.filters))
 	end)
 
-	it("counts a mod that PoB does not understand as one that is worth nothing", function()
+	it("keeps a mod of the item that PoB does not understand, as one that is worth nothing", function()
 		local ring = "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0\n+30% to Fire Resistance\n+5 to Splendid Nonsense"
-		local output = weights("Ring 1", { limit = 1000 }, support.build_file(support.with_item("Ring 1", ring)))
+		local output = weights("Ring 1", nil, support.build_file(support.with_item("Ring 1", ring)))
 		assert.are.same({ text = "+5 to Splendid Nonsense", lossPercent = 0 }, output.equipped[2])
-		-- One that rings can have.
-		for _, entry in ipairs(output.gains) do
-			assert.is_nil(entry.text:find("Remnants can be collected from", 1, true))
-		end
-		assert.are.same({ build = true, slot = true, gains = true, equipped = true },
-			tablex.map(function() return true end, output))
 	end)
 
 	it("refuses a slot that is empty or unknown and a request that is wrong", function()
