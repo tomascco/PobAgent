@@ -104,20 +104,6 @@ local function listed_item(items_tab, listing, place)
 	return items.reread(item), before
 end
 
--- The names of the passive skills as the tree writes them, or nil and the error.
-local function find_passives(build, names, place)
-	local notables = build.spec.tree.notableMap
-	local found = {}
-	for position, name in ipairs(names) do
-		local passive = notables[name:lower()]
-		if not passive then
-			return invalid("unknown notable passive '" .. name .. "' in '" .. place .. ".anoints[" .. position - 1 .. "]'")
-		end
-		found[position] = passive.dn
-	end
-	return found
-end
-
 -- What the functions below take as `step` is one change being made. It has:
 -- - `build`, and `warnings`, the list that they add to;
 -- - `change`, that of the request, and `place`, where the request has it;
@@ -126,6 +112,26 @@ end
 --   took it out, `is_new` is true. Unless the slot was left empty, `item` is the name of the item
 --   and `place` that of the change that put it there or, when it is not new, of the first that
 --   edited it.
+
+-- The names of the passive skills in the `anoints` of the change, as the tree writes them, or nil
+-- and the error.
+local function find_passives(step)
+	local notables = step.build.spec.tree.notableMap
+	local found = {}
+	for position, name in ipairs(step.change.anoints) do
+		local passive = notables[name:lower()]
+		if not passive then
+			return invalid("unknown notable passive '" .. name .. "' in '" .. step.place .. ".anoints["
+				.. position - 1 .. "]'")
+		end
+		if not passive.recipe or #passive.recipe == 0 then
+			table.insert(step.warnings, "'" .. step.place .. ".anoints' has " .. passive.dn
+				.. ", which has no recipe: the game does not allow it")
+		end
+		found[position] = passive.dn
+	end
+	return found
+end
 
 -- Takes out and adds the mods that the change names, and writes their lines in the entry. Returns
 -- the item with them, or nil and the error.
@@ -178,7 +184,7 @@ local function edit(step, item)
 		item.quality = change.quality
 	end
 	if change.anoints then
-		local passives, passives_err = find_passives(build, change.anoints, place)
+		local passives, passives_err = find_passives(step)
 		if not passives then
 			return nil, passives_err
 		end
@@ -330,29 +336,58 @@ local function recalculate(build)
 	build.calcsTab:BuildOutput()
 end
 
--- The charms that count, as a set of the names of their slots: of those that are active, the first
--- ones up to the limit. PoB leaves the others in their slots.
-local function counted_charms(build)
-	local left = build.calcsTab.mainOutput.CharmLimit or 0
-	local counted = {}
-	for _, slot in ipairs(build.itemsTab.orderedSlots) do
-		local item = build.itemsTab.items[slot.selItemId]
-		if left > 0 and item and item.type == "Charm" and slot.active then
-			counted[slot.slotName] = true
-			left = left - 1
+-- Why PoB does not count some items that it leaves in their slots, by the name of the slot: charms
+-- in a slot that is not active or over the limit, and jewels over the limit of their kind. In both
+-- cases the first ones up to the limit count.
+local function idle_items(build)
+	local calcs, items_tab = build.calcsTab, build.itemsTab
+	local charm_limit = calcs.mainOutput.CharmLimit or 0
+	local charms, reasons = 0, {}
+	for _, slot in ipairs(items_tab.orderedSlots) do
+		local name, item = slot.slotName, items_tab.items[slot.selItemId]
+		if item and item.type == "Charm" then
+			if not slot.active then
+				reasons[name] = "'" .. name .. "' is not active in the build"
+			elseif charms >= charm_limit then
+				reasons[name] = "'" .. name .. "' is over the limit of charms in use, " .. charm_limit
+			else
+				charms = charms + 1
+			end
+		elseif item and slot.nodeId and item.limit and not calcs.mainEnv.player.itemList[name] then
+			reasons[name] = "'" .. name .. "' is over the limit of such jewels, " .. item.limit
 		end
 	end
-	return counted
+	return reasons
 end
 
--- Warns of the items that were there before the changes and that they leave without a place.
--- `counts` tells whether the item in a slot still does. One that a change edited always does here,
--- since simulate() refuses the others.
-local function warn_of_misfits(items_tab, used, outcomes, counts, warnings)
+-- Whether the slot is gone or was left without an item.
+local function is_out(items_tab, slot)
+	return not (slot.shown() and items_tab.items[slot.selItemId])
+end
+
+-- Warns of the items that do not count with the changes: those that a change put in a slot or
+-- edited there, and those that were there before and counted. `idle_before` and `idle` are what
+-- idle_items() returned before and after the changes.
+local function warn_of_idle_items(items_tab, outcomes, idle_before, idle, warnings)
+	for _, slot in ipairs(items_tab.orderedSlots) do
+		local name, outcome = slot.slotName, outcomes[slot.slotName]
+		if idle[name] and slot.shown() then
+			if outcome then
+				table.insert(warnings, outcome.item .. " does not count: " .. idle[name])
+			elseif not idle_before[name] then
+				table.insert(warnings, items_tab.items[slot.selItemId].name .. " no longer counts: " .. idle[name])
+			end
+		end
+	end
+end
+
+-- Warns of the items that were there before the changes and that they leave without a place. One
+-- that a change edited has a place here, since simulate() refuses the others.
+local function warn_of_misfits(items_tab, used, outcomes, warnings)
 	for _, before in ipairs(used) do
 		local slot, outcome = before.slot, outcomes[before.slot.slotName]
 		if not (outcome and outcome.is_new) then
-			if not counts(slot) then
+			if is_out(items_tab, slot) then
 				table.insert(warnings, before.item.name .. " no longer counts: with the changes it does not fit in '"
 					.. slot.slotName .. "'")
 			elseif before.fits and not items_tab:IsItemValidForSlot(items_tab.items[slot.selItemId], slot.slotName) then
@@ -366,7 +401,7 @@ end
 local function simulate(build, changes)
 	local items_tab = build.itemsTab
 	local before, output_before = stats.from_build(build), build.calcsTab.mainOutput
-	local used, charms_before = slots_in_use(items_tab), counted_charms(build)
+	local used, idle_before = slots_in_use(items_tab), idle_items(build)
 	local applied, warnings, outcomes, changed = {}, {}, {}, {}
 	for position, change in ipairs(changes) do
 		local entry = {}
@@ -388,18 +423,17 @@ local function simulate(build, changes)
 	end
 
 	recalculate(build)
-	local charms_after = counted_charms(build)
-	local function counts(slot)
-		return slot.shown() and items_tab.items[slot.selItemId] ~= nil
-			and (charms_after[slot.slotName] or not charms_before[slot.slotName])
-	end
+	local idle = idle_items(build)
 	for _, slot in ipairs(changed) do
-		local outcome = outcomes[slot.slotName]
-		if outcome.item and not counts(slot) then
+		local name, outcome = slot.slotName, outcomes[slot.slotName]
+		-- An item that was only edited and counted before is idle because of another change.
+		local is_lost = idle[name] and not idle_before[name] and not outcome.is_new
+		if outcome.item and (is_out(items_tab, slot) or is_lost) then
 			return misfit(outcome, slot, " with all the changes made")
 		end
 	end
-	warn_of_misfits(items_tab, used, outcomes, counts, warnings)
+	warn_of_misfits(items_tab, used, outcomes, warnings)
+	warn_of_idle_items(items_tab, outcomes, idle_before, idle, warnings)
 	return {
 		changes = stats.changes(before, stats.from_build(build)),
 		unmet = requirements.unmet(output_before, build.calcsTab.mainOutput),

@@ -159,6 +159,18 @@ describe("pob-agent simulate", function()
 		assert.is_true(changes_by_stat(output).TotalEHP.after < changes_by_stat(output).TotalEHP.before)
 	end)
 
+	it("warns of an anoint that has no recipe", function()
+		local outputs = simulate_all({
+			{ { { slot = "Amulet", anoints = { "Pure Energy" } } } },
+			{ { { slot = "Amulet", anoints = { "Beef" } } } },
+		})
+		-- The amulet of the fixture is corrupted.
+		local corrupted = "'changes[0]' changes Fireflower, Solar Amulet, which is corrupted: the game does not allow it"
+		assert.are.same({ corrupted,
+			"'changes[0].anoints' has Pure Energy, which has no recipe: the game does not allow it" }, outputs[1].warnings)
+		assert.are.same({ corrupted }, outputs[2].warnings)
+	end)
+
 	it("keeps the runes that are bound to their socket and warns of it", function()
 		local bound = helmet:gsub("Sockets: S", "Sockets: S S\nRune: Astrid's Creativity\nRune: Greater Storm Rune")
 		local output = simulate({ { slot = "Helmet", item = bound }, { slot = "Helmet", runes = { "Greater Body Rune" } } })
@@ -261,7 +273,7 @@ describe("a charm in pob-agent simulate", function()
 		local build, bare_belt = build_with_charms()
 		local output = simulate({ { slot = "Belt", item = bare_belt } }, build)
 		assert.are.same({
-			"Sunny Thawing Charm of the Copious no longer counts: with the changes it does not fit in 'Charm 2'",
+			"Sunny Thawing Charm of the Copious no longer counts: 'Charm 2' is over the limit of charms in use, 1",
 		}, output.warnings)
 	end)
 
@@ -276,6 +288,48 @@ describe("a charm in pob-agent simulate", function()
 		assert.is_truthy(err.message:find("'changes[0].slot' 'Charm 2' does not take Sunny Thawing Charm", 1, true),
 			err.message)
 		assert.is_nil(trade_site.output_of(results[2]).warnings)
+	end)
+
+	it("is told not to count in a slot that is not active or that the belt does not have", function()
+		local charm = "Rarity: Normal\nThawing Charm"
+		local build, bare_belt = build_with_charms()
+		local outputs = simulate_all({
+			-- The charms of the fixture are not active.
+			{ { { slot = "Charm 2", quality = 20 }, { slot = "Charm 2", quality = 10 } } },
+			-- With the slot of its base, the belt has two.
+			{ { { slot = "Charm 3", item = charm } }, build = build_file((support.read(build)
+				:gsub('name="Charm 3"', '%0 active="true"'):gsub("Has 2 Charm Slots", "Has 1 Charm Slot"))) },
+			{ { { slot = "Charm 2", item = charm }, { slot = "Belt", item = bare_belt } }, build = build },
+			{ { { slot = "Charm 2", item = charm } }, build = build },
+		})
+		assert.are.same({ "Sunny Thawing Charm of the Copious does not count: 'Charm 2' is not active in the build" },
+			outputs[1].warnings)
+		assert.are.same({ "Thawing Charm does not count: 'Charm 3' is over the limit of charms in use, 2" },
+			outputs[2].warnings)
+		assert.are.same({ "Thawing Charm does not count: 'Charm 2' is over the limit of charms in use, 1" },
+			outputs[3].warnings)
+		assert.is_nil(outputs[4].warnings)
+	end)
+end)
+
+describe("a jewel over its limit in pob-agent simulate", function()
+	local limited = "Rarity: Unique\nThe Adorned\nDiamond\nLimited to: 1\nImplicits: 0\n"
+		.. "10% increased maximum Life"
+
+	it("is told not to count, be it the new one or the one that was there", function()
+		local outputs = simulate_all({
+			{ { { slot = "Jewel 32763", item = limited } }, build = build_file(with_jewel("61419", limited)) },
+			{ { { slot = "Jewel 61419", item = limited } }, build = build_file(with_jewel("32763", limited)) },
+			{ { { slot = "Jewel 61419", item = limited }, { slot = "Jewel 32763", item = limited } } },
+			{ { { slot = "Jewel 61419", item = limited } } },
+		})
+		-- PoB counts the one whose socket comes first.
+		local reason = "'Jewel 61419' is over the limit of such jewels, 1"
+		assert.are.same({ "The Adorned, Diamond no longer counts: " .. reason }, outputs[1].warnings)
+		assert.are.same({ "The Adorned, Diamond does not count: " .. reason }, outputs[2].warnings)
+		assert.are.same({}, outputs[2].changes)
+		assert.are.same({ "The Adorned, Diamond does not count: " .. reason }, outputs[3].warnings)
+		assert.is_nil(outputs[4].warnings)
 	end)
 end)
 
