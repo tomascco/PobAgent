@@ -35,7 +35,7 @@ local function raise_quality(item)
 end
 
 -- How many anoints the item can have.
-local function anoint_limit(item)
+function adjustment.anoint_limit(item)
 	if not item.canBeAnointed and item.base.type ~= "Amulet" then
 		return 0
 	end
@@ -65,7 +65,7 @@ local function copy_anoint(item, equipped)
 	if not equipped then
 		return nil
 	end
-	local limit = anoint_limit(item)
+	local limit = adjustment.anoint_limit(item)
 	local lines, passives = anoints_of(equipped)
 	lines, passives = tablex.sub(lines, 1, limit), tablex.sub(passives, 1, limit)
 	local _, own_passives = anoints_of(item)
@@ -82,7 +82,7 @@ end
 -- of what is wrong, if anything: an item that takes none does not take an empty list either. The
 -- item has to be read again to count them.
 function adjustment.set_anoints(item, passives)
-	local limit = anoint_limit(item)
+	local limit = adjustment.anoint_limit(item)
 	if limit == 0 then
 		return "it cannot be anointed"
 	elseif #passives > limit then

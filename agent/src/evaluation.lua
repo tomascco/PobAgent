@@ -1,10 +1,8 @@
 -- Judges the listings of a search in the build: equips each one through PoB's what-if
 -- calculator and tells what changes. The build itself stays as it is.
--- luacheck: globals new
 local tablex = require("pl.tablex")
 local adjustment = require("adjustment")
-local constraints = require("constraints")
-local finally = require("finally")
+local calculation = require("calculation")
 local items = require("items")
 local requirements = require("requirements")
 local runes = require("runes")
@@ -13,64 +11,6 @@ local trade_query = require("trade_query")
 local trade_search = require("trade_search")
 
 local evaluation = {}
-
--- A stand-in for a table: the given fields and, for the others, those of the table.
-local function with_fields(original, fields)
-	return setmetatable(fields, { __index = original })
-end
-
--- A stand-in for the build where nothing gives Runic Ward. An override of 0 would not do:
--- PoB still adds what each piece of armour has.
-local function without_runic_ward(build)
-	local mods = new("ModList"):ModList()
-	mods:AddList(build.configTab.modList)
-	mods:NewMod("Ward", "MORE", -100, "Runic Ward left out")
-	return with_fields(build, { configTab = with_fields(build.configTab, { modList = mods }) })
-end
-
--- Runs PoB's calculator. Returns its output and the environment it came from, which the
--- calculator keeps to itself: the first one that it passes to calcs.perform. The others
--- are of the skills in Full DPS.
-local function calculate(calcs, calculator, override)
-	local perform = calcs.perform
-	local env
-	calcs.perform = function(performed, ...)
-		env = env or performed
-		return perform(performed, ...)
-	end
-	local output = finally(function()
-		return calculator(override)
-	end, function()
-		calcs.perform = perform
-	end)
-	return output, env
-end
-
--- The output with what `stats` prints and only PoB's calcs.buildOutput adds, computed as
--- there: the sums of increases and, when no skill is in Full DPS, its zeros.
-local function complete_output(output, env)
-	local tree = { source = "Tree" }
-	local function increased(config, ...)
-		return env.modDB:Sum("INC", config, ...)
-	end
-	return with_fields(output, {
-		SkillDPS = output.SkillDPS or {},
-		FullDPS = output.FullDPS or 0,
-		FullDotDPS = output.FullDotDPS or 0,
-		["Spec:LifeInc"] = increased(nil, "Life"),
-		["Spec:ManaInc"] = increased(tree, "Mana"),
-		["Spec:ArmourInc"] = increased(tree, "Armour", "ArmourAndEvasion"),
-		["Spec:EvasionInc"] = increased(tree, "Evasion", "ArmourAndEvasion"),
-		["Spec:EnergyShieldInc"] = increased(tree, "EnergyShield"),
-	})
-end
-
--- The stats of the build with the override, or as it is without one, and PoB's output.
-local function read_stats(build, calculator, override)
-	local output, env = calculate(build.calcsTab.calcs, calculator, override)
-	local calcs_tab = with_fields(build.calcsTab, { mainOutput = complete_output(output, env), mainEnv = env })
-	return stats.from_build(with_fields(build, { calcsTab = calcs_tab })), output
-end
 
 -- PoB's item for the listing, or nil and why it is dropped.
 local function read_item(build, slot, text)
@@ -86,12 +26,9 @@ end
 -- Whether a judged listing comes before another: by gain, then in the site's order. One
 -- whose gain is not a number (nan) comes after all that have one.
 local function comes_before(a, b)
-	local left, right = a.listing.gainPercent, b.listing.gainPercent
-	local left_is_nan, right_is_nan = left ~= left, right ~= right
-	if left_is_nan ~= right_is_nan then
-		return right_is_nan
-	elseif not left_is_nan and left ~= right then
-		return left > right
+	local order = calculation.gain_order(a.listing.gainPercent, b.listing.gainPercent)
+	if order ~= nil then
+		return order
 	end
 	return a.position < b.position
 end
@@ -105,18 +42,8 @@ end
 -- stats of the score. It has `add`, which judges a list; `kept`, the entries of the listings
 -- that were not dropped so far; and `dropped`, how many were, by reason.
 local function new_judge(build, request, weights)
-	local calculator = build.calcsTab:GetMiscCalculator()
-	local before, output_before = read_stats(build, calculator)
-	-- The score and the constraints compare stats that leave Runic Ward out, unless the request
-	-- includes it.
-	local compared_calculator, compared_before = calculator, output_before
-	if not request.includeRunicWard then
-		compared_calculator, compared_before = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
-	end
-	-- PoB's trade pane, only for the functions of its score, which read nothing else of it.
-	-- Its constructor is left out on purpose: it changes the build's items tab.
-	local pane = new("TradeQuery")
-	pane.statSortSelectionList = weights
+	local judge_of = calculation.new_judge(build, weights, request.constraints, request.includeRunicWard)
+	local before, output_before = judge_of.before, judge_of.output_before
 
 	local items_tab = build.itemsTab
 	local equipped = items_tab.items[items_tab.slots[request.slot].selItemId]
@@ -131,19 +58,13 @@ local function new_judge(build, request, weights)
 		local override = { repSlotName = request.slot, repItem = item }
 		-- Without the stats to print, which only the way that counts needs.
 		local function judge_item()
-			local compared_after = compared_calculator(override)
-			local details = pane:ComputeStatDetails(compared_before, compared_after)
-			return {
-				gain = pane:GetResultScorePercent({ statDetails = details }),
-				shortfall = request.constraints
-					and constraints.shortfall(request.constraints, compared_before, compared_after) or 0,
-			}
+			return judge_of.score(override)
 		end
 		local changed, judgement, listed_judgement = runes.apply(items_tab, item, equipped, request.runes, judge_item)
 		if judgement.shortfall > 0 then
 			return nil, "constraint"
 		end
-		local after, output_after = read_stats(build, calculator, override)
+		local after, output_after = judge_of.after(override)
 		tablex.update(adjusted, changed or {})
 		local judged = tablex.merge(listing, {
 			adjusted = next(adjusted) and adjusted or nil,

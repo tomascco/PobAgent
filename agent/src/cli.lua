@@ -1,6 +1,8 @@
 -- The command line: parses arguments, calls the modules and prints one JSON
 -- document. A future MCP server would be another layer at this same level.
 local argparse = require("argparse")
+local anoints = require("anoints")
+local anoints_request = require("anoints_request")
 local browser = require("browser")
 local build_input = require("build_input")
 local evaluation = require("evaluation")
@@ -37,6 +39,7 @@ local usage = {
 	mods = "pob-agent mods <text> [--category <category>]",
 	trade = "pob-agent trade <build> --request <file> [--query-only]",
 	simulate = "pob-agent simulate <build> --request <file>",
+	anoints = "pob-agent anoints <build> [--request <file>]",
 	open = "pob-agent open <result> <position>",
 	login = "pob-agent login [--status]",
 }
@@ -45,7 +48,8 @@ local usage = {
 local login_timeout = 300
 
 local function usage_error(message, command)
-	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.open, usage.login }, " | ")
+	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.anoints, usage.open,
+		usage.login }, " | ")
 	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
 end
 
@@ -77,6 +81,7 @@ local function build_parser()
 	trade:option("--request"):count(1):overwrite(false)
 	trade:flag("--query-only")
 	add_command(parser, "simulate", "build"):option("--request"):count(1):overwrite(false)
+	add_command(parser, "anoints", "build"):option("--request"):overwrite(false)
 	add_command(parser, "open", "result", "position")
 	add_command(parser, "login"):flag("--status")
 	return parser
@@ -280,10 +285,11 @@ local function run_trade(args, root)
 	return 0
 end
 
-local function run_simulate(args, root)
-	-- Before PoB starts, which changes the current folder: the request and the results that it
-	-- names are relative to it.
-	local request, request_err = simulate_request.load(args.request)
+-- Loads the request before PoB starts, which changes the current folder: the request and the
+-- results that it names are relative to it. Boots PoB and runs the command on the loaded build,
+-- writing its result with the build's name.
+local function run_with_request(args, root, load_request, command)
+	local request, request_err = load_request(args.request)
 	if not request then
 		return fail(request_err.code, request_err.message, 1)
 	end
@@ -296,13 +302,23 @@ local function run_simulate(args, root)
 	if not build then
 		return fail(load_err.code, load_err.message, 1)
 	end
-	local result, simulate_err = simulation.run(build, request.changes)
+	local result, command_err = command(build, request)
 	if not result then
-		return fail(simulate_err.code, simulate_err.message, 1)
+		return fail(command_err.code, command_err.message, 1)
 	end
 	result.build = { name = input.name }
 	write_json(result)
 	return 0
+end
+
+local function run_simulate(args, root)
+	return run_with_request(args, root, simulate_request.load, function(build, request)
+		return simulation.run(build, request.changes)
+	end)
+end
+
+local function run_anoints(args, root)
+	return run_with_request(args, root, anoints_request.load, anoints.run)
 end
 
 local function sign_in(root)
@@ -362,6 +378,7 @@ local commands = {
 	mods = run_mods,
 	trade = run_trade,
 	simulate = run_simulate,
+	anoints = run_anoints,
 	open = run_open,
 	login = run_login,
 }

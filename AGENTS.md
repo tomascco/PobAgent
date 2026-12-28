@@ -145,6 +145,33 @@ echo '{"changes": [
   resultado salvo com defeito dá os erros do [`open`](#abrir-um-anúncio).
 - Não muda a árvore nem a configuração, e não põe gemas novas.
 
+### Escolher o anoint
+
+`./pob-agent anoints <build>` ordena todos os anoints com receita pelo que somam ao build, cada um
+no lugar do atual, e dá a receita. Não usa rede nem login e leva uns 5 s. É a resposta para "qual
+anoint eu ponho?" e "vale trocar o meu?".
+
+```sh
+echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}], "constraints": "cap"}' \
+  | ./pob-agent anoints curses --request -
+```
+
+- O pedido é opcional: `slot` (padrão `Amulet`), `statWeights`, `constraints` e `limit` (10; até
+  50), como no `trade`. Traduza o que ele quer pela [tabela](#do-pedido-para-o-json), como numa
+  busca: sem pedido, valem os pesos padrão e nenhuma restrição.
+- Com `item` ou `listing`, como no `simulate`, ordena os anoints naquele item, e o ganho inclui a
+  troca do item. Use para um amuleto que ele pensa em comprar.
+- **O anoint atual aparece com ganho 0** no item equipado. Se ele é o primeiro, diga para não
+  gastar nada.
+- Passivas já alocadas na árvore ficam de fora. O valor de uma delas como anoint, para liberar
+  pontos, a ferramenta não calcula.
+- **Diga a `recipe`**, que são três emoções destiladas, e que o preço delas não está na conta.
+- **Leia `warnings`**: item corrompido, que não aceita anoint novo; linhas que o PoB não entende; e
+  item que aceita mais de um anoint, em que cada um é avaliado sozinho. Neste caso, teste os
+  conjuntos com `anoints` no [`simulate`](#testar-uma-mudança).
+- Uma passiva cujo efeito o PoB não conta aparece com ganho perto do que é ficar sem anoint. O
+  texto está em `stats`: se uma parecer boa para o build, conte ao dono.
+
 ### Do pedido para o JSON
 
 | Ele diz | Use |

@@ -13,7 +13,7 @@ local names = list_of(text)
 local item_fields = {
 	slot = text,
 	item = text,
-	listing = checks.object_of({ result = text, position = whole(1) }, { "result", "position" }),
+	listing = checks.listing_reference,
 	empty = function(value, name)
 		return value ~= true and "'" .. name .. "' must be true" or nil
 	end,

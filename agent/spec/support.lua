@@ -289,7 +289,8 @@ end
 -- Whether a run can use the PoB that warm.lua keeps loaded. Not when the test is about another
 -- executable or the standard input, nor when it asks for a `cold` run, one of the executable.
 local function can_be_warm(args, options)
-	return (args[1] == "stats" or args[1] == "trade" or args[1] == "simulate") and not options.cold and not options.exe
+	return (args[1] == "stats" or args[1] == "trade" or args[1] == "simulate" or args[1] == "anoints")
+		and not options.cold and not options.exe
 		and not options.stdin and not options.stdin_open
 end
 

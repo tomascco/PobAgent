@@ -1,3 +1,11 @@
+# 2026-12-28
+
+- `pob-agent anoints` ordena os anoints pelo que somam ao build e dá a receita de cada um
+  ([CLI](design/cli-first.md)). O uso da [calculadora](pob/misc-calculator.md) sai do
+  `evaluation.lua` para o `calculation.lua`, que o `trade` também usa. Conferido no `curses`: 12
+  anoints, no amuleto equipado e em dois outros, deram o mesmo que o `simulate`, e o Burnout que o
+  dono já usa é o melhor para dano.
+
 # 2026-12-27
 
 - `strict` e `aggregate` deixam o Runic Ward fora da comparação, como o ganho ponderado, a

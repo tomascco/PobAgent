@@ -3,7 +3,7 @@ type: Decision
 title: CLI com saída JSON primeiro, MCP depois
 description: A v1 é uma CLI que o Claude chama pelo Bash; um servidor MCP pode vir depois como camada fina sobre o mesmo núcleo.
 tags: [interface, cli]
-timestamp: 2026-12-27T00:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # Decisão
@@ -43,6 +43,7 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
 - Códigos do `simulate`: `invalid_request` (a mensagem diz o lugar, como `changes[1].slot`),
   `request_unreadable`, os do build, os do `open` para a busca salva e `simulation_failed` (erro
   do PoB ao mudar o build).
+- Códigos do `anoints`: os do `simulate`, com `anoints_failed` no lugar de `simulation_failed`.
 - Códigos do `open`: `usage`, `result_unreadable` (o arquivo não existe ou não dá para ler),
   `invalid_result` (não é a saída de uma busca, falta nome, vendedor ou preço no anúncio, ou
   o endereço não fica sob `https://www.pathofexile.com/trade2/`), `listing_not_found` (a
@@ -72,8 +73,8 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   remontar caminhos à mão.
 - **Argumentos**: `lua51-argparse`. A ajuda dele fica desligada, porque é texto puro
   e o stdout só leva JSON. O `stats` recusa `-` e `--`; o `mods` aceita os dois, para
-  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade` e o `simulate` aceitam `-`
-  só no `--request`, para ler o pedido da entrada padrão; o `open` não aceita `-`.
+  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade`, o `simulate` e o
+  `anoints` aceitam `-` só no `--request`, para ler o pedido da entrada padrão; o `open` não aceita `-`.
 - **XML**: o `xml` que o PoB traz. É o parser que vai ler o build de qualquer jeito,
   então a ferramenta e o PoB concordam sobre o que é um arquivo válido.
 
@@ -171,6 +172,21 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
     um grupo ou repetida no mesmo, nível que a gema não tem e gema concedida por um item, pela
     árvore ou pelo PoB, que a refaz a cada cálculo. Uma gema num grupo desligado, ou que o PoB
     não conhece, dá um aviso de que não conta.
+- `anoints <build> [--request <arquivo|->]`: ordena os anoints do item de um slot pelo que somam
+  ao build. O pedido é opcional e aceita `slot` (padrão `Amulet`), `statWeights`, `constraints` e
+  `limit` (padrão 10, de 1 a 50), com o sentido e os padrões do `trade`, e `item` ou `listing`, como
+  no `simulate`, para ordenar noutro item. Aí o ganho inclui a troca do item.
+
+  A saída é `{"build", "slot", "anoints", "warnings"}`. Cada anoint tem `name`, `recipe` (as três
+  emoções), `stats` (o texto da passiva), `gainPercent` e `changes`, iguais aos do `simulate` com
+  aquele anoint. Ganhos iguais saem por nome. `warnings` falta quando vazio.
+  - Os candidatos são as passivas notáveis com receita que a árvore não alocou. O anoint atual é um
+    deles, com ganho 0 no item equipado. Com `constraints`, sai da lista o que não a cumpre.
+  - O ganho deixa o Runic Ward de fora, como no `trade`, mas o pedido não tem `includeRunicWard`.
+  - É `invalid_request` um slot vazio ou com item que não aceita anoint. Item corrompido, espelhado
+    ou santificado é ordenado mesmo assim, com aviso.
+  - Num item que aceita vários anoints, cada candidato entra sozinho, no lugar de todos, para
+    `changes` ser o do `simulate`. Um aviso diz quais ficaram de fora.
 - `open <saída> <posição>`: abre no navegador, pelo `xdg-open`, um anúncio da saída salva de
   um `trade`; a posição 1 é o primeiro de `listings`. Existe porque a `url` é longa, e copiada
   à mão ela quebra; por isso a saída também não a traz: `{"opened": {"position", "name",
