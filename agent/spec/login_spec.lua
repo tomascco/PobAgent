@@ -30,7 +30,22 @@ local function parameters(query)
 	return found
 end
 
-after_each(support.clean_up)
+-- 10-tests runs these tests at the same time as each other, but the ports are the same for all:
+-- each test waits for its turn. The system takes the lock back if a process dies.
+local turn = assert(io.open((os.getenv("TMPDIR") or "/tmp") .. "/pob-agent-login-spec.lock", "a"))
+
+before_each(function()
+	local deadline = socket.gettime() + 60
+	while not lfs.lock(turn, "w") do
+		assert(socket.gettime() < deadline, "another test kept the ports of the login for a minute")
+		socket.sleep(0.02)
+	end
+end)
+
+after_each(function()
+	support.clean_up()
+	lfs.unlock(turn)
+end)
 
 -- An empty home folder and a `curl` with the given answers.
 local function sandbox(answers)
