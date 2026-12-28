@@ -1,0 +1,393 @@
+local dkjson = require("dkjson")
+local dir = require("pl.dir")
+local path = require("pl.path")
+local tablex = require("pl.tablex")
+local support = require("support")
+local trade_site = require("trade_site")
+local with_item, with_jewel, build_file = support.with_item, support.with_jewel, support.build_file
+local stats_of, changes_by_stat, assert_changes = trade_site.stats_of, trade_site.changes_by_stat,
+	trade_site.assert_changes
+
+after_each(support.clean_up)
+
+-- The file of a request with the changes.
+local function request_file(changes)
+	local target = support.temp_dir(support.on_cleanup) .. "/request.json"
+	support.write(target, dkjson.encode({ changes = setmetatable(changes, { __jsontype = "array" }) }))
+	return target
+end
+
+-- Runs `simulate` once per case, `{ changes, build = }`, on the fixture unless it has a `build`.
+local function run_cases(cases)
+	return support.run_all(tablex.imap(function(case)
+		return { { "simulate", case.build or support.fixture, "--request", request_file(case[1]) } }
+	end, cases))
+end
+
+local function simulate_all(cases)
+	return tablex.imap(trade_site.output_of, run_cases(cases))
+end
+
+local function simulate(changes, build)
+	return simulate_all({ { changes, build = build } })[1]
+end
+
+-- Fails unless each output changes what `stats` prints for the build before into what it prints
+-- for the one at the same place of `after`.
+local function assert_same_as_stats(before, after, outputs)
+	local printed = stats_of(tablex.insertvalues({ before }, after))
+	for index, output in ipairs(outputs) do
+		assert_changes(printed[1].stats, printed[index + 1].stats, changes_by_stat(output))
+	end
+end
+
+-- The fixture, to change the lines of its items: with the line ends of the texts here and without
+-- the rolls that it has by the number of the line, which the lines have too.
+local fixture_xml = support.fixture_xml:gsub("\r", ""):gsub("%s*<ModRange [^>]*/>", "")
+
+local ring = "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 1\n+25% to Cold Resistance\n"
+	.. "+90 to maximum Life\n+30% to Fire Resistance"
+local helmet = "Rarity: Rare\nDoom Crown\nIron Crown\nQuality: 12\nSockets: S\nImplicits: 0\n+70 to maximum Life"
+local jewel = "Rarity: Rare\nDoom Eye\nTime-Lost Diamond\nRadius: Large\nImplicits: 0\n"
+	.. "Notable Passive Skills in Radius also grant 2% increased maximum Life"
+
+describe("pob-agent simulate", function()
+	it("equips items, one or more together, as `stats` sees them in the build", function()
+		local outputs = simulate_all({
+			{ { { slot = "Ring 1", item = ring } } },
+			{ { { slot = "Ring 1", item = ring }, { slot = "Helmet", item = helmet } } },
+			{ { { slot = "Jewel 61419", item = jewel } } },
+			{ { { slot = "Amulet", empty = true } } },
+		})
+		assert_same_as_stats(support.fixture_xml, {
+			with_item("Ring 1", ring),
+			with_item("Helmet", helmet, with_item("Ring 1", ring), 98),
+			with_jewel("61419", jewel),
+			(support.fixture_xml:gsub('itemId="11"', 'itemId="0"')),
+		}, outputs)
+		assert.are.same({ name = "gui-build" }, outputs[1].build)
+		assert.are.same({ { slot = "Ring 1", item = "Doom Loop, Sapphire Ring",
+			replaced = "Sorrow Twirl, Sapphire Ring" } }, outputs[1].applied)
+		assert.are.same({ { slot = "Jewel 61419", item = "Doom Eye, Time-Lost Diamond" } }, outputs[3].applied)
+		assert.are.same({ { slot = "Amulet", replaced = "Fireflower, Solar Amulet" } }, outputs[4].applied)
+		assert.is_nil(outputs[1].warnings)
+	end)
+
+	it("changes the runes, the quality and the anoints of the item in the slot", function()
+		local storm = "Rune: Greater Storm Rune\n"
+		-- The gloves have one socket and quality 8; their base takes three sockets.
+		local gloves = support.replace(fixture_xml, "Quality: 8\nSockets: S\n" .. storm,
+			"Quality: 20\nSockets: S S\nRune: Greater Body Rune\nRune: Greater Desert Rune\n")
+		local amulet = support.replace(fixture_xml, "Allocates Chakra of Sight", "Allocates Pure Energy")
+		local outputs = simulate_all({
+			{ { { slot = "Gloves", quality = 20, runes = { "Greater Body Rune", "Greater Desert Rune" } } } },
+			{ { { slot = "Amulet", anoints = { "pure energy" } } } },
+			{ { { slot = "Boots", runes = {} } } },
+			{ { { slot = "Amulet", anoints = {} } } },
+		})
+		assert_same_as_stats(fixture_xml, { gloves, amulet,
+			support.replace(fixture_xml, "Sockets: S\n" .. storm .. "LevelReq: 33", "Sockets: S\nLevelReq: 33")
+				:gsub("{enchant}{rune}%+18%% to Lightning Resistance\n({tags:speed})", "%1"),
+			support.replace(fixture_xml, "Implicits: 2\n{enchant}Allocates Chakra of Sight\n", "Implicits: 1\n"),
+		}, outputs)
+		assert.are.same({ {
+			slot = "Gloves", item = "Grim Grasp, Bound Cuffs", quality = { before = 8, after = 20 },
+			runes = { before = { "Greater Storm Rune" }, after = { "Greater Body Rune", "Greater Desert Rune" } },
+			sockets = { before = 1, after = 2 },
+		} }, outputs[1].applied)
+		assert.is_nil(outputs[1].warnings)
+		assert.are.same({ { slot = "Amulet", item = "Fireflower, Solar Amulet",
+			anoints = { before = { "Chakra of Sight" }, after = { "Pure Energy" } } } }, outputs[2].applied)
+	end)
+
+	it("adds mods to the item in the slot and takes out the one that has the text", function()
+		local life = "{tags:resource,life}{prefix}{range:1}+(20-29) to maximum Life\n"
+		local added = support.replace(fixture_xml, life, "+100 to maximum Life\n+12% to Chaos Resistance\n")
+		local outputs = simulate_all({
+			{ { { slot = "Ring 1", removeMods = { "to Maximum Life" },
+				addMods = { "+100 to maximum Life", "+12% to Chaos Resistance" } } } },
+			-- By the text of the item too, whose value is in a range.
+			{ { { slot = "Ring 1", removeMods = { "+(20-29) to maximum Life" } } } },
+			{ { { slot = "Ring 1", addMods = { "+1 to maximum Life" } },
+				{ slot = "Ring 1", removeMods = { "+1 to maximum Life" } } } },
+		})
+		assert.are.same({ { slot = "Ring 1", item = "Sorrow Twirl, Sapphire Ring",
+			removedMods = { "+29 to maximum Life" },
+			addedMods = { "+100 to maximum Life", "+12% to Chaos Resistance" } } }, outputs[1].applied)
+		assert_same_as_stats(fixture_xml, { added, (support.replace(fixture_xml, life, "")),
+			fixture_xml }, outputs)
+		assert.are.same({}, outputs[3].changes)
+	end)
+
+	it("counts the tags of an added mod", function()
+		-- As in the spec of `trade`: the bonus for the fifth item with a life mod is 6% increased Life.
+		local build = build_file(support.replace(with_jewel("61419", "Rarity: Unique\nPale Sovereign's Demand\n"
+			.. "Diamond\nImplicits: 0\nGrants Greater Vitae Affinity\nCorrupted"),
+			'<Slot itemId="18"', '<Slot itemId="0"'))
+		local outputs = simulate_all({
+			{ { { slot = "Ring 1", removeMods = { "to maximum Life" }, addMods = { "+29 to maximum Life" } } }, build = build },
+			{ { { slot = "Ring 1", removeMods = { "to maximum Life", "Life Regeneration" },
+				addMods = { "{tags:life}+29 to maximum Life" } } }, build = build },
+			{ { { slot = "Ring 1", removeMods = { "to maximum Life", "Life Regeneration" },
+				addMods = { "+29 to maximum Life" } } }, build = build },
+		})
+		assert.is_nil(changes_by_stat(outputs[1])["Spec:LifeInc"])
+		assert.is_nil(changes_by_stat(outputs[2])["Spec:LifeInc"])
+		local increased = changes_by_stat(outputs[3])["Spec:LifeInc"]
+		assert.are.equal(increased.before - 6, increased.after)
+	end)
+
+	it("changes the new item too, and applies the changes of one slot in order", function()
+		local outputs = simulate_all({
+			{ { { slot = "Helmet", item = helmet, quality = 20, runes = { "Greater Body Rune" },
+				addMods = { "+30 to Intelligence" } } } },
+			{ { { slot = "Helmet", quality = 5 }, { slot = "Helmet", item = helmet }, { slot = "Helmet", quality = 20 },
+				{ slot = "Helmet", addMods = { "+30 to Intelligence" } },
+				{ slot = "Helmet", runes = { "Greater Body Rune" } } } },
+		})
+		local same = with_item("Helmet", (helmet:gsub("12\nSockets: S", "20\nSockets: S\nRune: Greater Body Rune"))
+			.. "\n+30 to Intelligence")
+		assert_same_as_stats(support.fixture_xml, { same, same }, outputs)
+		assert.are.same({ before = 12, after = 20 }, outputs[1].applied[1].quality)
+		assert.are.equal(5, #outputs[2].applied)
+	end)
+
+	it("changes a corrupted item and warns of it", function()
+		local output = simulate({ { slot = "Helmet", quality = 0 }, { slot = "Ring 1", addMods = { "+5 to Spirit" } } })
+		assert.are.same({ "'changes[0]' changes Horror Corona, Ancestral Tiara, which is corrupted: "
+			.. "the game does not allow it" }, output.warnings)
+		assert.is_true(changes_by_stat(output).TotalEHP.after < changes_by_stat(output).TotalEHP.before)
+	end)
+
+	it("warns of the lines of a new item that PoB does not count", function()
+		local output = simulate({ { slot = "Ring 1", item = ring .. "\n+5 to Splendid Nonsense" } })
+		assert.are.same({ "PoB does not count these lines of Doom Loop, Sapphire Ring in 'changes[0]': "
+			.. "+5 to Splendid Nonsense" }, output.warnings)
+	end)
+
+	it("keeps the skills that the changed item grants, with their supports", function()
+		-- The wand grants Shard of Winter, whose socket group names the item.
+		local changed = support.replace(support.fixture_xml, "Rune: Hedgewitch Assandra&apos;s Rune of Wisdom",
+			"Rune: Greater Iron Rune")
+		local output = simulate({ { slot = "Weapon 1", runes = { "Greater Iron Rune" } } })
+		assert_same_as_stats(support.fixture_xml, { changed }, { output })
+	end)
+
+	it("says what the build stops meeting", function()
+		local output = simulate({ { slot = "Weapon 1", item = "Rarity: Rare\nDoom Bow\nGemini Bow\nImplicits: 0" } })
+		assert.are.same({ "Dexterity" }, output.unmet)
+	end)
+
+	it("takes out what does not fit beside the new item, as PoB does, and warns of it", function()
+		local bow = "Rarity: Rare\nDoom Bow\nGemini Bow\nImplicits: 0"
+		local maul = "Rarity: Rare\nDoom Maul\nGiant Maul\nImplicits: 0"
+		local quiver = "Rarity: Rare\nDoom Quiver\nBroadhead Quiver\nImplicits: 0\n+50 to maximum Life"
+		local outputs = simulate_all({
+			{ { { slot = "Weapon 1", item = bow } } },
+			{ { { slot = "Weapon 1", item = maul } } },
+			-- In any order, since they are worn together.
+			{ { { slot = "Weapon 2", item = quiver }, { slot = "Weapon 1", item = bow } } },
+		})
+		assert_same_as_stats(support.fixture_xml, { with_item("Weapon 1", bow), with_item("Weapon 1", maul),
+			with_item("Weapon 2", quiver, with_item("Weapon 1", bow), 98) }, outputs)
+		assert.are.same({ "Sunsplinter, Array Buckler no longer counts: with the changes it does not fit in 'Weapon 2'" },
+			outputs[1].warnings)
+		assert.are.same({ "Sunsplinter, Array Buckler still counts, but with the changes it does not fit in 'Weapon 2'" },
+			outputs[2].warnings)
+		assert.is_nil(outputs[3].warnings)
+	end)
+
+	it("leaves the build file as it was", function()
+		local build = build_file(support.fixture_xml)
+		simulate({ { slot = "Ring 1", item = ring } }, build)
+		assert.are.equal(support.fixture_xml, support.read(build))
+		assert.are.same({ build }, dir.getfiles(path.dirname(build)))
+	end)
+
+	it("has the jewel sockets of the items under the names of `trade`", function()
+		local socketed = ring:gsub("Implicits", "Sockets: J\nImplicits")
+		local ruby = "Rarity: Rare\nDoom Eye\nRuby\nImplicits: 0\n10% increased maximum Life"
+		local outputs = simulate_all({
+			{ { { slot = "Ring 1", item = socketed }, { slot = "Ring 1 Jewel Socket 1", item = ruby } } },
+			{ { { slot = "Ring 1", item = socketed } } },
+		})
+		local increased = changes_by_stat(outputs[1])["Spec:LifeInc"]
+		assert.are.equal(increased.before + 10, increased.after)
+		assert.is_nil(changes_by_stat(outputs[2])["Spec:LifeInc"])
+		local err = support.error_of(run_cases({ { { { slot = "Ring 1 Jewel Socket 1", item = ruby } } } })[1])
+		assert.are.equal("invalid_request", err.code)
+	end)
+end)
+
+-- A run of `trade` that finds the listings, and the file with what it printed.
+local function saved_search(fields, listings)
+	local search = trade_site.search_all({ { trade_site.handmade_box(listings), fields = fields } })[1]
+	local target = support.temp_dir(support.on_cleanup) .. "/result.json"
+	support.write(target, search.stdout)
+	return trade_site.output_of(search), target
+end
+
+-- Fails unless the change of the listing gives what `trade` printed for it.
+local function assert_same_as_listing(listing, output)
+	local expected, found = changes_by_stat(listing), changes_by_stat(output)
+	assert.are.same(tablex.map(function() return true end, expected), tablex.map(function() return true end, found))
+	for stat, change in pairs(expected) do
+		support.assert_near(change.before, found[stat].before, stat)
+		support.assert_near(change.after, found[stat].after, stat)
+	end
+	assert.are.same(listing.unmet, output.unmet)
+end
+
+describe("a listing in pob-agent simulate", function()
+	it("is equipped by its position, adjusted as `trade` does", function()
+		local crown = { typeLine = "Iron Crown", implicitMods = {} }
+		local helmets, helmet_file = saved_search('"slot": "Helmet"', {
+			trade_site.listing("bare", crown),
+			trade_site.listing("full", tablex.merge(crown, { sockets = { { group = 0, type = "rune" } },
+				runeMods = { { description = "+90 to maximum Life" } }, corrupted = true }, true)),
+		})
+		-- The fixture's own amulet has an anoint.
+		local amulets, amulet_file = saved_search('"slot": "Amulet"', {
+			trade_site.listing("amulet", { typeLine = "Amber Amulet", implicitMods = {} }),
+		})
+		local outputs = simulate_all({
+			{ { { slot = "Helmet", listing = { result = helmet_file, position = 1 } } } },
+			{ { { slot = "Helmet", listing = { result = helmet_file, position = 2 } } } },
+			{ { { slot = "Amulet", listing = { result = amulet_file, position = 1 } } } },
+			{ { { slot = "Helmet", listing = { result = helmet_file, position = 1 }, quality = 10 } } },
+		})
+		assert_same_as_listing(helmets.listings[1], outputs[1])
+		assert_same_as_listing(helmets.listings[2], outputs[2])
+		assert_same_as_listing(amulets.listings[1], outputs[3])
+
+		local bare = trade_site.by_seller(helmets).bare
+		local entry = outputs[tablex.find(helmets.listings, bare)].applied[1]
+		assert.are.same({ seller = "Seller of bare", price = { amount = 1.5, currency = "divine" } }, entry.listing)
+		assert.are.same({ before = 0, after = 20 }, entry.quality)
+		assert.are.same(bare.adjusted.runes, entry.runes)
+		assert.are.same(bare.adjusted.sockets, entry.sockets)
+		assert.are.same({ before = {}, after = { "Chakra of Sight" } }, outputs[3].applied[1].anoints)
+		assert.are.same({ before = 0, after = 10 }, outputs[4].applied[1].quality)
+	end)
+
+	it("is found from the current folder", function()
+		local _, target = saved_search(nil, { trade_site.listing("ring") })
+		local request = request_file({ { slot = "Ring 1", listing = { result = "result.json", position = 1 } } })
+		local result = support.run({ "simulate", support.fixture, "--request", request }, { cwd = path.dirname(target) })
+		assert.are.equal("Doom Loop, Sapphire Ring", trade_site.output_of(result).applied[1].item)
+	end)
+
+	it("gives the errors of `open` when the saved result cannot be used", function()
+		local folder = support.temp_dir(support.on_cleanup)
+		local function saved(name, adjusted, item)
+			support.write(folder .. "/" .. name, dkjson.encode({ listings = { {
+				item = item or "Rarity: Rare\nDoom Loop\nSapphire Ring", seller = "Someone",
+				price = { amount = 1, currency = "divine" }, adjusted = adjusted,
+				url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
+			} } }))
+			return folder .. "/" .. name
+		end
+		support.write(folder .. "/text", "Waiting 3 s")
+		local cases = {
+			{ folder .. "/none", 1, "result_unreadable" },
+			{ folder .. "/text", 1, "invalid_result" },
+			{ saved("one"), 2, "listing_not_found" },
+			{ saved("wrong field", { quality = 20 }), 1, "invalid_result" },
+			{ saved("no socket", { runes = { before = {}, after = { "Greater Body Rune" } } }), 1, "invalid_result" },
+			{ saved("no anoint", { anoint = { "Pure Energy" } }), 1, "invalid_result" },
+			{ saved("no base", nil, "Rarity: Rare\nDoom Loop\nStrange Hoop"), 1, "invalid_result" },
+		}
+		local results = run_cases(tablex.imap(function(case)
+			return { { { slot = "Ring 2", empty = true },
+				{ slot = "Ring 1", listing = { result = case[1], position = case[2] } } } }
+		end, cases))
+		for index, case in ipairs(cases) do
+			local err = support.error_of(results[index])
+			assert.are.equal(case[3], err.code, case[1])
+			assert.is_truthy(err.message:find("changes[1].listing", 1, true), err.message)
+		end
+	end)
+end)
+
+describe("the request of pob-agent simulate", function()
+	-- Each case has the second change of a request, or all of them, and a part of the message.
+	local function assert_refused(cases)
+		local results = run_cases(tablex.imap(function(case)
+			return { case.changes or { { slot = "Ring 2", empty = true }, case[1] } }
+		end, cases))
+		for index, case in ipairs(cases) do
+			local err = support.error_of(results[index])
+			assert.are.equal("invalid_request", err.code, err.message)
+			assert.is_truthy(err.message:find(case[2], 1, true), err.message)
+		end
+	end
+
+	it("is refused when a field is unknown, missing or wrong", function()
+		assert_refused({
+			{ changes = {}, [2] = "'changes' must have at least one change" },
+			{ { slot = "Ring 1", itme = ring }, "unknown field 'changes[1].itme'" },
+			{ { item = ring }, "missing field 'changes[1].slot'" },
+			{ { slot = "Ring 1" }, "'changes[1]' changes nothing" },
+			{ { slot = "Ring 1", item = 3 }, "'changes[1].item'" },
+			{ { slot = "Ring 1", empty = false }, "'changes[1].empty' must be true" },
+			{ { slot = "Ring 1", empty = true, item = ring }, "'changes[1].empty' goes only with 'slot'" },
+			{ { slot = "Ring 1", item = ring, listing = { result = "x", position = 1 } }, "both 'item' and 'listing'" },
+			{ { slot = "Ring 1", listing = { result = "x", position = 0 } }, "'changes[1].listing.position'" },
+			{ { slot = "Helmet", quality = 1.5 }, "'changes[1].quality'" },
+			{ { slot = "Helmet", addMods = {} }, "'changes[1].addMods'" },
+			{ { slot = "Helmet", removeMods = { "" } }, "'changes[1].removeMods[0]'" },
+		})
+	end)
+
+	it("is refused when the slot or the item is not one that PoB takes", function()
+		assert_refused({
+			{ { slot = "Hat", item = helmet }, "'changes[1].slot' 'Hat'" },
+			{ { slot = "Hat", item = helmet }, "Helmet, Body Armour" },
+			-- Not allocated in the tree.
+			{ { slot = "Jewel 2491", item = jewel }, "'changes[1].slot' 'Jewel 2491'" },
+			{ { slot = "Ring 1", item = "Rarity: Rare\nDoom Loop\nStrange Hoop" }, "'changes[1].item'" },
+			{ { slot = "Ring 1", item = helmet }, "'changes[1].slot' 'Ring 1' does not take Doom Crown, Iron Crown" },
+			{ changes = { { slot = "Ring 1", item = helmet }, { slot = "Ring 1", item = ring } },
+				[2] = "'changes[0].slot' 'Ring 1' does not take" },
+			{ { slot = "Ring 2", quality = 20 }, "'changes[1].slot' 'Ring 2' has no item to change" },
+			{ { slot = "Ring 2", empty = true }, "'changes[1].slot' 'Ring 2' has no item to take out" },
+		})
+	end)
+
+	it("is refused when the item cannot have the change", function()
+		assert_refused({
+			{ { slot = "Helmet", runes = { "Greater Body Rune", "Storm" } }, "unknown rune 'Storm' in 'changes[1].runes[1]'" },
+			{ { slot = "Helmet", runes = { "Ancient Rune of Decay" } }, "'changes[1].runes[0]' does not fit" },
+			{ { slot = "Helmet", runes = tablex.new(9, "Greater Body Rune") }, "'changes[1].runes' has more runes" },
+			{ { slot = "Ring 1", runes = { "Greater Body Rune" } }, "changes[1].runes" },
+			{ { slot = "Ring 1", quality = 20 }, "'changes[1].quality' does not go with Sorrow Twirl" },
+			{ { slot = "Amulet", anoints = { "Pure Enemy" } }, "'Pure Enemy' in 'changes[1].anoints[0]'" },
+			{ { slot = "Amulet", anoints = { "Pure Energy", "Beef" } }, "'changes[1].anoints' does not go with" },
+			{ { slot = "Ring 1", anoints = { "Beef" } }, "it cannot be anointed" },
+			{ { slot = "Ring 1", addMods = { "+5 to Splendid Nonsense" } }, "'changes[1].addMods[0]'" },
+			{ { slot = "Ring 1", addMods = { "+5 to Strength", "Corrupted" } }, "'changes[1].addMods[1]'" },
+			{ { slot = "Ring 1", addMods = { "+5 to Strength\nMirrored" } }, "'changes[1].addMods[0]'" },
+			{ { slot = "Ring 1", removeMods = { "Strength" } }, "'changes[1].removeMods[0]' matches no mod" },
+			{ { slot = "Ring 1", removeMods = { "Resistance" } }, "'changes[1].removeMods[0]' matches more than one mod" },
+			-- That of the rune, which `runes` takes out.
+			{ { slot = "Helmet", removeMods = { "Lightning Resistance" } }, "matches no mod" },
+		})
+	end)
+
+	it("is needed, and the usage lists the command", function()
+		local usage = "pob-agent simulate <build> --request <file>"
+		for _, args in ipairs({ { "simulate", support.fixture }, { "simulate" }, { "unknown" } }) do
+			local result = support.run(args)
+			assert.are.equal(2, result.code)
+			local err = support.decode(result.stdout).error
+			assert.are.equal("usage", err.code)
+			assert.is_truthy(err.message:find(usage, 1, true), err.message)
+		end
+	end)
+
+	it("comes from the standard input too", function()
+		local request = support.read(request_file({ { slot = "Ring 1", empty = true } }))
+		local result = support.run({ "simulate", support.fixture, "--request", "-" }, { stdin = request })
+		assert.are.equal("Ring 1", trade_site.output_of(result).applied[1].slot)
+	end)
+end)

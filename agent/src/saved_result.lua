@@ -1,6 +1,7 @@
 -- Reads a listing back from a file with the output of `trade`. Anything may have written the
 -- file, so nothing in it is taken for granted.
 local file = require("pl.file")
+local checks = require("checks")
 local json = require("json")
 
 local saved_result = {}
@@ -42,8 +43,18 @@ local function read_listings(text)
 	return result.listings
 end
 
+-- What `trade` says that it changed in an item before judging it.
+local names = checks.list_of(checks.text)
+local adjusted_fields = checks.object_of({
+	anoint = names,
+	quality = checks.object_of({ before = checks.number, after = checks.whole(0) }, { "after" }),
+	runes = checks.object_of({ before = names, after = names }, { "after" }),
+	sockets = checks.object_of({ before = checks.number, after = checks.number }, {}),
+}, {})
+
 -- The listing at that position of the result in the file, counted from 1: its `name`,
--- `price`, `seller` and `url`. Or nil and the error.
+-- `price`, `seller` and `url`, the text of its `item` and what was `adjusted` in it, which only
+-- saved_result.item() checks. Or nil and the error.
 function saved_result.listing(source, position)
 	local text, read_err = file.read(source)
 	if not text then
@@ -66,7 +77,26 @@ function saved_result.listing(source, position)
 	elseif not is_trade_address(listing.url) then
 		return invalid("the 'url' of the listing is missing or not under " .. site)
 	end
-	return { name = name, price = listing.price, seller = listing.seller, url = listing.url }
+	return {
+		name = name, price = listing.price, seller = listing.seller, url = listing.url,
+		item = listing.item, adjusted = listing.adjusted,
+	}
+end
+
+-- An error for a listing whose item cannot be used, as nil and the error.
+saved_result.invalid = invalid
+
+-- The same listing, for its item to be equipped: `adjusted` is what `trade` prints, or absent.
+function saved_result.item(source, position)
+	local listing, listing_err = saved_result.listing(source, position)
+	if not listing then
+		return nil, listing_err
+	end
+	local message = listing.adjusted ~= nil and adjusted_fields(listing.adjusted, "adjusted")
+	if message then
+		return invalid(message)
+	end
+	return listing
 end
 
 return saved_result

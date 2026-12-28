@@ -135,11 +135,13 @@ function support.with_new_item(text, id, item)
 		'<Item id="' .. id .. '">\n' .. escaped .. '\n</Item>\n<Item id="1">')
 end
 
--- A copy of the fixture (or of the given text) with the item in the slot.
-function support.with_item(slot, item, text)
-	local changed = support.with_new_item(text or support.fixture_xml, 99, item)
+-- A copy of the fixture (or of the given text) with the item in the slot. A second item needs
+-- an `id` of its own.
+function support.with_item(slot, item, text, id)
+	local changed = support.with_new_item(text or support.fixture_xml, id or 99, item)
 	local count
-	changed, count = changed:gsub('itemId="%d+"( itemPbURL="" name="' .. slot .. '")', 'itemId="99"%1')
+	changed, count = changed:gsub('itemId="%d+"( itemPbURL="" name="' .. slot .. '")',
+		'itemId="' .. (id or 99) .. '"%1')
 	assert(count == 1, "no slot " .. slot .. " in the fixture")
 	return changed
 end
@@ -287,7 +289,7 @@ end
 -- Whether a run can use the PoB that warm.lua keeps loaded. Not when the test is about another
 -- executable or the standard input, nor when it asks for a `cold` run, one of the executable.
 local function can_be_warm(args, options)
-	return (args[1] == "stats" or args[1] == "trade") and not options.cold and not options.exe
+	return (args[1] == "stats" or args[1] == "trade" or args[1] == "simulate") and not options.cold and not options.exe
 		and not options.stdin and not options.stdin_open
 end
 

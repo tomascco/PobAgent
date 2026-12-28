@@ -13,6 +13,8 @@ local mods = require("mods")
 local recorder = require("recorder")
 local saved_result = require("saved_result")
 local session = require("session")
+local simulate_request = require("simulate_request")
+local simulation = require("simulation")
 local stats = require("stats")
 local trade_query = require("trade_query")
 local trade_request = require("trade_request")
@@ -34,6 +36,7 @@ local usage = {
 	stats = "pob-agent stats <build> [--check]",
 	mods = "pob-agent mods <text> [--category <category>]",
 	trade = "pob-agent trade <build> --request <file> [--query-only]",
+	simulate = "pob-agent simulate <build> --request <file>",
 	open = "pob-agent open <result> <position>",
 	login = "pob-agent login [--status]",
 }
@@ -42,7 +45,7 @@ local usage = {
 local login_timeout = 300
 
 local function usage_error(message, command)
-	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.open, usage.login }, " | ")
+	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.open, usage.login }, " | ")
 	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
 end
 
@@ -73,6 +76,7 @@ local function build_parser()
 	local trade = add_command(parser, "trade", "build")
 	trade:option("--request"):count(1):overwrite(false)
 	trade:flag("--query-only")
+	add_command(parser, "simulate", "build"):option("--request"):count(1):overwrite(false)
 	add_command(parser, "open", "result", "position")
 	add_command(parser, "login"):flag("--status")
 	return parser
@@ -80,7 +84,7 @@ end
 
 -- argparse takes "--" as the end of the options and "-" as a plain argument.
 -- Neither can stand for the command or for a build; `mods` takes both, to search
--- for a text that starts with a dash, and `trade` takes "-" as the request.
+-- for a text that starts with a dash, and `--request` takes "-".
 local function refused_dash(argv)
 	if argv[1] == "--" then
 		return "unknown command '--'"
@@ -276,6 +280,31 @@ local function run_trade(args, root)
 	return 0
 end
 
+local function run_simulate(args, root)
+	-- Before PoB starts, which changes the current folder: the request and the results that it
+	-- names are relative to it.
+	local request, request_err = simulate_request.load(args.request)
+	if not request then
+		return fail(request_err.code, request_err.message, 1)
+	end
+	local opened, open_err = open_build(args.build, root)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
+	end
+	local input = opened.input
+	local build, load_err = opened.pob.load(input.xml, input.name)
+	if not build then
+		return fail(load_err.code, load_err.message, 1)
+	end
+	local result, simulate_err = simulation.run(build, request.changes)
+	if not result then
+		return fail(simulate_err.code, simulate_err.message, 1)
+	end
+	result.build = { name = input.name }
+	write_json(result)
+	return 0
+end
+
 local function sign_in(root)
 	local sha2, sha2_err = loader.library(root, "sha2")
 	if not sha2 then
@@ -328,7 +357,14 @@ local function run_open(args)
 	return 0
 end
 
-local commands = { stats = run_stats, mods = run_mods, trade = run_trade, open = run_open, login = run_login }
+local commands = {
+	stats = run_stats,
+	mods = run_mods,
+	trade = run_trade,
+	simulate = run_simulate,
+	open = run_open,
+	login = run_login,
+}
 
 function cli.main(argv, root)
 	local refused = refused_dash(argv)

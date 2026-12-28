@@ -69,6 +69,27 @@ local function copy_anoint(item, equipped)
 	return passives
 end
 
+-- Gives the item exactly those anoints, by the names of the passive skills. Returns the message
+-- of what is wrong, if anything. The item has to be read again to count them.
+function adjustment.set_anoints(item, passives)
+	local limit = anoint_limit(item)
+	if #passives > limit then
+		return limit == 0 and "it cannot be anointed" or "it takes at most " .. limit
+	end
+	item.enchantModLines = tablex.filter(item.enchantModLines, function(mod_line)
+		return not anointed_passive(mod_line)
+	end)
+	for _, passive in ipairs(passives) do
+		table.insert(item.enchantModLines, { enchant = true, line = "Allocates " .. passive })
+	end
+end
+
+-- The passive skills that the anoints of the item allocate.
+function adjustment.anoints(item)
+	local _, passives = anoints_of(item)
+	return passives
+end
+
 -- Changes the item, given the one in its slot, if any. Returns what changed (`anoint` and
 -- `quality`), or nil when nothing did.
 function adjustment.apply(item, equipped)
