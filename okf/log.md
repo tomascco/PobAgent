@@ -21,6 +21,10 @@
 - `pob-agent open` abre no navegador um anúncio de uma busca salva, sem ninguém copiar o link
   ([CLI](design/cli-first.md)). O manual do `AGENTS.md` manda usá-lo na resposta. O
   `xdg-open` real respondeu sem erro; os testes usam um falso.
+- O texto dos anúncios do `pob-agent trade` leva as
+  [tags dos mods](pob/trade-pipeline.md#avaliação-dos-anúncios), e Pale Sovereign's Demand
+  passa a contar o item à venda. Conferido no site real: em 10 anéis com resistência a caos, a
+  avaliação ganhou o bônus que faltava. Os mods explícitos de um único continuam sem tags.
 
 # 2026-12-26
 

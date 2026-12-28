@@ -153,7 +153,8 @@ itens juntos numa cópia do build e rode `./pob-agent stats <cópia.xml>`: acres
 `<Items>` como `<Item id="novo">` com o texto do campo `item` (escape `&` e `<`) e aponte para
 ele o `itemId` do `<Slot>` no `ItemSet` ativo; joia vai em `<Sockets>`, como
 `<Socket nodeId="..." itemId="..."/>`. O campo `item` é o texto à venda: se há `adjusted`,
-aplique o anoint e a qualidade na cópia. A restrição vale para o conjunto: confira as
+aplique o anoint e a qualidade na cópia. Mantenha os `{tags:...}` das linhas: é por eles que
+joias como Pale Sovereign's Demand contam o item. A restrição vale para o conjunto: confira as
 resistências elementais nesse `stats`, porque dois itens que passam sozinhos podem quebrar o cap juntos.
 
 ### Bom senso

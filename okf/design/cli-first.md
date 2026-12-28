@@ -94,7 +94,7 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   preciso usar uma lista que o site cortou, e então podem faltar anúncios melhores
   ([peso mínimo](../pob/trade-pipeline.md#peso-mínimo)). `url` e `found` são da última busca
   que tem algum anúncio da saída, então `fetched` pode ser maior que `found`. Cada anúncio tem `item` (o texto do
-  item), `price` (`amount` e `currency`, como anunciado), `seller`, `url`, que
+  item, com as [tags dos mods](../pob/trade-pipeline.md#avaliação-dos-anúncios)), `price` (`amount` e `currency`, como anunciado), `seller`, `url`, que
   abre só esse anúncio ([como é montada](../pob/trade-pipeline.md#link-de-um-anúncio)), e a
   avaliação no build:
   - `gainPercent`: o ganho ponderado que a GUI mostra. Os anúncios saem do maior para o
