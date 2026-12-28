@@ -163,7 +163,7 @@ local function run(build, slot_name, request, mod_files)
 		return checks.invalid("'slot' '" .. slot_name
 			.. "' has no item, so there is no base to measure the mods on")
 	end
-	local judge = calculation.new_judge(build, stat_weights)
+	local judge = calculation.new_judge(build, stat_weights, nil, request.includeRunicWard)
 	local function gain_of(changed)
 		return judge.score({ repSlotName = slot_name, repItem = changed }).gain
 	end
@@ -176,7 +176,8 @@ end
 
 -- Measures the mods on the item in the slot for the request, from weights_request.load(). Returns
 -- the slot, the `gains` of those that can roll on its base and the losses of its own (`equipped`).
--- Or returns nil and the error. `mod_files` holds PoB's data files named in weights.files.
+-- Or returns nil and the error. Runic Ward is worth nothing, as in `trade`, unless the request
+-- includes it. `mod_files` holds PoB's data files named in weights.files.
 function weights.run(build, slot_name, request, mod_files)
 	local ok, result, err = pcall(run, build, slot_name, request, mod_files)
 	if not ok then

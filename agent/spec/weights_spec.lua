@@ -206,6 +206,26 @@ describe("pob-agent weights", function()
 		assert.are.same({ text = "+5 to Splendid Nonsense", lossPercent = 0 }, output.equipped[2])
 	end)
 
+	it("counts Runic Ward only when the request includes it, and then as `simulate` does", function()
+		local ward = "+35 to maximum Runic Ward"
+		local ring = "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0\n+30% to Fire Resistance\n" .. ward
+		local build = support.build_file(support.with_item("Ring 1", ring))
+		local ward_weight = { { stat = "Ward", weightMult = 1 } }
+		local losses = tablex.imap(function(output)
+			return output.equipped[tablex.find(texts_of(output.equipped), ward)].lossPercent
+		end, weights_all({
+			{ "Ring 1", build = build },
+			{ "Ring 1", build = build, fields = { includeRunicWard = true } },
+			{ "Ring 1", build = build, fields = { includeRunicWard = true, statWeights = ward_weight } },
+		}))
+		local simulated = simulate_all("Ring 1", { { removeMods = { ward } } }, build)[1]
+		assert.are.equal(0, losses[1])
+		assert.is_true(losses[2] > 0)
+		support.assert_near(-default_gain(simulated), losses[2])
+		-- The ring has all the Runic Ward of the build.
+		support.assert_near(100, losses[3])
+	end)
+
 	it("refuses a slot that is empty or unknown and a request that is wrong", function()
 		local empty = support.build_file(support.replace(support.fixture_xml, '<Slot itemId="18"', '<Slot itemId="0"'))
 		local cases = {
@@ -215,6 +235,10 @@ describe("pob-agent weights", function()
 			{ { "Ring 1", fields = '{"limit": 0}' }, "limit" },
 			{ { "Ring 1", fields = '{"statWeights": [{"stat": "Spam", "weightMult": 1}]}' }, "Spam" },
 			{ { "Ring 1", fields = '{"slot": "Ring 1"}' }, "slot" },
+			{ { "Ring 1", fields = '{"includeRunicWard": 1}' }, "'includeRunicWard' must be true or false" },
+			-- Without Runic Ward, every mod would be worth nothing by this weight.
+			{ { "Ring 1", fields = '{"statWeights": [{"stat": "Life", "weightMult": 1}, {"stat": "Ward", "weightMult": 1}]}' },
+				"'statWeights[1].stat' is 'Ward', which needs 'includeRunicWard': true" },
 		}
 		local results = run_cases(tablex.imap(function(case) return case[1] end, cases))
 		for index, case in ipairs(cases) do
