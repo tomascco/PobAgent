@@ -39,6 +39,9 @@
   `AGENTS.md` passa a usá-lo no lugar das cópias do build à mão. Conferido no `curses`: 10
   anúncios de buscas reais deram o mesmo que o `trade`, e 4 pares de itens e 7 slots vazios, o
   mesmo que o `stats` numa cópia.
+- O `simulate` muda também as gemas do build: nível, qualidade, ligada ou não. Conferido no
+  `curses`: desligar cada uma das 25 gemas próprias e mudar nível e qualidade de 5 deu o mesmo
+  que o `stats` numa cópia.
 
 # 2026-12-26
 
