@@ -34,7 +34,7 @@ local function replaced_warning(item)
 	local current = adjustment.anoints(item)
 	if #current > 0 and adjustment.anoint_limit(item) > 1 then
 		return item.name .. " can have more than one anoint, but each one is ranked alone, in place of all that it has: "
-			.. table.concat(current, ", ") .. ". `simulate` takes several in 'anoints'"
+			.. table.concat(current, ", ") .. ". The gains are lower than beside these; `simulate` takes several in 'anoints'"
 	end
 end
 
@@ -58,7 +58,8 @@ local function target_item(build, slot, request, warnings)
 	else
 		item = equipped
 	end
-	if (request.item or request.listing) and not items_tab:IsItemValidForSlot(item, slot.slotName) then
+	local is_new = request.item or request.listing
+	if is_new and not items_tab:IsItemValidForSlot(item, slot.slotName) then
 		return invalid("'slot' '" .. slot.slotName .. "' does not take " .. item.name)
 	end
 	if adjustment.anoint_limit(item) == 0 then
@@ -69,7 +70,6 @@ local function target_item(build, slot, request, warnings)
 		table.insert(warnings, item.name .. " is " .. lock
 			.. ": the game does not allow it, so it cannot be changed")
 	end
-	local is_new = request.item or request.listing
 	local unread = is_new and items.unread_warning(item, request.item and "item" or "listing")
 	if unread then
 		table.insert(warnings, unread)

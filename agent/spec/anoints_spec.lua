@@ -14,6 +14,17 @@ local function request_file(fields)
 	return target
 end
 
+-- A saved output of `trade` with only a listing of the item, and what was adjusted in it, if anything.
+local function listing_file(item, adjusted)
+	local target = support.temp_dir(support.on_cleanup) .. "/result.json"
+	support.write(target, dkjson.encode({ listings = { {
+		item = item, seller = "Someone", price = { amount = 1, currency = "divine" },
+		url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
+		adjusted = adjusted,
+	} } }))
+	return target
+end
+
 local function run_cases(cases)
 	return support.run_all(tablex.imap(function(case)
 		local args = { "anoints", case.build or support.fixture }
@@ -132,12 +143,7 @@ describe("pob-agent anoints", function()
 		local by_item = anoints({ item = amulet, limit = 3 })
 		assert.are.equal(3, #by_item.anoints)
 		assert.is_nil(by_item.warnings)
-		local folder = support.temp_dir(support.on_cleanup)
-		local result = folder .. "/result.json"
-		support.write(result, dkjson.encode({ listings = { {
-			item = amulet, seller = "Someone", price = { amount = 1, currency = "divine" },
-			url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
-		} } }))
+		local result = listing_file(amulet)
 		local by_listing = anoints({ listing = { result = result, position = 1 }, limit = 3 })
 		for index, entry in ipairs(by_item.anoints) do
 			local in_listing = by_listing.anoints[index]
@@ -162,11 +168,7 @@ describe("pob-agent anoints", function()
 
 	it("warns of the lines of a new item that PoB does not understand", function()
 		local amulet = "Rarity: Rare\nDoom Loop\nAmber Amulet\nImplicits: 0\n+100 to maximum Life\n+5 to Splendid Nonsense"
-		local result = support.temp_dir(support.on_cleanup) .. "/result.json"
-		support.write(result, dkjson.encode({ listings = { {
-			item = amulet, seller = "Someone", price = { amount = 1, currency = "divine" },
-			url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
-		} } }))
+		local result = listing_file(amulet)
 		local outputs = anoints_all({
 			{ fields = { item = amulet, limit = 1 } },
 			{ fields = { listing = { result = result, position = 1 }, limit = 1 } },
@@ -191,7 +193,8 @@ describe("pob-agent anoints", function()
 		})
 		local function warning_of(names)
 			return { "Strugglescream, Stellar Amulet can have more than one anoint, but each one is ranked alone, "
-				.. "in place of all that it has: " .. names .. ". `simulate` takes several in 'anoints'" }
+				.. "in place of all that it has: " .. names .. ". The gains are lower than beside these; "
+				.. "`simulate` takes several in 'anoints'" }
 		end
 		assert.are.same(warning_of("Beef, Pure Energy"), outputs[1].warnings)
 		assert.are.same(warning_of("Beef"), outputs[2].warnings)
@@ -208,18 +211,8 @@ describe("pob-agent anoints", function()
 		local adjusted_helmet = "Rarity: Rare\nDoom Crown\nIron Crown\nQuality: 20\nSockets: S\n"
 			.. "Rune: Greater Body Rune\nImplicits: 0\n"
 			.. "This item can be anointed by Cassia\n+70 to maximum Life"
-		local folder = support.temp_dir(support.on_cleanup)
-		local function listing_file(name, adjusted)
-			local result = folder .. "/" .. name .. ".json"
-			support.write(result, dkjson.encode({ listings = { {
-				item = helmet, seller = "Someone", price = { amount = 1, currency = "divine" },
-				url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
-				adjusted = adjusted,
-			} } }))
-			return result
-		end
-		local raw = listing_file("raw")
-		local adjusted = listing_file("adjusted", {
+		local raw = listing_file(helmet)
+		local adjusted = listing_file(helmet, {
 			quality = { before = 0, after = 20 },
 			runes = { before = {}, after = { "Greater Body Rune" } },
 		})
