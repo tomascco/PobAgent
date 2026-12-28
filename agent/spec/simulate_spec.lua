@@ -191,11 +191,17 @@ describe("pob-agent simulate", function()
 		assert.is_nil(outputs[2].warnings)
 	end)
 
-	it("equips an item without the line that PoB does not understand when the change takes it out", function()
-		local output = simulate({ { slot = "Ring 1", item = ring .. "\n+5 to Splendid Nonsense",
-			removeMods = { "Splendid Nonsense" } } })
-		assert_same_as_stats(support.fixture_xml, { with_item("Ring 1", ring) }, { output })
-		assert.is_nil(output.warnings)
+	it("warns of the line of a new item that PoB does not understand, unless the change takes it out", function()
+		local odd_ring = ring .. "\n+5 to Splendid Nonsense"
+		local outputs = simulate_all({
+			{ { { slot = "Ring 1", item = odd_ring } } },
+			{ { { slot = "Ring 1", item = odd_ring, removeMods = { "Splendid Nonsense" } } } },
+		})
+		local expected = with_item("Ring 1", ring)
+		assert_same_as_stats(support.fixture_xml, { expected, expected }, outputs)
+		assert.are.same({ "PoB does not understand, and does not count, these lines of Doom Loop, Sapphire Ring in "
+			.. "'changes[0].item': +5 to Splendid Nonsense" }, outputs[1].warnings)
+		assert.is_nil(outputs[2].warnings)
 	end)
 
 	it("keeps the skills that the changed item grants, with their supports", function()
@@ -277,17 +283,16 @@ describe("a charm in pob-agent simulate", function()
 		}, output.warnings)
 	end)
 
-	it("cannot be changed when the new belt has no slot for it", function()
+	it("is told not to count when it is changed and the new belt has no slot for it", function()
 		local build, bare_belt = build_with_charms()
-		local results = run_cases({
+		local outputs = simulate_all({
 			{ { { slot = "Charm 2", quality = 20 }, { slot = "Belt", item = bare_belt } }, build = build },
 			{ { { slot = "Charm 2", quality = 20 } }, build = build },
 		})
-		local err = support.error_of(results[1])
-		assert.are.equal("invalid_request", err.code)
-		assert.are.equal("'changes[0].slot' 'Charm 2' does not take Sunny Thawing Charm of the Copious "
-			.. "with all the changes made: 'Charm 2' is over the limit of charms in use, 1", err.message)
-		assert.is_nil(trade_site.output_of(results[2]).warnings)
+		assert.are.same({
+			"Sunny Thawing Charm of the Copious does not count: 'Charm 2' is over the limit of charms in use, 1",
+		}, outputs[1].warnings)
+		assert.is_nil(outputs[2].warnings)
 	end)
 
 	it("is told not to count in a slot that is not active or that the belt does not have", function()
@@ -332,13 +337,12 @@ describe("a jewel over its limit in pob-agent simulate", function()
 		assert.is_nil(outputs[4].warnings)
 	end)
 
-	it("cannot be changed when a new one takes its place", function()
-		local err = support.error_of(run_cases({ { {
+	it("is told not to count when it is changed and a new one takes its place", function()
+		local output = simulate({
 			{ slot = "Jewel 61419", addMods = { "+10 to maximum Life" } }, { slot = "Jewel 32763", item = limited },
-		}, build = build_file(with_jewel("61419", limited)) } })[1])
-		assert.are.equal("invalid_request", err.code)
-		assert.are.equal("'changes[0].slot' 'Jewel 61419' does not take The Adorned, Diamond with all the changes made: "
-			.. "'Jewel 61419' is over the limit of such jewels, 1", err.message)
+		}, build_file(with_jewel("61419", limited)))
+		assert.are.same({ "The Adorned, Diamond does not count: 'Jewel 61419' is over the limit of such jewels, 1" },
+			output.warnings)
 	end)
 end)
 
@@ -418,8 +422,6 @@ describe("a listing in pob-agent simulate", function()
 			{ saved("wrong field", { quality = 20 }), 1, "invalid_result" },
 			{ saved("no socket", { runes = { before = {}, after = { "Greater Body Rune" } } }), 1, "invalid_result" },
 			{ saved("no anoint", { anoint = { "Pure Energy" } }), 1, "invalid_result" },
-			{ saved("unknown line", nil, "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0\n+5 to Splendid Nonsense"),
-				1, "invalid_request" },
 			{ saved("no base", nil, "Rarity: Rare\nDoom Loop\nStrange Hoop"), 1, "invalid_result" },
 		}
 		local results = run_cases(tablex.imap(function(case)
@@ -476,8 +478,6 @@ describe("the request of pob-agent simulate", function()
 				[2] = "'changes[0].slot' 'Ring 1' does not take" },
 			{ { slot = "Ring 2", quality = 20 }, "'changes[1].slot' 'Ring 2' has no item to change" },
 			{ { slot = "Ring 2", empty = true }, "'changes[1].slot' 'Ring 2' has no item to take out" },
-			{ { slot = "Ring 1", item = ring .. "\n+5 to Splendid Nonsense" },
-				"PoB does not understand these lines of Doom Loop, Sapphire Ring in 'changes[1].item'" },
 		})
 	end)
 

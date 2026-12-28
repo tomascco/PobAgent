@@ -109,7 +109,7 @@ end
 -- - `change`, that of the request, and `place`, where the request has it;
 -- - `entry`, what `applied` tells of the change;
 -- - `outcomes`, by slot, what the changes so far left in it. After one that put an item there or
---   took it out, `is_new` is true. Unless the slot was left empty, `item` is the name of the item
+--   took it out, `is_replaced` is true. Unless the slot was left empty, `item` is the name of the item
 --   and `place` that of the change that put it there or, when it is not new, of the first that
 --   edited it.
 
@@ -157,13 +157,8 @@ local function change_mods(step, item)
 	return items.reread(item)
 end
 
--- The fields that say which item goes in which slot. The others edit the item.
-local fields_of_the_item = { "slot", "item", "listing" }
-
 local function has_edits(change)
-	return tablex.find_if(tablex.keys(change), function(field)
-		return not tablex.find(fields_of_the_item, field)
-	end) ~= nil
+	return (change.addMods or change.removeMods or change.quality or change.anoints or change.runes) ~= nil
 end
 
 -- Edits the item as the change says, and writes in the entry the lines of the mods. Returns the
@@ -235,7 +230,7 @@ end
 -- Whether what a change equipped in the slot, if any did, fits there. Or nil and the error.
 local function check_fit(items_tab, outcomes, slot)
 	local outcome = outcomes[slot.slotName]
-	if outcome and outcome.item and outcome.is_new
+	if outcome and outcome.item and outcome.is_replaced
 		and not (slot.shown() and items_tab:IsItemValidForSlot(items_tab.items[slot.selItemId], slot.slotName)) then
 		return misfit(outcome, slot, "")
 	end
@@ -266,7 +261,7 @@ local function apply(step)
 		end
 		entry.replaced = worn.name
 		wear(build, slot, nil)
-		outcomes[slot.slotName] = { is_new = true }
+		outcomes[slot.slotName] = { is_replaced = true }
 		return slot
 	end
 
@@ -287,12 +282,11 @@ local function apply(step)
 		item = edited
 	end
 	if new_item then
-		-- After the edits, which can take them out.
+		-- Not an error, since many real items have such lines. After the edits, which can take them out.
 		local unread = items.unread_lines(item)
 		if #unread > 0 then
-			return invalid("PoB does not understand these lines of " .. item.name .. " in '" .. place
-				.. (change.item and ".item" or ".listing") .. "', which 'removeMods' can take out: "
-				.. table.concat(unread, " | "))
+			table.insert(step.warnings, "PoB does not understand, and does not count, these lines of " .. item.name
+				.. " in '" .. place .. (change.item and ".item" or ".listing") .. "': " .. table.concat(unread, " | "))
 		end
 		entry.replaced = worn and worn.name
 	end
@@ -303,7 +297,7 @@ local function apply(step)
 	add_differences(entry, before, details_of(item))
 	wear(build, slot, item)
 	if new_item or not outcomes[slot.slotName] then
-		outcomes[slot.slotName] = { place = place, item = item.name, is_new = new_item ~= nil }
+		outcomes[slot.slotName] = { place = place, item = item.name, is_replaced = new_item ~= nil }
 	end
 	return slot
 end
@@ -386,7 +380,7 @@ end
 local function warn_of_misfits(items_tab, used, outcomes, warnings)
 	for _, before in ipairs(used) do
 		local slot, outcome = before.slot, outcomes[before.slot.slotName]
-		if not (outcome and outcome.is_new) then
+		if not (outcome and outcome.is_replaced) then
 			if is_out(items_tab, slot) then
 				table.insert(warnings, before.item.name .. " no longer counts: with the changes it does not fit in '"
 					.. slot.slotName .. "'")
@@ -423,19 +417,14 @@ local function simulate(build, changes)
 	end
 
 	recalculate(build)
-	local idle = idle_items(build)
 	for _, slot in ipairs(changed) do
-		local name, outcome = slot.slotName, outcomes[slot.slotName]
-		-- An item that was only edited and counted before is idle because of another change.
-		local is_lost = idle[name] and not idle_before[name] and not outcome.is_new
+		local outcome = outcomes[slot.slotName]
 		if outcome.item and is_out(items_tab, slot) then
 			return misfit(outcome, slot, " with all the changes made")
-		elseif outcome.item and is_lost then
-			return misfit(outcome, slot, " with all the changes made: " .. idle[name])
 		end
 	end
 	warn_of_misfits(items_tab, used, outcomes, warnings)
-	warn_of_idle_items(items_tab, outcomes, idle_before, idle, warnings)
+	warn_of_idle_items(items_tab, outcomes, idle_before, idle_items(build), warnings)
 	return {
 		changes = stats.changes(before, stats.from_build(build)),
 		unmet = requirements.unmet(output_before, build.calcsTab.mainOutput),
