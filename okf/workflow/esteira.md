@@ -22,6 +22,16 @@ resource: ~/trabalho/control-plane/.okf/pipeline/dev-pipeline.md
   `--ignore-lua`, porque o `busted` não consegue se reabrir pelo `lua` do `.busted` a
   partir de um `luajit -e`; e a pasta atual sai do `package.path`, senão um `busted/`
   no repositório substitui o runner e o guardrail passa sem rodar nenhum teste.
+- **Testes em paralelo**: o `10-tests` divide a suíte em partes, até 8 ao mesmo tempo, e um só
+  processo com o PoB carregado (`agent/spec/warm.lua`) atende todas. Cada execução da
+  ferramenta é um `fork` dele, então nenhuma vê o que a outra fez.
+  - Continuam no executável real os testes sobre a partida, a entrada padrão ou um PoB
+    alterado, e todo o `stats_spec`. O `warm_spec` compara os dois jeitos.
+  - O guardrail falha se as partes não virem os mesmos testes ou se algum não rodar
+    (`.pipeline/shard.lua`).
+  - Um processo só, e não um por parte, por causa da memória: a run tem 4 GB, e seis deles já
+    passavam disso.
+  - Medido em 2026-12-27, com um jogo aberto: de 580 s para uns 105 s.
 - Os guardrails vêm da `main`, mas rodam sobre os arquivos da branch do ticket, com o
   `.busted` e o `.luacheckrc` dela. Corrigir um desses dois na `main` só chega a um
   ticket em andamento depois de um rebase.

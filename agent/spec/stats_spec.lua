@@ -2,6 +2,11 @@ local support = require("support")
 local tablex = require("pl.tablex")
 local decode = support.decode
 
+-- These tests are about the executable itself.
+local function run(args, options)
+	return support.run(args, tablex.merge(options or {}, { cold = true }, true))
+end
+
 -- The GUI saves each stat as Lua's tostring of the value (14 significant
 -- digits); the tool prints full precision, so a value matches the saved one
 -- when it gives the same text.
@@ -11,7 +16,7 @@ local saved = support.fixture_stats
 local cached
 local function main_run()
 	if not cached then
-		local result = support.run({ "stats", support.fixture })
+		local result = run({ "stats", support.fixture })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		cached = { result = result, output = decode(result.stdout) }
 	end
@@ -77,7 +82,7 @@ describe("pob-agent stats", function()
 		local path = dir .. "/stripped build.xml"
 		support.write(path, fixture_xml:gsub("%s*<PlayerStat[^>]*/>", ""))
 
-		local result = support.run({ "stats", path })
+		local result = run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.are.equal("stripped build", output.build.name)
@@ -90,7 +95,7 @@ describe("pob-agent stats", function()
 		local path = dir .. "/full dps.xml"
 		support.write(path, support.with_full_dps())
 
-		local result = support.run({ "stats", path })
+		local result = run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.is_not_nil(output.fullDpsSkills)
@@ -104,7 +109,7 @@ describe("pob-agent stats", function()
 		local path = dir .. "/minion.xml"
 		support.write(path, support.with_minion())
 
-		local result = support.run({ "stats", path })
+		local result = run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.are.equal("Raise Zombie", output.build.mainSkill)
@@ -118,7 +123,7 @@ describe("pob-agent stats", function()
 		local path = dir .. "/immortal.xml"
 		support.write(path, support.with_custom_mod("100% reduced Damage taken"))
 
-		local result = support.run({ "stats", path })
+		local result = run({ "stats", path })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		local output = decode(result.stdout)
 		assert.are.equal("inf", output.stats.TotalEHP)
@@ -132,7 +137,7 @@ describe("pob-agent stats", function()
 		support.shell("ln", "-s", support.root .. "/pob/src", dir .. "/pob/src")
 		support.shell("ln", "-s", support.root .. "/pob/runtime/lua", dir .. "/pob/runtime/lua")
 
-		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = exe })
+		local result = run({ "stats", support.fixture }, { cwd = dir, exe = exe })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		assert.are.equal(2523, decode(result.stdout).stats.Life)
 	end)
@@ -142,7 +147,7 @@ describe("pob-agent stats", function()
 		support.write(dir .. "/dkjson.lua", "error('loaded from the current folder')\n")
 		support.write(dir .. "/lfs.lua", "error('loaded from the current folder')\n")
 
-		local result = support.run({ "stats", support.fixture }, { cwd = dir })
+		local result = run({ "stats", support.fixture }, { cwd = dir })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 	end)
 
@@ -150,7 +155,7 @@ describe("pob-agent stats", function()
 		local bin = support.temp_dir(finally)
 		support.shell("ln", "-s", support.exe, bin .. "/pob-agent")
 
-		local result = support.run({ "stats", support.fixture }, {
+		local result = run({ "stats", support.fixture }, {
 			cwd = bin,
 			exe = "pob-agent",
 			env = { PATH = bin .. ":" .. os.getenv("PATH") },
@@ -185,7 +190,7 @@ describe("pob-agent stats", function()
 		support.write(src .. "/Settings.xml", "<Wrong/>")
 		support.shell("chmod", "-R", "a-w", dir .. "/pob")
 
-		local result = support.run({ "stats", support.fixture }, { cwd = dir, exe = exe })
+		local result = run({ "stats", support.fixture }, { cwd = dir, exe = exe })
 		assert.are.equal(0, result.code, result.stdout .. result.stderr)
 		assert.are.equal(2523, decode(result.stdout).stats.Life)
 		assert.is_nil(result.stderr:match("Settings%.xml"))
@@ -198,13 +203,13 @@ describe("pob-agent stats", function()
 		local name = "my build.xml"
 		support.copy(support.fixture, dir .. "/" .. name)
 
-		local relative = support.run({ "stats", name }, { cwd = dir })
+		local relative = run({ "stats", name }, { cwd = dir })
 		assert.are.equal(0, relative.code, relative.stdout .. relative.stderr)
 		local output = decode(relative.stdout)
 		assert.are.equal("my build", output.build.name)
 		assert.are.equal(2523, output.stats.Life)
 
-		local absolute = support.run({ "stats", dir .. "/" .. name })
+		local absolute = run({ "stats", dir .. "/" .. name })
 		assert.are.equal(0, absolute.code, absolute.stdout .. absolute.stderr)
 		assert.are.equal("my build", decode(absolute.stdout).build.name)
 	end)

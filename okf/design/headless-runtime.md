@@ -118,3 +118,13 @@ O boot carrega ~40 módulos de dados, o `ModCache.lua` (1,7 MB) e a árvore pass
 via `loadstring`. Cada recálculo roda `buildOutput` duas vezes (MAIN e CALCS), mais
 uma para a calculadora de what-if. Medido em
 2026-12-19: boot de ~1,5 s e ~0,25 s para carregar um build.
+
+2026-12-27: no primeiro quadro, o PoB montava os 507 itens únicos e os raros das listas dele,
+mais de um terço do tempo de um `stats`. O loader monta cada único só quando o PoB o procura
+pelo nome, o que ele faz para saber o nível exigido por um único equipado, e nunca os raros, que
+só o navegador de itens da GUI usa. Os 507 saem iguais aos da lista completa. O `stats` passou
+de 1,9 s para 1,1 s de CPU.
+
+Manter o PoB aberto entre os comandos do dono foi avaliado e adiado: pouparia cerca de 1 s por
+comando, contra o trabalho de cuidar de um processo que fica no ar, com código antigo depois
+de um merge. Volta à mesa com um servidor MCP ou com um limitador de pedidos comum a todos.

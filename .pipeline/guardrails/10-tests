@@ -1,12 +1,67 @@
 #!/usr/bin/env bash
 # The busted suite under agent/spec, offline: trade2 answers come from fixtures.
+# Nearly every test starts the tool, which loads PoB, so the suite is split in shards that run
+# at the same time. Arguments go to busted, such as a spec file or `--filter <text>`.
 # lua51-busted ships no `busted` on PATH, only the modules: run its runner on LuaJIT.
 # - The current folder leaves package.path first, so that no file of the repository
 #   can stand in for the installed busted.
 # - --ignore-lua: this is LuaJIT already, and busted cannot start itself again under
 #   the `lua` of .busted from a `luajit -e`, which has no script.
 set -euo pipefail
-exec luajit -e '
-  package.path = package.path:gsub("^%./%?%.lua;", "")
-  arg = { [0] = "busted", "--ignore-lua" }
-  require("busted.runner")({ standalone = false })'
+
+# A run of the tool takes 0.2 to 0.5 GB, and a run of the pipeline has 4 GB in all.
+workers=$(nproc)
+((workers <= 8)) || workers=8
+# More shards than workers, so that a shard of slow tests does not leave the others idle.
+shards=$((workers * 4))
+# A test that starts several runs of the tool does it one at a time: the others are the
+# parallel ones.
+export POB_AGENT_SPEC_RUNS=1
+
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+# One process with PoB loaded serves all the shards. It ends when nobody has the pipe open.
+export POB_AGENT_SPEC_WARM=$out/warm
+mkfifo "$POB_AGENT_SPEC_WARM"
+exec 3<>"$POB_AGENT_SPEC_WARM"
+luajit agent/spec/warm.lua "$PWD" <"$POB_AGENT_SPEC_WARM" >"$POB_AGENT_SPEC_WARM.log" 2>&1 3>&- &
+
+run_shard() {
+  local index=$1 shards=$2 out=$3
+  shift 3
+  luajit -e '
+    package.path = package.path:gsub("^%./%?%.lua;", "")
+    arg = { [0] = "busted", "--ignore-lua", unpack(arg) }
+    require("busted.runner")({ standalone = false })' \
+    - --helper .pipeline/shard.lua -Xhelper "$index" -Xhelper "$shards" -Xhelper "$out/$index.names" \
+    "$@" </dev/null >"$out/$index.log" 2>&1 || touch "$out/$index.failed"
+}
+export -f run_shard
+
+seq "$shards" | xargs -P "$workers" -I '{}' bash -c 'run_shard "$@"' _ '{}' "$shards" "$out" "$@" 3>&-
+exec 3>&-
+
+failed=0
+for ((index = 1; index <= shards; index++)); do
+  if [[ -e $out/$index.failed ]]; then
+    failed=1
+    cat "$out/$index.log"
+  elif ! cmp -s "$out/1.names" "$out/$index.names"; then
+    failed=1
+    echo "shard $index did not see the same tests as shard 1, so some may not have run"
+  fi
+done
+
+# The last line of each log is like `12 successes / 0 failures / 0 errors / 0 pending : 9.8 seconds`.
+total=$(wc -l <"$out/1.names")
+read -r successes failures errors pending < <(
+  cat "$out"/*.log | awk '
+    / success(es)? \/ .* pending : / { s += $1; f += $4; e += $7; p += $10 }
+    END { print s + 0, f + 0, e + 0, p + 0 }')
+echo "$successes successes / $failures failures / $errors errors / $pending pending, of $total tests in ${SECONDS}s"
+if ((total == 0 || successes + failures + errors + pending < total)); then
+  failed=1
+  echo "not every test ran"
+fi
+exit "$failed"
