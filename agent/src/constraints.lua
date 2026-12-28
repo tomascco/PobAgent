@@ -57,9 +57,8 @@ local modes = {
 	}),
 }
 
--- The modes that a request's `constraints` takes in the request.
-constraints.modes = { "strict", "cap", "aggregate" }
-constraints.check = checks.one_of(constraints.modes)
+-- The check of the `constraints` field of a request, which names one of the modes.
+constraints.check = checks.one_of({ "strict", "cap", "aggregate" })
 
 -- How far the listing is from being kept in the mode, one of those `constraints` takes in the
 -- request: 0 when it is kept.

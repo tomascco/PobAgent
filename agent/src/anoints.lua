@@ -18,8 +18,7 @@ local invalid = checks.invalid
 local function candidates_of(build)
 	local candidates = {}
 	for _, node in pairs(build.spec.tree.notableMap) do
-		local allocated = build.spec.allocNodes[node.id]
-		if node.recipe and #node.recipe > 0 and (not allocated or allocated.isGrantedPassive) then
+		if node.recipe and #node.recipe > 0 and not build.spec.allocNodes[node.id] then
 			candidates[#candidates + 1] = node
 		end
 	end
@@ -27,6 +26,16 @@ local function candidates_of(build)
 		return a.dn < b.dn
 	end)
 	return candidates
+end
+
+-- The warning that the gains leave out the anoints of an item that can have several, since each
+-- candidate takes the place of all of them. Or nil when it has none or takes only one.
+local function replaced_warning(item)
+	local current = adjustment.anoints(item)
+	if #current > 0 and adjustment.anoint_limit(item) > 1 then
+		return item.name .. " can have more than one anoint, but each one is ranked alone, in place of all that it has: "
+			.. table.concat(current, ", ") .. ". `simulate` takes several in 'anoints'"
+	end
 end
 
 -- The item of the request, or the one in the slot, that the anoints apply to; and the warnings.
@@ -59,6 +68,15 @@ local function target_item(build, slot, request, warnings)
 	if lock then
 		table.insert(warnings, item.name .. " is " .. lock
 			.. ": the game does not allow it, so it cannot be changed")
+	end
+	local is_new = request.item or request.listing
+	local unread = is_new and items.unread_warning(item, request.item and "item" or "listing")
+	if unread then
+		table.insert(warnings, unread)
+	end
+	local replaced = replaced_warning(item)
+	if replaced then
+		table.insert(warnings, replaced)
 	end
 	return item
 end

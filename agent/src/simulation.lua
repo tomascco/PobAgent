@@ -252,10 +252,9 @@ local function apply(step)
 	end
 	if new_item then
 		-- Not an error, since many real items have such lines. After the edits, which can take them out.
-		local unread = items.unread_lines(item)
-		if #unread > 0 then
-			table.insert(step.warnings, "PoB does not understand, and does not count, these lines of " .. item.name
-				.. " in '" .. place .. (change.item and ".item" or ".listing") .. "': " .. table.concat(unread, " | "))
+		local warning = items.unread_warning(item, place .. (change.item and ".item" or ".listing"))
+		if warning then
+			table.insert(step.warnings, warning)
 		end
 		entry.replaced = worn and worn.name
 	end

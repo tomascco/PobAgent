@@ -59,7 +59,7 @@ local function complete_output(output, env)
 end
 
 -- The stats of the build with the override, or as it is without one, and PoB's output.
-function calculation.read_stats(build, calculator, override)
+local function read_stats(build, calculator, override)
 	local output, env = calculate(build.calcsTab.calcs, calculator, override)
 	local calcs_tab = with_fields(build.calcsTab, { mainOutput = complete_output(output, env), mainEnv = env })
 	return stats.from_build(with_fields(build, { calcsTab = calcs_tab })), output
@@ -81,7 +81,7 @@ end
 -- unless `include_runic_ward` says otherwise.
 function calculation.new_judge(build, weights, mode, include_runic_ward)
 	local calculator = build.calcsTab:GetMiscCalculator()
-	local before, output_before = calculation.read_stats(build, calculator)
+	local before, output_before = read_stats(build, calculator)
 	local compared_calculator, compared_before = calculator, output_before
 	if not include_runic_ward then
 		compared_calculator, compared_before = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
@@ -91,7 +91,7 @@ function calculation.new_judge(build, weights, mode, include_runic_ward)
 	local pane = new("TradeQuery")
 	pane.statSortSelectionList = weights
 
-	local judge = { calculator = calculator, before = before, output_before = output_before }
+	local judge = { before = before, output_before = output_before }
 
 	-- The gain and the shortfall of the constraint of the build with the override.
 	function judge.score(override)
@@ -105,7 +105,7 @@ function calculation.new_judge(build, weights, mode, include_runic_ward)
 
 	-- The stats and output of the build with the override, as `stats` reads them.
 	function judge.after(override)
-		return calculation.read_stats(build, calculator, override)
+		return read_stats(build, calculator, override)
 	end
 
 	return judge

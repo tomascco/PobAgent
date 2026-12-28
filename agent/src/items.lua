@@ -80,10 +80,20 @@ local function lines_of(mods)
 end
 
 -- The lines of the mods that PoB does not understand, and so does not count.
-function items.unread_lines(item)
+local function unread_lines(item)
 	return lines_of(tablex.filter(mods_of(item), function(mod)
 		return mod.mod_line.extra
 	end))
+end
+
+-- The warning of the lines of the item that PoB does not understand, or nil when there is none.
+-- `place` is the name of the field in the request that has the item, such as "changes[0].item".
+function items.unread_warning(item, place)
+	local unread = unread_lines(item)
+	if #unread > 0 then
+		return "PoB does not understand, and does not count, these lines of " .. item.name .. " in '" .. place .. "': "
+			.. table.concat(unread, " | ")
+	end
 end
 
 -- Takes out the mod that has the text, as PoB shows it or as its item text writes it. The line of
@@ -117,7 +127,7 @@ function items.add_mod(item, text)
 	for _, mod in ipairs(mods) do
 		count = count + 1 + stringx.count(mod.line, "\n")
 	end
-	if count == 0 or count ~= #stringx.splitlines(stringx.strip(text)) or #items.unread_lines(sample) > 0 then
+	if count == 0 or count ~= #stringx.splitlines(stringx.strip(text)) or #unread_lines(sample) > 0 then
 		return nil
 	end
 	for _, mod in ipairs(mods) do

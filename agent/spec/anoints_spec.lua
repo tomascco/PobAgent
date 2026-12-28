@@ -160,6 +160,48 @@ describe("pob-agent anoints", function()
 		assert_near(default_gain(printed[1], printed[3]), top.gainPercent, top.name)
 	end)
 
+	it("warns of the lines of a new item that PoB does not understand", function()
+		local amulet = "Rarity: Rare\nDoom Loop\nAmber Amulet\nImplicits: 0\n+100 to maximum Life\n+5 to Splendid Nonsense"
+		local result = support.temp_dir(support.on_cleanup) .. "/result.json"
+		support.write(result, dkjson.encode({ listings = { {
+			item = amulet, seller = "Someone", price = { amount = 1, currency = "divine" },
+			url = "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
+		} } }))
+		local outputs = anoints_all({
+			{ fields = { item = amulet, limit = 1 } },
+			{ fields = { listing = { result = result, position = 1 }, limit = 1 } },
+		})
+		for index, place in ipairs({ "item", "listing" }) do
+			assert.are.same({ "PoB does not understand, and does not count, these lines of Doom Loop, Amber Amulet in '"
+				.. place .. "': +5 to Splendid Nonsense" }, outputs[index].warnings)
+		end
+	end)
+
+	it("ranks each anoint alone on an item that can have several, and warns of those left out", function()
+		local function strugglescream(...)
+			local lines = tablex.imap(function(name) return "{enchant}Allocates " .. name end, { ... })
+			return "Rarity: Unique\nStrugglescream\nStellar Amulet\nImplicits: " .. #lines .. "\n"
+				.. table.concat(lines, "\n") .. (#lines > 0 and "\n" or "") .. "Can have 3 additional Instilled Modifiers"
+		end
+		local several = strugglescream("Beef", "Pure Energy")
+		local outputs = anoints_all({
+			{ fields = { item = several, limit = 1 } },
+			{ fields = { item = strugglescream("Beef"), limit = 1 } },
+			{ fields = { item = strugglescream(), limit = 1 } },
+		})
+		local function warning_of(names)
+			return { "Strugglescream, Stellar Amulet can have more than one anoint, but each one is ranked alone, "
+				.. "in place of all that it has: " .. names .. ". `simulate` takes several in 'anoints'" }
+		end
+		assert.are.same(warning_of("Beef, Pure Energy"), outputs[1].warnings)
+		assert.are.same(warning_of("Beef"), outputs[2].warnings)
+		assert.is_nil(outputs[3].warnings)
+		local top = outputs[1].anoints[1]
+		local request = request_file({ changes = { { slot = "Amulet", item = several, anoints = { top.name } } } })
+		local simulated = trade_site.output_of(support.run({ "simulate", support.fixture, "--request", request }))
+		assert_same_changes(simulated.changes, top.changes)
+	end)
+
 	it("accepts an adjusted listing", function()
 		local helmet = "Rarity: Rare\nDoom Crown\nIron Crown\nQuality: 0\nSockets: S\nImplicits: 0\n"
 			.. "This item can be anointed by Cassia\n+70 to maximum Life"

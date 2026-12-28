@@ -86,9 +86,6 @@ function saved_result.listing(source, position)
 	}
 end
 
--- An error for a listing whose item cannot be used, as nil and the error.
-saved_result.invalid = invalid
-
 -- The same listing, for its item to be equipped: `adjusted` is what `trade` prints, or absent.
 function saved_result.to_equip(source, position)
 	local listing, listing_err = saved_result.listing(source, position)
