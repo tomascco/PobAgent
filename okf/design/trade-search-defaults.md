@@ -13,8 +13,9 @@ timestamp: 2026-12-27T00:00:00Z
   ([pipeline de trade](../pob/trade-pipeline.md)): `statWeights`, `maxPrice`,
   `maxPriceType`, `maxLevel`, `sockets`, `includeCorrupted`, `includeRunes`,
   `includeMirrored`, `jewelType`, `requiredMods`, `blockedMods`, `special`.
-- Mais dois campos da própria ferramenta, que o `StartQuery` não conhece: `constraints`
-  ([restrições de defesa](defense-constraints.md)) e `includeRunicWard`.
+- Mais três campos da própria ferramenta, que o `StartQuery` não conhece: `constraints`
+  ([restrições de defesa](defense-constraints.md)), `includeRunicWard` e `runes`, descrito nas
+  runas, abaixo.
 - Mods obrigatórios usam o id de trade, achado com `pob-agent mods <texto>`.
 - Todos os slots que o `StartQuery` suporta entram na v1 (equipamentos, joias, os
   casos especiais como Megalomaniac).
@@ -70,7 +71,26 @@ timestamp: 2026-12-27T00:00:00Z
     anoints do que cabem no anúncio (Strugglescream tem até 4), entram só os primeiros.
   - Qualidade: arma ou armadura com menos de 20% conta com 20%; acima disso, mantém. Frascos
     e charms ficam como estão à venda.
-- **Runas e catalisadores**: como estão à venda. A janela do PoB pode copiar as runas
-  atuais antes de avaliar, então os números podem diferir dos dela.
+- **Runas** (decisão do dono, 2026-12-27): um item bom não pode ficar de fora por causa dos
+  sockets, e o dono tem runas comuns de sobra. O anúncio que aceita mudança é avaliado de três
+  formas, e vale a de maior ganho: como está à venda, com as runas do item equipado e com as
+  comuns que mais ajudam. O código é `agent/src/runes.lua`.
+  - Comuns são as Greater Body, Desert, Glacial, Storm, Iron, Mind, Resolve, Robust e Adept.
+    Outra runa só entra se o item equipado a tem ou se o pedido a nomeia.
+  - Com menos sockets que o equipado, o anúncio conta com tantos quanto ele, até o limite da
+    base, e só quando uma runa entra no socket novo. Com o slot vazio, conta com os que tem.
+  - A runa que não cabe no tipo do item é pulada, e a presa ao socket fica.
+  - Com um ou dois sockets livres, testa todas as combinações das comuns; com mais, escolhe um
+    socket por vez.
+  - Com `constraints`, só concorrem as formas que mantêm a restrição
+    ([restrições](defense-constraints.md)).
+  - Campo `runes` do pedido: `"best"` (o padrão), `"listed"` (só como está à venda) ou uma lista
+    de nomes de runas do PoB, usadas em ordem mesmo que rendam menos. Só se elas quebram a
+    restrição, e o anúncio a mantém como está à venda, vale o que está à venda.
+  - Limites: as comuns ocupam todos os sockets livres, então não se testa manter uma runa boa
+    do anúncio ao lado de uma comum, e esse anúncio pode valer mais do que a saída diz. As
+    runas do anúncio são as que o PoB deduz das linhas; a que ele não reconhece conta como
+    socket vazio. A lista de nomes não respeita o "Limited to: 1" de algumas runas.
+- **Catalisadores**: como estão à venda.
 - Ordenado pelo ganho ponderado. A recomendação final é do Claude, com o contexto da
   conversa.

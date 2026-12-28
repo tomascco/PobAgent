@@ -4,6 +4,7 @@
 local tablex = require("pl.tablex")
 local jewels = require("jewels")
 local mod_sources = require("mod_sources")
+local runes = require("runes")
 
 local trade_query = {}
 
@@ -304,6 +305,12 @@ function trade_query.build(build, request, mod_files)
 	local category, category_err = requested_category(request, items_tab, helpers)
 	if not category then
 		return nil, category_err
+	end
+	if type(request.runes) == "table" then
+		local message = runes.check(items_tab, request.runes, request.slot, category)
+		if message then
+			return invalid(message)
+		end
 	end
 	local weights, weights_err = trade_query.resolve_weights(request.statWeights)
 	if not weights then

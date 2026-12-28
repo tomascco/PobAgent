@@ -7,6 +7,8 @@ local recorded_box, search_all, output_of = trade_site.recorded_box, trade_site.
 local handmade_box, by_seller = trade_site.handmade_box, trade_site.by_seller
 local near, assert_near, build_file = support.near, support.assert_near, support.build_file
 local with_item = support.with_item
+local stats_of, changes_by_stat = trade_site.stats_of, trade_site.changes_by_stat
+local assert_changes = trade_site.assert_changes
 
 after_each(support.clean_up)
 
@@ -53,47 +55,10 @@ end
 local jewelled = support.with_jewel("61419",
 	"Rarity: Rare\nDoom Eye\nSapphire\nImplicits: 0\n20% increased maximum Life")
 
--- What `stats` prints for each of the builds.
-local function stats_of(builds)
-	return tablex.imap(function(result)
-		assert.are.equal(0, result.code, result.stdout .. result.stderr)
-		return support.decode(result.stdout)
-	end, support.run_all(tablex.imap(function(text)
-		return { { "stats", build_file(text) } }
-	end, builds)))
-end
-
--- The changes of a listing by stat, for the player or for the minion.
-local function changes_by_stat(listing, kind)
-	local found = {}
-	for _, change in ipairs(listing.changes) do
-		if change.kind == (kind or "player") then
-			assert.is_nil(found[change.stat], "listed twice: " .. change.stat)
-			found[change.stat] = change
-		end
-	end
-	return found
-end
-
--- Fails unless the changes are the differences between two maps of stats, and only those.
-local function assert_changes(before, after, changes)
-	for stat in pairs(tablex.merge(before, after, true)) do
-		if before[stat] == after[stat] then
-			assert.is_nil(changes[stat], stat .. " did not change")
-		else
-			assert.is_truthy(changes[stat], stat .. " is missing")
-			assert_near(before[stat], changes[stat].before, stat)
-			assert_near(after[stat], changes[stat].after, stat)
-		end
-	end
-	for stat in pairs(changes) do
-		assert.is_truthy(before[stat] or after[stat], "`stats` does not print " .. stat)
-	end
-end
-
 describe("a listing", function()
 	it("has every stat that `stats` prints differently with the item equipped", function()
-		local results = search_all({ { recorded_box("ring") }, { recorded_box("weapon"), fields = '"slot": "Weapon 1"' } })
+		local results = search_all({ { recorded_box("ring") },
+			{ recorded_box("weapon"), fields = '"slot": "Weapon 1", "runes": "listed"' } })
 		local ring, weapon = output_of(results[1]).listings, output_of(results[2]).listings
 		local printed = stats_of({
 			support.fixture_xml,
@@ -276,7 +241,6 @@ describe("a listing", function()
 			return trade_site.listing(id, tablex.merge({ typeLine = "Iron Crown", implicitMods = {},
 				properties = quality and quality_property(quality) }, fields or {}, true))
 		end
-		-- The item in the slot has other runes, which are not copied.
 		local runes = { sockets = { { group = 0, type = "rune" } },
 			runeMods = { { description = "+18% to [Resistances|Lightning Resistance]" } } }
 		local output = output_of(search_all({
@@ -286,7 +250,7 @@ describe("a listing", function()
 				quality_listing("corrupted", 12, { corrupted = true }), quality_listing("mirrored", 12, { mirrored = true }),
 				quality_listing("sanctified", 12, { sanctified = true }),
 				quality_listing("corrupted none", nil, { corrupted = true }),
-			}), fields = '"slot": "Helmet"' },
+			}), fields = '"slot": "Helmet", "runes": "listed"' },
 		})[1])
 		local helmets = by_seller(output)
 		assert.are.same({ quality = { before = 0, after = 20 } }, helmets.none.adjusted)

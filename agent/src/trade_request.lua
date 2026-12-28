@@ -105,8 +105,7 @@ local function object_of(checks, required)
 	end
 end
 
-local function list_of(checks, required)
-	local check_item = object_of(checks, required)
+local function list_of(check_item)
 	return function(value, name)
 		if not json.is_array(value) then
 			return "'" .. name .. "' must be a list"
@@ -121,8 +120,17 @@ local function list_of(checks, required)
 	end
 end
 
-local weights = list_of({ stat = text, weightMult = positive }, { "stat", "weightMult" })
-local mods = list_of({ tradeId = text, value = number }, { "tradeId" })
+local weights = list_of(object_of({ stat = text, weightMult = positive }, { "stat", "weightMult" }))
+local mods = list_of(object_of({ tradeId = text, value = number }, { "tradeId" }))
+local names = list_of(text)
+
+local function runes(value, name)
+	if json.is_array(value) then
+		return names(value, name) or (#value == 0 and "'" .. name .. "' must have at least one name" or nil)
+	elseif value ~= "best" and value ~= "listed" then
+		return "'" .. name .. "' must be one of: best, listed, or a list of names"
+	end
+end
 
 local request_fields = {
 	slot = text,
@@ -144,6 +152,7 @@ local request_fields = {
 	constraints = one_of({ "strict", "cap", "aggregate" }),
 	limit = whole(max_listings),
 	league = text,
+	runes = runes,
 }
 
 local function invalid(message)
@@ -175,6 +184,7 @@ function trade_request.load(source)
 	end
 	request.statWeights = request.statWeights or default_weights()
 	request.limit = request.limit or 10
+	request.runes = request.runes or "best"
 	for _, name in ipairs(on_by_default) do
 		if request[name] == nil then
 			request[name] = true

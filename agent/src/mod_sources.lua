@@ -49,6 +49,14 @@ local category_of_type = {
 	Wand = "Wand",
 }
 
+local function category_of(base)
+	local category = category_of_type[base.type .. ": " .. (base.subType or "")]
+	if category == nil then
+		category = category_of_type[base.type]
+	end
+	return category
+end
+
 local shields = { "Buckler", "CrestShield", "Targe", "TowerShield" }
 
 -- The categories that contain others, with the ones they contain.
@@ -58,6 +66,12 @@ mod_sources.members_of_category = {
 	Shield = shields,
 	AnyJewel = { "BaseJewel", "RadiusJewel" },
 }
+
+-- Whether an item of the base is of the category or of one that it contains.
+function mod_sources.is_in_category(base, category)
+	local found = category_of(base)
+	return found == category or tablex.find(mod_sources.members_of_category[category] or {}, found) ~= nil
+end
 
 -- The rune slots whose categories QueryMods lacks, in full or in part.
 local categories_of_slot = {
@@ -125,10 +139,7 @@ local function bases_by_category(data, wanted)
 	end
 	local by_category = {}
 	for _, base in pairs(bases) do
-		local category = category_of_type[base.type .. ": " .. (base.subType or "")]
-		if category == nil then
-			category = category_of_type[base.type]
-		end
+		local category = category_of(base)
 		if wanted[category] then
 			by_category[category] = by_category[category] or {}
 			table.insert(by_category[category], base)

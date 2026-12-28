@@ -5,6 +5,7 @@ local tablex = require("pl.tablex")
 local adjustment = require("adjustment")
 local constraints = require("constraints")
 local finally = require("finally")
+local runes = require("runes")
 local stats = require("stats")
 local trade_query = require("trade_query")
 local trade_search = require("trade_search")
@@ -133,11 +134,11 @@ end
 local function new_judge(build, request, weights)
 	local calculator = build.calcsTab:GetMiscCalculator()
 	local before, output_before = read_stats(build, calculator)
-	-- The score and the constraints need calculations of their own only to leave Runic Ward out.
-	local compared_before = output_before
-	local wardless_calculator
+	-- The score and the constraints compare stats that leave Runic Ward out, unless the request
+	-- includes it.
+	local compared_calculator, compared_before = calculator, output_before
 	if not request.includeRunicWard then
-		wardless_calculator, compared_before = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
+		compared_calculator, compared_before = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
 	end
 	-- PoB's trade pane, only for the functions of its score, which read nothing else of it.
 	-- Its constructor is left out on purpose: it changes the build's items tab.
@@ -153,20 +154,37 @@ local function new_judge(build, request, weights)
 		if not item then
 			return nil, reason
 		end
-		local adjusted = adjustment.apply(item, equipped)
+		local adjusted = adjustment.apply(item, equipped) or {}
 		local override = { repSlotName = request.slot, repItem = item }
-		local after, output_after = read_stats(build, calculator, override)
-		local compared_after = wardless_calculator and wardless_calculator(override) or output_after
-		if request.constraints and not constraints.keeps(request.constraints, compared_before, compared_after) then
+		-- Without the stats to print, which only the way that counts needs.
+		local function judge_item()
+			local compared_after = compared_calculator(override)
+			local details = pane:ComputeStatDetails(compared_before, compared_after)
+			return {
+				gain = pane:GetResultScorePercent({ statDetails = details }),
+				shortfall = request.constraints
+					and constraints.shortfall(request.constraints, compared_before, compared_after) or 0,
+			}
+		end
+		local changed, judgement, listed_judgement = runes.apply(items_tab, item, equipped, request.runes, judge_item)
+		if judgement.shortfall > 0 then
 			return nil, "constraint"
 		end
-		local details = pane:ComputeStatDetails(compared_before, compared_after)
-		return tablex.merge(listing, {
-			adjusted = adjusted,
-			gainPercent = pane:GetResultScorePercent({ statDetails = details }),
+		local after, output_after = read_stats(build, calculator, override)
+		tablex.update(adjusted, changed or {})
+		local judged = tablex.merge(listing, {
+			adjusted = next(adjusted) and adjusted or nil,
+			gainPercent = judgement.gain,
 			changes = stats.changes(before, after),
 			unmet = unmet_requirements(output_before, output_after),
 		}, true)
+		if changed then
+			judged.withoutRunes = { gainPercent = listed_judgement.gain }
+			if request.constraints then
+				judged.withoutRunes.keepsConstraint = listed_judgement.shortfall == 0
+			end
+		end
+		return judged
 	end
 
 	local judge = { kept = {}, dropped = { unparsed = 0, wrongSlot = 0 } }
@@ -219,7 +237,8 @@ end
 -- fetched to be judged, how many were dropped by reason and whether the list is `complete`.
 -- Or returns nil and the error. Each listing gains `gainPercent`, `changes` and, if there is
 -- any, `unmet`. One that was changed before it was judged has what changed in `adjusted`; its
--- `item` is still the one on sale.
+-- `item` is still the one on sale. When its runes or sockets changed, `withoutRunes` has its
+-- `gainPercent` with those it has for sale and, with a constraint, whether it `keepsConstraint`.
 -- With a constraint, the listings that break it are dropped too and others are fetched in
 -- their place. Those over the limit are dropped as `overLimit`, and `searchWarnings` says
 -- when there are fewer because the search has no more.

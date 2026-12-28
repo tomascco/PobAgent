@@ -9,7 +9,8 @@ local adjustment = {}
 
 local full_quality = 20
 
-local function can_change(item)
+-- Whether the owner can still change the item after buying it.
+function adjustment.can_change(item)
 	return not (item.corrupted or item.mirrored or item.sanctified)
 end
 
@@ -71,7 +72,7 @@ end
 -- Changes the item, given the one in its slot, if any. Returns what changed (`anoint` and
 -- `quality`), or nil when nothing did.
 function adjustment.apply(item, equipped)
-	if not can_change(item) then
+	if not adjustment.can_change(item) then
 		return nil
 	end
 	local adjusted = { anoint = copy_anoint(item, equipped), quality = raise_quality(item) }
