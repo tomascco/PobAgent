@@ -3,7 +3,7 @@ type: Decision
 title: Contrato e padrões da busca no trade
 description: As opções da busca seguem o StartQuery do PoB mais restrições; padrões de liga, tipo de venda e pesos; saída com o delta de cada stat por anúncio.
 tags: [trade, cli]
-timestamp: 2026-12-27T00:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # Entrada
@@ -44,7 +44,7 @@ timestamp: 2026-12-27T00:00:00Z
   No `Ring 1` do `curses`, a vida máxima sai da query.
 - **Runic Ward**: fica fora dos pesos por padrão, porque o PoB
   [infla o EHP](../pob/trade-pipeline.md) com ele; o pedido religa com
-  `includeRunicWard: true`. Fora dos pesos, o Runic Ward do item equipado também não conta
+  `includeRunicWard: true`, campo que o `weights` também aceita. Fora dos pesos, o Runic Ward do item equipado também não conta
   no mínimo da query: ele nunca fica abaixo da metade da pontuação do item atual, e os outros
   mods não alcançariam esse valor. Se só mods de Runic Ward melhoram os stats pedidos, o erro
   `no_weighted_mods` avisa. `requiredMods` e `blockedMods` aceitam esses mods sempre.

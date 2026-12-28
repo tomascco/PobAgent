@@ -4,15 +4,9 @@ local support = require("support")
 local trade_site = require("trade_site")
 local stats_of, changes_by_stat, assert_changes = trade_site.stats_of, trade_site.changes_by_stat,
 	trade_site.assert_changes
-local assert_near = support.assert_near
+local assert_near, request_file = support.assert_near, support.request_file
 
 after_each(support.clean_up)
-
-local function request_file(fields)
-	local target = support.temp_dir(support.on_cleanup) .. "/request.json"
-	support.write(target, type(fields) == "string" and fields or dkjson.encode(fields))
-	return target
-end
 
 -- A saved output of `trade` with only a listing of the item, and what was adjusted in it, if anything.
 local function listing_file(item, adjusted)

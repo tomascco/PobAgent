@@ -129,7 +129,7 @@ function checks.invalid(message)
 	return nil, { code = "invalid_request", message = message }
 end
 
--- PoB's weights of the stats that score a build, as `trade` and `anoints` take them.
+-- PoB's weights of the stats that score a build, as the requests take them.
 checks.stat_weights = checks.non_empty(checks.list_of(checks.object_of({
 	stat = checks.text,
 	weightMult = checks.positive,

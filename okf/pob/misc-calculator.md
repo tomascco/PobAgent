@@ -37,8 +37,8 @@ resource: pob/src/Modules/Calcs.lua
   "node power" (`CalcsTab` `PowerBuilder`).
 - O trade: pesos dos mods e avaliação dos anúncios
   ([pipeline de trade](trade-pipeline.md)).
-- O `agent/src/calculation.lua`, que dá o ganho e os stats de cada troca ao `pob-agent trade` e
-  ao `pob-agent anoints`. Dois cuidados:
+- O `agent/src/calculation.lua`, que dá o ganho e os stats de cada troca aos comandos
+  `trade`, `anoints` e `weights`. Dois cuidados:
   - Ele completa o que falta no output repetindo cinco fórmulas do `calcs.buildOutput`:
     conferir ao mover o pin do PoB. Os 30 anúncios gravados deram os mesmos stats que o
     `stats` numa cópia do build com o item (2026-12-26).

@@ -173,6 +173,13 @@ function support.build_file(text)
 	return target
 end
 
+-- The path of a new file with the request, a table or its JSON text, removed by support.clean_up.
+function support.request_file(fields)
+	local target = support.temp_dir(support.on_cleanup) .. "/request.json"
+	support.write(target, type(fields) == "string" and fields or dkjson.encode(fields))
+	return target
+end
+
 -- Removes a temporary folder, including the parts a test made read-only.
 function support.remove(folder)
 	os.execute("chmod -R u+w " .. support.quote(folder) .. " 2>/dev/null; rm -rf " .. support.quote(folder))
@@ -289,7 +296,8 @@ end
 -- Whether a run can use the PoB that warm.lua keeps loaded. Not when the test is about another
 -- executable or the standard input, nor when it asks for a `cold` run, one of the executable.
 local function can_be_warm(args, options)
-	return (args[1] == "stats" or args[1] == "trade" or args[1] == "simulate" or args[1] == "anoints")
+	return (args[1] == "stats" or args[1] == "trade" or args[1] == "simulate" or args[1] == "anoints"
+			or args[1] == "weights")
 		and not options.cold and not options.exe
 		and not options.stdin and not options.stdin_open
 end

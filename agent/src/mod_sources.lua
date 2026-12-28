@@ -57,6 +57,19 @@ local function category_of(base)
 	return category
 end
 
+-- How the trade site starts the id of a mod of each kind, before the mod's hash.
+local id_prefixes = {
+	explicit = "explicit.stat_",
+	implicit = "implicit.stat_",
+	rune = "rune.stat_",
+	corrupted = "enchant.stat_",
+}
+
+-- The id on the trade site of the mod of a kind with the stat hash. Not every one exists there.
+function mod_sources.trade_id(kind, hash)
+	return id_prefixes[kind] .. hash
+end
+
 local shields = { "Buckler", "CrestShield", "Targe", "TowerShield" }
 
 -- The categories that contain others, with the ones they contain.
@@ -114,14 +127,40 @@ for _, source in ipairs(rolled_mods) do
 end
 
 -- A mod rolls on a base when the first of its weight keys that the base has as
--- a tag has a weight above zero.
-local function can_roll(mod, base)
+-- a tag has a weight above zero. `base_type` is the one that the file of the mod is for, if any.
+local function can_roll(mod, base, base_type)
+	if base_type and base.type ~= base_type then
+		return false
+	end
 	for position, key in ipairs(mod.weightKey) do
 		if base.tags[key] then
 			return mod.weightVal[position] > 0
 		end
 	end
 	return false
+end
+
+-- Calls add(kind, mod, base_type) for each mod that bases roll and a trade id can tell: one of an
+-- unknown type or without trade hashes is skipped.
+local function each_rolled_mod(data, add)
+	for _, source in ipairs(rolled_mods) do
+		for _, mod in pairs(data[source.file]) do
+			if kind_of_type[mod.type] and mod.tradeHashes then
+				add(kind_of_type[mod.type], mod, source.base_type)
+			end
+		end
+	end
+end
+
+-- Calls add(kind, mod) for each mod that can roll on the base, one of PoB's, but those that
+-- each_rolled_mod() skips.
+-- `data` holds the files, by name.
+function mod_sources.each_on_base(data, base, add)
+	each_rolled_mod(data, function(kind, mod, base_type)
+		if can_roll(mod, base, base_type) then
+			add(kind, mod)
+		end
+	end)
 end
 
 -- A set with every category.
@@ -165,30 +204,21 @@ function mod_sources.hashes_of_lines(data)
 end
 
 -- The three functions below call add(kind, hash, category, lines) for each
--- category a mod can appear on. A mod of an unknown type or without trade hashes cannot be
--- told by a trade id, so it is skipped.
+-- category a mod can appear on.
 
 local function each_rolled(data, by_category, add)
-	local function add_rolled(mod, base_type)
+	each_rolled_mod(data, function(kind, mod, base_type)
 		for category, bases in pairs(by_category) do
 			for _, base in ipairs(bases) do
-				if not base.hidden and (not base_type or base.type == base_type) and can_roll(mod, base) then
+				if not base.hidden and can_roll(mod, base, base_type) then
 					for hash, lines in pairs(mod.tradeHashes) do
-						add(kind_of_type[mod.type], hash, category, lines)
+						add(kind, hash, category, lines)
 					end
 					break
 				end
 			end
 		end
-	end
-
-	for _, source in ipairs(rolled_mods) do
-		for _, mod in pairs(data[source.file]) do
-			if kind_of_type[mod.type] and mod.tradeHashes then
-				add_rolled(mod, source.base_type)
-			end
-		end
-	end
+	end)
 end
 
 local function each_implicit(data, by_category, add)

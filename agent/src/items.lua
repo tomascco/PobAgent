@@ -117,6 +117,29 @@ function items.remove_mod(item, text)
 	return found[1].line
 end
 
+-- The implicit and explicit mods that count in the item: each with its `line`, as PoB shows it, and
+-- the `item` without it. The item given stays as it is.
+function items.without_each_mod(item)
+	local work = items.reread(item)
+	local mods = tablex.filter(mods_of(work), function(mod)
+		return mod.list ~= work.enchantModLines
+	end)
+	return tablex.imap(function(mod)
+		local position = tablex.find(mod.list, mod.mod_line)
+		table.remove(mod.list, position)
+		local without = items.reread(work)
+		table.insert(mod.list, position, mod.mod_line)
+		return { line = mod.line, item = without }
+	end, mods)
+end
+
+-- The item with one more mod, as add_mod() takes it, or nil when PoB does not understand it. The
+-- item given stays as it is.
+function items.with_mod(item, text)
+	local work = items.reread(item)
+	return items.add_mod(work, text) and items.reread(work) or nil
+end
+
 -- Adds the mod with the text, which may have PoB's marks, such as {tags:life}. Returns its line,
 -- or nil when PoB does not understand it. The item has to be read again to count the change.
 function items.add_mod(item, text)

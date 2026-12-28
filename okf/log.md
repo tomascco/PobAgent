@@ -5,6 +5,9 @@
   `evaluation.lua` para o `calculation.lua`, que o `trade` também usa. Conferido no `curses`: 12
   anoints, no amuleto equipado e em dois outros, deram o mesmo que o `simulate`, e o Burnout que o
   dono já usa é o melhor para dano.
+- `pob-agent weights` diz quanto vale cada mod num slot: os que podem sair na base e os que o item
+  já tem ([CLI](design/cli-first.md)). Conferido no `curses`: 56 ganhos e perdas, em 12 slots, deram
+  o mesmo que o `simulate`.
 
 # 2026-12-27
 
