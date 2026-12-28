@@ -34,6 +34,11 @@
   no site real, com `cap` no `curses`: nos capacetes, passam 2 de 50 anúncios, e nenhum sem as
   runas; nos corpos, 11 de 50, 10 deles por causa delas. Dez anúncios equipados em cópias do build
   deram os mesmos stats.
+- `pob-agent simulate` muda vários itens do build juntos e diz o que muda nos stats
+  ([CLI](design/cli-first.md)), sem a [calculadora](pob/misc-calculator.md) do PoB. O manual do
+  `AGENTS.md` passa a usá-lo no lugar das cópias do build à mão. Conferido no `curses`: 10
+  anúncios de buscas reais deram o mesmo que o `trade`, e 4 pares de itens e 7 slots vazios, o
+  mesmo que o `stats` numa cópia.
 
 # 2026-12-26
 

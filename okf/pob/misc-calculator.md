@@ -26,6 +26,11 @@ resource: pob/src/Modules/Calcs.lua
   61419 e uma Emerald no lugar, a calculadora dá 266.162 de TotalDPS e o `stats` do build já
   trocado dá 281.629 (2026-12-27). Com a Heroic Tragedy os dois deram o mesmo.
 
+- **Só troca um item por vez**, por isso o `pob-agent simulate` não a usa. O
+  `agent/src/simulation.lua` muda a aba de itens em memória e chama `CalcsTab:BuildOutput`,
+  depois de limpar `lastWeaponFlagState` e `charmLimit`, para o PoB agir como ao abrir o build.
+  A troca da Undying Hate dá ali o mesmo que o `stats`. Conferir ao mover o pin do PoB.
+
 # Quem usa
 
 - Os deltas nos tooltips de árvore e itens (`TreeTab.lua`, `ItemsTab.lua`) e o
