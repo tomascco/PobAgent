@@ -5,7 +5,7 @@ local saved_result = require("saved_result")
 
 local simulate_request = {}
 
-local list_of, object_of, some, whole = checks.list_of, checks.object_of, checks.some, checks.whole
+local list_of, object_of, non_empty, whole = checks.list_of, checks.object_of, checks.non_empty, checks.whole
 local text = checks.text
 
 local names = list_of(text)
@@ -20,8 +20,8 @@ local change_fields = {
 	runes = names,
 	quality = whole(0, 100),
 	anoints = names,
-	addMods = some(names, "mod"),
-	removeMods = some(names, "text"),
+	addMods = non_empty(names, "mod"),
+	removeMods = non_empty(names, "text"),
 }
 
 local change = object_of(change_fields, { "slot" })
@@ -45,7 +45,7 @@ local function check_change(value, name)
 	end
 end
 
-local request_fields = { changes = some(list_of(check_change), "change") }
+local request_fields = { changes = non_empty(list_of(check_change), "change") }
 
 -- The request in a file or, with "-", in standard input: its `changes`, in which `listing` is
 -- what saved_result.to_equip() returned. Or nil and the error.

@@ -94,7 +94,8 @@ local function listed_item(items_tab, listing, place)
 	local before = details_of(item)
 	local message = adjusted.anoint and adjustment.set_anoints(item, adjusted.anoint)
 	if not message and adjusted.runes then
-		message = select(2, runes.set(items_tab, item, adjusted.runes.after, "adjusted.runes.after"))
+		local _, runes_message = runes.set(items_tab, item, adjusted.runes.after, "adjusted.runes.after")
+		message = runes_message
 	end
 	if message then
 		return saved_result.invalid("the item of '" .. place .. ".listing' cannot have what was adjusted: " .. message)
@@ -117,13 +118,14 @@ local function find_passives(build, names, place)
 	return found
 end
 
--- The functions below make one step of the simulation, which has:
+-- What the functions below take as `step` is one change being made. It has:
 -- - `build`, and `warnings`, the list that they add to;
 -- - `change`, that of the request, and `place`, where the request has it;
 -- - `entry`, what `applied` tells of the change;
--- - `named`, by slot, what the changes so far left in it: the `place` of the change that put the
---   item there or, for one that was there before, of the first one that edited it; the name of the
---   `item`, or nil when it was taken out; and whether it `replaced` what the slot had.
+-- - `outcomes`, by slot, what the changes so far left in it. After one that put an item there or
+--   took it out, `is_new` is true. Unless the slot was left empty, `item` is the name of the item
+--   and `place` that of the change that put it there or, when it is not new, of the first that
+--   edited it.
 
 -- Takes out and adds the mods that the change names, and writes their lines in the entry. Returns
 -- the item with them, or nil and the error.
@@ -220,33 +222,23 @@ local function make_item(step, slot, worn)
 	return item, details_of(item)
 end
 
-local function misfit(record, slot, when)
-	return invalid("'" .. record.place .. ".slot' '" .. slot.slotName .. "' does not take " .. record.item .. when)
+local function misfit(outcome, slot, when)
+	return invalid("'" .. outcome.place .. ".slot' '" .. slot.slotName .. "' does not take " .. outcome.item .. when)
 end
 
 -- Whether what a change equipped in the slot, if any did, fits there. Or nil and the error.
-local function check_fit(items_tab, named, slot)
-	local record = named[slot.slotName]
-	if record and record.item and record.replaced
+local function check_fit(items_tab, outcomes, slot)
+	local outcome = outcomes[slot.slotName]
+	if outcome and outcome.item and outcome.is_new
 		and not (slot.shown() and items_tab:IsItemValidForSlot(items_tab.items[slot.selItemId], slot.slotName)) then
-		return misfit(record, slot, "")
-	end
-	return true
-end
-
--- Whether what the changes left in the slot, if anything, is still there after recalculate(). Or
--- nil and the error.
-local function check_worn(items_tab, named, slot)
-	local record = named[slot.slotName]
-	if record.item and not (slot.shown() and items_tab.items[slot.selItemId]) then
-		return misfit(record, slot, " with all the changes made")
+		return misfit(outcome, slot, "")
 	end
 	return true
 end
 
 -- Makes the change of the step and fills in its entry. Returns the slot, or nil and the error.
 local function apply(step)
-	local build, change, place, entry, named = step.build, step.change, step.place, step.entry, step.named
+	local build, change, place, entry, outcomes = step.build, step.change, step.place, step.entry, step.outcomes
 	local items_tab = build.itemsTab
 	local slot, slot_err = find_slot(items_tab, change.slot, place)
 	if not slot then
@@ -257,7 +249,7 @@ local function apply(step)
 	local new_item = change.item or change.listing
 	if change.empty or new_item then
 		-- The last chance to check what an earlier change equipped here.
-		local fits, fit_err = check_fit(items_tab, named, slot)
+		local fits, fit_err = check_fit(items_tab, outcomes, slot)
 		if not fits then
 			return nil, fit_err
 		end
@@ -268,7 +260,7 @@ local function apply(step)
 		end
 		entry.replaced = worn.name
 		wear(build, slot, nil)
-		named[slot.slotName] = { replaced = true }
+		outcomes[slot.slotName] = { is_new = true }
 		return slot
 	end
 
@@ -304,8 +296,8 @@ local function apply(step)
 	entry.item = item.name
 	add_differences(entry, before, details_of(item))
 	wear(build, slot, item)
-	if new_item or not named[slot.slotName] then
-		named[slot.slotName] = { place = place, item = item.name, replaced = new_item ~= nil }
+	if new_item or not outcomes[slot.slotName] then
+		outcomes[slot.slotName] = { place = place, item = item.name, is_new = new_item ~= nil }
 	end
 	return slot
 end
@@ -338,18 +330,33 @@ local function recalculate(build)
 	build.calcsTab:BuildOutput()
 end
 
--- Warns of the items that were there before the changes and that they leave without a place. One
--- that a change edited is here only when it still counts: check_worn() refuses the others.
-local function warn_of_misfits(items_tab, used, named, warnings)
+-- The charms that count, as a set of the names of their slots: of those that are active, the first
+-- ones up to the limit. PoB leaves the others in their slots.
+local function counted_charms(build)
+	local left = build.calcsTab.mainOutput.CharmLimit or 0
+	local counted = {}
+	for _, slot in ipairs(build.itemsTab.orderedSlots) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if left > 0 and item and item.type == "Charm" and slot.active then
+			counted[slot.slotName] = true
+			left = left - 1
+		end
+	end
+	return counted
+end
+
+-- Warns of the items that were there before the changes and that they leave without a place.
+-- `counts` tells whether the item in a slot still does. One that a change edited always does here,
+-- since simulate() refuses the others.
+local function warn_of_misfits(items_tab, used, outcomes, counts, warnings)
 	for _, before in ipairs(used) do
-		local slot, record = before.slot, named[before.slot.slotName]
-		if not (record and record.replaced) then
-			local item = items_tab.items[slot.selItemId]
-			if not item or not slot.shown() then
+		local slot, outcome = before.slot, outcomes[before.slot.slotName]
+		if not (outcome and outcome.is_new) then
+			if not counts(slot) then
 				table.insert(warnings, before.item.name .. " no longer counts: with the changes it does not fit in '"
 					.. slot.slotName .. "'")
-			elseif before.fits and not items_tab:IsItemValidForSlot(item, slot.slotName) then
-				table.insert(warnings, item.name .. " still counts, but with the changes it does not fit in '"
+			elseif before.fits and not items_tab:IsItemValidForSlot(items_tab.items[slot.selItemId], slot.slotName) then
+				table.insert(warnings, before.item.name .. " still counts, but with the changes it does not fit in '"
 					.. slot.slotName .. "'")
 			end
 		end
@@ -359,23 +366,12 @@ end
 local function simulate(build, changes)
 	local items_tab = build.itemsTab
 	local before, output_before = stats.from_build(build), build.calcsTab.mainOutput
-	local used = slots_in_use(items_tab)
-	local applied, warnings, named, changed = {}, {}, {}, {}
-	-- Checks each slot that was changed. Returns true, or nil and the first error.
-	local function check_changed(check)
-		for _, slot in ipairs(changed) do
-			local ok, check_err = check(items_tab, named, slot)
-			if not ok then
-				return nil, check_err
-			end
-		end
-		return true
-	end
-
+	local used, charms_before = slots_in_use(items_tab), counted_charms(build)
+	local applied, warnings, outcomes, changed = {}, {}, {}, {}
 	for position, change in ipairs(changes) do
 		local entry = {}
 		local slot, apply_err = apply({
-			build = build, warnings = warnings, named = named,
+			build = build, warnings = warnings, outcomes = outcomes,
 			change = change, place = "changes[" .. position - 1 .. "]", entry = entry,
 		})
 		if not slot then
@@ -384,16 +380,26 @@ local function simulate(build, changes)
 		applied[position], changed[position] = entry, slot
 	end
 	-- After all the changes, since what fits in some slots depends on the item in another.
-	local fit, fit_err = check_changed(check_fit)
-	if not fit then
-		return nil, fit_err
+	for _, slot in ipairs(changed) do
+		local fits, fit_err = check_fit(items_tab, outcomes, slot)
+		if not fits then
+			return nil, fit_err
+		end
 	end
+
 	recalculate(build)
-	local worn, worn_err = check_changed(check_worn)
-	if not worn then
-		return nil, worn_err
+	local charms_after = counted_charms(build)
+	local function counts(slot)
+		return slot.shown() and items_tab.items[slot.selItemId] ~= nil
+			and (charms_after[slot.slotName] or not charms_before[slot.slotName])
 	end
-	warn_of_misfits(items_tab, used, named, warnings)
+	for _, slot in ipairs(changed) do
+		local outcome = outcomes[slot.slotName]
+		if outcome.item and not counts(slot) then
+			return misfit(outcome, slot, " with all the changes made")
+		end
+	end
+	warn_of_misfits(items_tab, used, outcomes, counts, warnings)
 	return {
 		changes = stats.changes(before, stats.from_build(build)),
 		unmet = requirements.unmet(output_before, build.calcsTab.mainOutput),

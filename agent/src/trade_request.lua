@@ -24,12 +24,12 @@ end
 local on_by_default = { "includeCorrupted", "includeMirrored" }
 
 local list_of, object_of, one_of = checks.list_of, checks.object_of, checks.one_of
-local some, whole = checks.some, checks.whole
+local non_empty, whole = checks.non_empty, checks.whole
 local text, boolean, positive = checks.text, checks.boolean, checks.positive
 
-local weights = some(list_of(object_of({ stat = text, weightMult = positive }, { "stat", "weightMult" })), "stat")
+local weights = non_empty(list_of(object_of({ stat = text, weightMult = positive }, { "stat", "weightMult" })), "stat")
 local mods = list_of(object_of({ tradeId = text, value = checks.number }, { "tradeId" }))
-local names = some(list_of(text), "name")
+local names = non_empty(list_of(text), "name")
 
 local function runes(value, name)
 	if json.is_array(value) then

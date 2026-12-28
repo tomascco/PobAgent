@@ -248,6 +248,37 @@ describe("pob-agent simulate", function()
 	end)
 end)
 
+-- A build with the fixture's two charms active and a belt with a slot for each, and a belt that
+-- has only the slot of its base.
+local function build_with_charms()
+	local belt = "Rarity: Rare\nDoom Strap\nRawhide Belt\nImplicits: 1\nHas 2 Charm Slots"
+	local xml = with_item("Belt", belt):gsub('(name="Charm [12]")', '%1 active="true"')
+	return build_file(xml), "Rarity: Rare\nDoom Cord\nRawhide Belt\nImplicits: 0"
+end
+
+describe("a charm in pob-agent simulate", function()
+	it("is told when the new belt has no slot for it", function()
+		local build, bare_belt = build_with_charms()
+		local output = simulate({ { slot = "Belt", item = bare_belt } }, build)
+		assert.are.same({
+			"Sunny Thawing Charm of the Copious no longer counts: with the changes it does not fit in 'Charm 2'",
+		}, output.warnings)
+	end)
+
+	it("cannot be changed when the new belt has no slot for it", function()
+		local build, bare_belt = build_with_charms()
+		local results = run_cases({
+			{ { { slot = "Charm 2", quality = 20 }, { slot = "Belt", item = bare_belt } }, build = build },
+			{ { { slot = "Charm 2", quality = 20 } }, build = build },
+		})
+		local err = support.error_of(results[1])
+		assert.are.equal("invalid_request", err.code)
+		assert.is_truthy(err.message:find("'changes[0].slot' 'Charm 2' does not take Sunny Thawing Charm", 1, true),
+			err.message)
+		assert.is_nil(trade_site.output_of(results[2]).warnings)
+	end)
+end)
+
 -- A run of `trade` that finds the listings, and the file with what it printed.
 local function saved_search(fields, listings)
 	local search = trade_site.search_all({ { trade_site.handmade_box(listings), fields = fields } })[1]
