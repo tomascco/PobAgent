@@ -110,8 +110,9 @@ local function find_gem(skills_tab, change, place)
 	return found, group
 end
 
--- What grants the gem to the build, or nil for one that the owner put there. PoB writes the first
--- gem of a group that has a source again in each calculation, and all those of the explosions.
+-- What grants the gem to the build, or nil for one that the owner put there. PoB makes the first
+-- gem of a group that has a source again when it calculates or loads the build, and all those of
+-- the explosions, so a change to one would not last.
 local function granted_by(group, gem)
 	if not group.source or gem ~= group.gemList[1] and group.source ~= "Explode" then
 		return nil
