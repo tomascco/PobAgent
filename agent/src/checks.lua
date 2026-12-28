@@ -88,14 +88,18 @@ function checks.fields_of(fields, required, unknown_suffix)
 	end
 end
 
-function checks.object_of(fields, required)
-	local check = checks.fields_of(fields, required)
+-- An object that passes the check.
+function checks.object(check)
 	return function(value, name)
 		if not json.is_object(value) then
 			return "'" .. name .. "' must be an object"
 		end
 		return check(value, name)
 	end
+end
+
+function checks.object_of(fields, required)
+	return checks.object(checks.fields_of(fields, required))
 end
 
 function checks.list_of(check_item)

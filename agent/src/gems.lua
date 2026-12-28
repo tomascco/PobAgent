@@ -51,51 +51,41 @@ local function group_text(group)
 	return table.concat(names, ", ")
 end
 
-local function group_has_gem(group, name)
-	for _, gem in ipairs(group.gemList or {}) do
-		if same_gem_name(gem_name(gem), name) then
-			return true
-		end
-	end
-	return false
+local function describe(groups)
+	return table.concat(tablex.imap(group_text, groups), " | ")
+end
+
+-- Those of the socket groups that have a gem with the name.
+local function groups_with(groups, name)
+	return tablex.filter(groups, function(group)
+		return tablex.find_if(group.gemList or {}, function(gem)
+			return same_gem_name(gem_name(gem), name)
+		end) ~= nil
+	end)
 end
 
 -- The gem of the change and its group, or nil and the error.
 local function find_gem(skills_tab, change, place)
-	local wanted = change.gem
-	local groups = {}
-	for _, group in ipairs(skills_tab.socketGroupList) do
-		if group_has_gem(group, wanted) then
-			groups[#groups + 1] = group
-		end
-	end
+	local wanted, mate = change.gem, change["in"]
+	local groups = groups_with(skills_tab.socketGroupList, wanted)
 	if #groups == 0 then
 		local names = gem_names(skills_tab)
 		return invalid("unknown gem '" .. wanted .. "' in '" .. place .. ".gem'; gems the build has: "
 			.. (#names > 0 and table.concat(names, ", ") or "none"))
 	end
-	if change["in"] then
-		local matching = {}
-		for _, group in ipairs(groups) do
-			if group_has_gem(group, change["in"]) then
-				matching[#matching + 1] = group
-			end
-		end
+	if mate then
+		local matching = groups_with(groups, mate)
 		if #matching == 0 then
-			local descriptions = tablex.imap(group_text, groups)
-			return invalid("no gem '" .. change["in"] .. "' in a group with '" .. wanted .. "' in '" .. place
-				.. ".in'; groups with '" .. wanted .. "': " .. table.concat(descriptions, " | "))
+			return invalid("no gem '" .. mate .. "' in a group with '" .. wanted .. "' in '" .. place
+				.. ".in'; groups with '" .. wanted .. "': " .. describe(groups))
 		end
 		groups = matching
 	end
 	if #groups > 1 then
-		local descriptions = tablex.imap(group_text, groups)
-		if change["in"] then
-			return invalid("'" .. place .. ".in' '" .. change["in"] .. "' is in more than one group with '" .. wanted
-				.. "'; 'in' does not choose one: " .. table.concat(descriptions, " | "))
-		end
-		return invalid("'" .. place .. ".gem' '" .. wanted .. "' is in more than one group; use 'in' to choose one: "
-			.. table.concat(descriptions, " | "))
+		return invalid((mate and "'" .. place .. ".in' '" .. mate .. "' is in more than one group with '" .. wanted
+			.. "'; 'in' does not choose one: "
+			or "'" .. place .. ".gem' '" .. wanted .. "' is in more than one group; use 'in' to choose one: ")
+			.. describe(groups))
 	end
 	local group, found = groups[1], nil
 	for _, gem in ipairs(group.gemList or {}) do
@@ -122,10 +112,15 @@ local function granted_by(group, gem)
 	return group.sourceNode and "the passive tree" or "PoB"
 end
 
+-- What PoB knows of what the gem does, or nil when it does not know the gem.
+local function effect_of(gem)
+	return gem.grantedEffect or gem.gemData and gem.gemData.grantedEffect
+end
+
 -- What is wrong with a level for the gem, if anything: PoB would use the nearest one that it has.
 -- A gem that PoB does not know has no levels to check.
 local function level_problem(gem, level)
-	local effect = gem.grantedEffect or gem.gemData and gem.gemData.grantedEffect
+	local effect = effect_of(gem)
 	if not effect or effect.levels[level] then
 		return nil
 	end
@@ -137,6 +132,16 @@ local function level_problem(gem, level)
 	return "its levels are " .. levels[1] .. " to " .. levels[#levels]
 end
 
+-- Why PoB does not count the gem, whatever its own state is, or nil when it does. The group of the
+-- main skill counts also when it is disabled.
+local function idle_reason(skills_tab, group, gem)
+	if not effect_of(gem) then
+		return "PoB does not know it"
+	elseif not group.enabled and group ~= skills_tab.socketGroupList[skills_tab.build.mainSocketGroup] then
+		return "its group is disabled in the build"
+	end
+end
+
 -- What `applied` tells of a gem, besides its name.
 local function details_of(gem)
 	return {
@@ -146,8 +151,9 @@ local function details_of(gem)
 	}
 end
 
--- Changes the gem of the change and returns what `applied` tells of it, or nil and the error.
-function gems.apply(skills_tab, change, place)
+-- Changes the gem of the change and returns what `applied` tells of it, or nil and the error. Adds
+-- to the `warnings` when the gem does not count.
+function gems.apply(skills_tab, change, place, warnings)
 	local gem, group = find_gem(skills_tab, change, place)
 	if not gem then
 		return nil, group
@@ -172,6 +178,10 @@ function gems.apply(skills_tab, change, place)
 		gem.enabled = change.enabled
 	end
 	skills_tab:ProcessSocketGroup(group)
+	local reason = idle_reason(skills_tab, group, gem)
+	if reason then
+		table.insert(warnings, gem_name(gem) .. " does not count: " .. reason)
+	end
 	-- Also what is the same, since a change to a gem that is disabled makes no difference.
 	local entry = { gem = gem_name(gem) }
 	for name, value in pairs(details_of(gem)) do

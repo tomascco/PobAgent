@@ -401,7 +401,7 @@ local function simulate(build, changes)
 	for position, change in ipairs(changes) do
 		local place = "changes[" .. position - 1 .. "]"
 		if change.gem then
-			local entry, gem_err = gems.apply(build.skillsTab, change, place)
+			local entry, gem_err = gems.apply(build.skillsTab, change, place, warnings)
 			if not entry then
 				return nil, gem_err
 			end

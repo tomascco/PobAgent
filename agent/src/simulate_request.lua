@@ -1,7 +1,6 @@
 -- Reads the JSON request of `simulate`: checks each field and brings the listings that it names.
 -- What only PoB can tell, such as whether a slot or a rune exists, is checked in simulation.lua.
 local checks = require("checks")
-local json = require("json")
 local saved_result = require("saved_result")
 
 local simulate_request = {}
@@ -38,9 +37,6 @@ local gem_change = checks.fields_of(gem_fields, { "gem" }, " for a gem change")
 
 -- The change with its fields, which have to go together.
 local function check_change(value, name)
-	if not json.is_object(value) then
-		return "'" .. name .. "' must be an object"
-	end
 	local has_gem_field = value.gem ~= nil or value["in"] ~= nil or value.level ~= nil or value.enabled ~= nil
 	if value.gem ~= nil or value.slot == nil and has_gem_field then
 		if value.slot ~= nil then
@@ -72,7 +68,7 @@ local function check_change(value, name)
 	end
 end
 
-local request_fields = { changes = non_empty(list_of(check_change), "change") }
+local request_fields = { changes = non_empty(list_of(checks.object(check_change)), "change") }
 
 -- The request in a file or, with "-", in standard input: its `changes`, in which `listing` is
 -- what saved_result.to_equip() returned. Or nil and the error.

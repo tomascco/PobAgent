@@ -282,11 +282,10 @@ local function with_elemental_weakness(level, quality)
 			.. '" nameSpec="Elemental Weakness" quality="' .. quality .. '"')
 end
 
--- The fixture without the Doedre's Undoing support of Elemental Weakness.
-local function without_doedres_undoing()
-	return support.replace(support.fixture_xml,
-		'enabled="true" gemId="Metadata/Items/Gem/SupportGemDoedresUndoing"',
-		'enabled="false" gemId="Metadata/Items/Gem/SupportGemDoedresUndoing"')
+-- The fixture with the gem disabled, given the end of its id.
+local function without_gem(id)
+	local gem = 'gemId="Metadata/Items/Gem/' .. id .. '"'
+	return support.replace(support.fixture_xml, 'enabled="true" ' .. gem, 'enabled="false" ' .. gem)
 end
 
 -- What `applied` tells of a gem: its level, its quality and its state, each as `{ before, after }`.
@@ -308,15 +307,12 @@ describe("a gem in pob-agent simulate", function()
 			{ { { gem = "Doedre's Undoing", enabled = false } } },
 			{ { { gem = "Elemental Weakness", enabled = false } } },
 		})
-		local without_elemental = support.replace(support.fixture_xml,
-			'enabled="true" gemId="Metadata/Items/Gem/SkillGemElementalWeakness"',
-			'enabled="false" gemId="Metadata/Items/Gem/SkillGemElementalWeakness"')
 		assert_same_as_stats(support.fixture_xml, {
 			with_elemental_weakness(21, 0),
 			with_elemental_weakness(18, 20),
 			with_elemental_weakness(21, 20),
-			without_doedres_undoing(),
-			without_elemental,
+			without_gem("SupportGemDoedresUndoing"),
+			without_gem("SkillGemElementalWeakness"),
 		}, outputs)
 		local on = { true, true }
 		assert.are.same({
@@ -330,11 +326,32 @@ describe("a gem in pob-agent simulate", function()
 	end)
 
 	it("tells that the gem it changes is disabled", function()
-		local disabled = support.replace(support.fixture_xml,
-			'enabled="true" gemId="Metadata/Items/Gem/SkillGemElementalWeakness"',
-			'enabled="false" gemId="Metadata/Items/Gem/SkillGemElementalWeakness"')
-		local output = simulate({ { gem = "Elemental Weakness", level = 21 } }, build_file(disabled))
+		local output = simulate({ { gem = "Elemental Weakness", level = 21 } },
+			build_file(without_gem("SkillGemElementalWeakness")))
 		assert.are.same({ applied_gem("Elemental Weakness", { 18, 21 }, { 0, 0 }, { false, false }) }, output.applied)
+	end)
+
+	it("is told not to count when its group is disabled or PoB does not know it", function()
+		-- The change of one gem and the build with its group, or its name, as it is in the XML.
+		local function build_with(pattern, replacement)
+			local xml, count = support.fixture_xml:gsub(pattern, replacement)
+			assert.are.equal(1, count)
+			return build_file(xml)
+		end
+		local despair = { { gem = "Despair", level = 21 } }
+		local outputs = simulate_all({
+			{ despair,
+				build = build_with('(<Skill enabled=)"true"([^>]*>%s*<Gem [^>]*nameSpec="Despair")', '%1"false"%2') },
+			{ { { gem = "Strange Curse", level = 99 } },
+				build = build_with('gemId="[^"]*" (level="%d+") nameSpec="Despair" (quality="%d+") skillId="[^"]*"',
+					'%1 nameSpec="Strange Curse" %2') },
+			{ despair },
+		})
+		assert.are.same({ "Despair does not count: its group is disabled in the build" }, outputs[1].warnings)
+		assert.are.same({}, outputs[1].changes)
+		assert.are.same({ "Strange Curse does not count: PoB does not know it" }, outputs[2].warnings)
+		assert.are.same({}, outputs[2].changes)
+		assert.is_nil(outputs[3].warnings)
 	end)
 
 	it("chooses among gems of the same name with `in`, and refuses without it", function()
