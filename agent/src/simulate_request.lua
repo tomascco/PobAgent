@@ -54,7 +54,7 @@ end
 local request_fields = { changes = some(list_of(check_change), "change") }
 
 -- The request in a file or, with "-", in standard input: its `changes`, in which `listing` is
--- what saved_result.item() returned. Or nil and the error.
+-- what saved_result.to_equip() returned. Or nil and the error.
 function simulate_request.load(source)
 	local request, request_err = checks.load(source, request_fields, { "changes" })
 	if not request then
@@ -62,7 +62,7 @@ function simulate_request.load(source)
 	end
 	for position, entry in ipairs(request.changes) do
 		if entry.listing then
-			local listing, listing_err = saved_result.item(entry.listing.result, entry.listing.position)
+			local listing, listing_err = saved_result.to_equip(entry.listing.result, entry.listing.position)
 			if not listing then
 				listing_err.message = "'changes[" .. position - 1 .. "].listing': " .. listing_err.message
 				return nil, listing_err

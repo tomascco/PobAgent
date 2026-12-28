@@ -54,7 +54,7 @@ local adjusted_fields = checks.object_of({
 
 -- The listing at that position of the result in the file, counted from 1: its `name`,
 -- `price`, `seller` and `url`, the text of its `item` and what was `adjusted` in it, which only
--- saved_result.item() checks. Or nil and the error.
+-- saved_result.to_equip() checks. Or nil and the error.
 function saved_result.listing(source, position)
 	local text, read_err = file.read(source)
 	if not text then
@@ -87,7 +87,7 @@ end
 saved_result.invalid = invalid
 
 -- The same listing, for its item to be equipped: `adjusted` is what `trade` prints, or absent.
-function saved_result.item(source, position)
+function saved_result.to_equip(source, position)
 	local listing, listing_err = saved_result.listing(source, position)
 	if not listing then
 		return nil, listing_err

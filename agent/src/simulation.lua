@@ -115,8 +115,8 @@ local function find_passives(build, names, place)
 	return found
 end
 
--- Takes out and adds the mods that the change names. Returns the item with them, or nil and the
--- error.
+-- Takes out and adds the mods that the change names, and writes their lines in the entry. Returns
+-- the item with them, or nil and the error.
 local function change_mods(item, change, place, entry)
 	for position, text in ipairs(change.removeMods or {}) do
 		local line, reason = items.remove_mod(item, text)
@@ -138,11 +138,18 @@ local function change_mods(item, change, place, entry)
 	return items.reread(item)
 end
 
--- The changes to the item in the slot that the request names one by one.
-local edits = { "runes", "quality", "anoints", "addMods", "removeMods" }
+-- The fields that say which item goes in which slot. The others edit the item.
+local fields_of_the_item = { "slot", "item", "listing" }
 
--- Makes them. Returns the item with them, or nil and the error.
-local function edit(build, item, change, place, entry)
+local function has_edits(change)
+	return tablex.find_if(tablex.keys(change), function(field)
+		return not tablex.find(fields_of_the_item, field)
+	end) ~= nil
+end
+
+-- Edits the item as the change says, and writes in the entry the lines of the mods. Returns the
+-- item with the edits, or nil and the error.
+local function edit(build, item, change, place, entry, warnings)
 	if change.addMods or change.removeMods then
 		local changed, mods_err = change_mods(item, change, place, entry)
 		if not changed then
@@ -170,6 +177,13 @@ local function edit(build, item, change, place, entry)
 		local message = runes.set(build.itemsTab, item, change.runes, place .. ".runes")
 		if message then
 			return invalid(message)
+		end
+		local kept = tablex.filter(runes.of(item), function(name)
+			return not tablex.find(change.runes, name)
+		end)
+		if #kept > 0 then
+			table.insert(warnings, item.name .. " keeps what is bound to its sockets, besides '" .. place .. ".runes': "
+				.. table.concat(kept, ", "))
 		end
 	end
 	return items.reread(item)
@@ -238,15 +252,13 @@ local function apply(build, change, place, equipped, warnings)
 	if not item then
 		return nil, before
 	end
-	if tablex.find_if(edits, function(field)
-		return change[field] ~= nil
-	end) then
+	if has_edits(change) then
 		if not adjustment.can_change(item) then
 			table.insert(warnings, "'" .. place .. "' changes " .. item.name .. ", which is "
 				.. (item.corrupted and "corrupted" or item.mirrored and "mirrored" or "sanctified")
 				.. ": the game does not allow it")
 		end
-		local edited, edit_err = edit(build, item, change, place, entry)
+		local edited, edit_err = edit(build, item, change, place, entry, warnings)
 		if not edited then
 			return nil, edit_err
 		end

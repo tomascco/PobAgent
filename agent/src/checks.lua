@@ -1,4 +1,5 @@
--- Reads the JSON request of a command and checks its fields. What only PoB can tell, such as
+-- Reads the JSON request of a command and checks its fields, and has the checks for other JSON that
+-- the tool is given. What only PoB can tell, such as
 -- whether a slot exists, is checked where the request is used.
 local file = require("pl.file")
 local json = require("json")

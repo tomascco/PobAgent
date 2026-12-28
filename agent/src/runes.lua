@@ -1,6 +1,7 @@
--- Chooses the runes that a listing is judged with: those it has for sale, those of the equipped
--- item, the common ones that suit it best or those that the request names. PoB's
--- CopyAnointsAndAugments does not fit: it only copies, and it empties the sockets left over.
+-- Gives an item the runes that a request names, and chooses those that a listing is judged with:
+-- those it has for sale, those of the equipped item, the common ones that suit it best or those
+-- that the request names. PoB's CopyAnointsAndAugments does not fit: it only copies, and it
+-- empties the sockets left over.
 -- luacheck: globals data new
 local tablex = require("pl.tablex")
 local adjustment = require("adjustment")

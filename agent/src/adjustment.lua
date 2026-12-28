@@ -1,5 +1,5 @@
--- Changes PoB's item of a listing as the owner does after buying it, so that it is judged
--- as it will be worn. PoB's own functions for this do not fit: NormaliseQuality changes
+-- Changes the quality and the anoints of an item. For a listing, as the owner does after buying it,
+-- so that it is judged as it will be worn. PoB's own functions for this do not fit: NormaliseQuality changes
 -- sanctified items and flasks, and raises to the default quality set in PoB's options, not
 -- always 20%; CopyAnointsAndAugments copies every enchantment, also those of a corruption, and erases
 -- the listing's when the equipped item has none.
@@ -48,6 +48,12 @@ local function anoints_of(item)
 	return lines, tablex.imap(anointed_passive, lines)
 end
 
+local function without_anoints(mod_lines)
+	return tablex.filter(mod_lines, function(mod_line)
+		return not anointed_passive(mod_line)
+	end)
+end
+
 -- Replaces the anoints with those of the equipped item, as many as fit. Returns the
 -- passive skills they allocate, or nil when it has the same ones already, in any order.
 local function copy_anoint(item, equipped)
@@ -61,9 +67,7 @@ local function copy_anoint(item, equipped)
 	if #lines == 0 or tablex.compare_no_order(passives, own_passives) then
 		return nil
 	end
-	local others = tablex.filter(item.enchantModLines, function(mod_line)
-		return not anointed_passive(mod_line)
-	end)
+	local others = without_anoints(item.enchantModLines)
 	-- A copy, since PoB writes in the lines of an item which item they are from.
 	item.enchantModLines = tablex.insertvalues(others, tablex.deepcopy(lines))
 	return passives
@@ -76,9 +80,7 @@ function adjustment.set_anoints(item, passives)
 	if #passives > limit then
 		return limit == 0 and "it cannot be anointed" or "it takes at most " .. limit
 	end
-	item.enchantModLines = tablex.filter(item.enchantModLines, function(mod_line)
-		return not anointed_passive(mod_line)
-	end)
+	item.enchantModLines = without_anoints(item.enchantModLines)
 	for _, passive in ipairs(passives) do
 		table.insert(item.enchantModLines, { enchant = true, line = "Allocates " .. passive })
 	end

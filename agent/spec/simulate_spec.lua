@@ -159,6 +159,15 @@ describe("pob-agent simulate", function()
 		assert.is_true(changes_by_stat(output).TotalEHP.after < changes_by_stat(output).TotalEHP.before)
 	end)
 
+	it("keeps the runes that are bound to their socket and warns of it", function()
+		local bound = helmet:gsub("Sockets: S", "Sockets: S S\nRune: Astrid's Creativity\nRune: Greater Storm Rune")
+		local output = simulate({ { slot = "Helmet", item = bound }, { slot = "Helmet", runes = { "Greater Body Rune" } } })
+		assert.are.same({ before = { "Astrid's Creativity", "Greater Storm Rune" },
+			after = { "Astrid's Creativity", "Greater Body Rune" } }, output.applied[2].runes)
+		assert.are.same({ "Doom Crown, Iron Crown keeps what is bound to its sockets, besides 'changes[1].runes': "
+			.. "Astrid's Creativity" }, output.warnings)
+	end)
+
 	it("warns of the lines of a new item that PoB does not count", function()
 		local output = simulate({ { slot = "Ring 1", item = ring .. "\n+5 to Splendid Nonsense" } })
 		assert.are.same({ "PoB does not count these lines of Doom Loop, Sapphire Ring in 'changes[0]': "
@@ -369,8 +378,9 @@ describe("the request of pob-agent simulate", function()
 			{ { slot = "Ring 1", addMods = { "+5 to Strength\nMirrored" } }, "'changes[1].addMods[0]'" },
 			{ { slot = "Ring 1", removeMods = { "Strength" } }, "'changes[1].removeMods[0]' matches no mod" },
 			{ { slot = "Ring 1", removeMods = { "Resistance" } }, "'changes[1].removeMods[0]' matches more than one mod" },
-			-- That of the rune, which `runes` takes out.
-			{ { slot = "Helmet", removeMods = { "Lightning Resistance" } }, "matches no mod" },
+			-- One is of the rune.
+			{ { slot = "Gloves", removeMods = { "Lightning Resistance" } }, "matches more than one mod" },
+			{ { slot = "Helmet", removeMods = { "Lightning Resistance" } }, "matches only the line of a rune" },
 		})
 	end)
 

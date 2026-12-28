@@ -5,7 +5,7 @@ local tablex = require("pl.tablex")
 
 local items = {}
 
--- PoB's lists of the mods that a change can touch. The lines of the runes come from the runes.
+-- PoB's lists of the mods that a change can add and take out.
 local mod_lists = { "enchantModLines", "implicitModLines", "explicitModLines" }
 
 -- PoB's item for the text, or nil when PoB does not know its base.
@@ -19,10 +19,10 @@ end
 -- A new item from what the item has now, as PoB does when it saves a build: some mods change
 -- others, and PoB only works it out while it reads them. It has the same `id`.
 function items.reread(item)
-	-- The affixes of a crafted item, besides its mods. When there are more than fit, PoB makes the
-	-- mods again from them, and the changes would be lost.
-	item.prefixes, item.suffixes = {}, {}
-	local copy = assert(items.read(item:BuildRaw()), "PoB cannot read its own item")
+	-- Without the affixes that a crafted item has besides its mods: when there are more than fit,
+	-- PoB makes the mods again from them, and the changes would be lost.
+	local stripped = setmetatable({ prefixes = {}, suffixes = {} }, { __index = item })
+	local copy = assert(items.read(stripped:BuildRaw()), "PoB cannot read its own item")
 	copy.id = item.id
 	return copy
 end
@@ -46,6 +46,16 @@ local function mods_of(item)
 	return mods
 end
 
+-- The mods of its runes, in the same form but without a `list`: they go with the rune. Those of
+-- the bonded kind, which PoB shows even when they do nothing, are left out.
+local function rune_mods_of(item)
+	return tablex.imap(function(mod_line)
+		return { line = shown(mod_line), mod_line = mod_line }
+	end, tablex.filter(item.runeModLines, function(mod_line)
+		return not mod_line.bonded and not mod_line.line:find("^Bonded: ")
+	end))
+end
+
 local function lines_of(mods)
 	return tablex.imap(function(mod)
 		return mod.line
@@ -59,10 +69,11 @@ function items.unread_lines(item)
 	end))
 end
 
--- Takes out the mod that has the text, as PoB shows it or as its item text writes it. Returns
--- its line, or nil and why not. The item has to be read again to count the change.
+-- Takes out the mod that has the text, as PoB shows it or as its item text writes it. The line of
+-- a rune counts as one that has the text, but it is not taken out. Returns the line, or nil and
+-- why not. The item has to be read again to count the change.
 function items.remove_mod(item, text)
-	local mods = mods_of(item)
+	local mods = tablex.insertvalues(mods_of(item), rune_mods_of(item))
 	local found = tablex.filter(mods, function(mod)
 		return mod.line:lower():find(text:lower(), 1, true) or mod.mod_line.line:lower():find(text:lower(), 1, true)
 	end)
@@ -72,6 +83,9 @@ function items.remove_mod(item, text)
 			.. (#candidates > 0 and ": " .. table.concat(candidates, " | ") or ", which has none")
 	end
 	local list = found[1].list
+	if not list then
+		return nil, "matches only the line of a rune of " .. item.name .. ", which 'runes' changes: " .. found[1].line
+	end
 	table.remove(list, tablex.find(list, found[1].mod_line))
 	return found[1].line
 end
