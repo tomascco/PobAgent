@@ -5,16 +5,10 @@ local saved_result = require("saved_result")
 
 local simulate_request = {}
 
-local text, list_of, object_of, whole = checks.text, checks.list_of, checks.object_of, checks.whole
+local list_of, object_of, some, whole = checks.list_of, checks.object_of, checks.some, checks.whole
+local text = checks.text
 
 local names = list_of(text)
-
--- A list that cannot be empty, of what `noun` says.
-local function some(check, noun)
-	return function(value, name)
-		return check(value, name) or (#value == 0 and "'" .. name .. "' must have at least one " .. noun or nil)
-	end
-end
 
 local change_fields = {
 	slot = text,

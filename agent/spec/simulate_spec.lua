@@ -168,10 +168,22 @@ describe("pob-agent simulate", function()
 			.. "Astrid's Creativity" }, output.warnings)
 	end)
 
-	it("warns of the lines of a new item that PoB does not count", function()
-		local output = simulate({ { slot = "Ring 1", item = ring .. "\n+5 to Splendid Nonsense" } })
-		assert.are.same({ "PoB does not count these lines of Doom Loop, Sapphire Ring in 'changes[0]': "
-			.. "+5 to Splendid Nonsense" }, output.warnings)
+	it("warns of a bound rune that stays besides an equal one that the change names", function()
+		local bound = helmet:gsub("Sockets: S", "Sockets: S S\nRune: Astrid's Creativity\nRune: Astrid's Creativity")
+		local outputs = simulate_all({
+			{ { { slot = "Helmet", item = bound, runes = { "Astrid's Creativity" } } } },
+			{ { { slot = "Helmet", item = bound, runes = { "Astrid's Creativity", "Astrid's Creativity" } } } },
+		})
+		assert.are.same({ "Doom Crown, Iron Crown keeps what is bound to its sockets, besides 'changes[0].runes': "
+			.. "Astrid's Creativity" }, outputs[1].warnings)
+		assert.is_nil(outputs[2].warnings)
+	end)
+
+	it("equips an item without the line that PoB does not understand when the change takes it out", function()
+		local output = simulate({ { slot = "Ring 1", item = ring .. "\n+5 to Splendid Nonsense",
+			removeMods = { "Splendid Nonsense" } } })
+		assert_same_as_stats(support.fixture_xml, { with_item("Ring 1", ring) }, { output })
+		assert.is_nil(output.warnings)
 	end)
 
 	it("keeps the skills that the changed item grants, with their supports", function()
@@ -204,6 +216,14 @@ describe("pob-agent simulate", function()
 		assert.are.same({ "Sunsplinter, Array Buckler still counts, but with the changes it does not fit in 'Weapon 2'" },
 			outputs[2].warnings)
 		assert.is_nil(outputs[3].warnings)
+	end)
+
+	it("warns of a changed item that still counts beside one that it does not fit with", function()
+		local maul = "Rarity: Rare\nDoom Maul\nGiant Maul\nImplicits: 0"
+		local output = simulate({ { slot = "Weapon 2", addMods = { "+50 to maximum Life" } },
+			{ slot = "Weapon 1", item = maul } })
+		assert.are.same({ "Sunsplinter, Array Buckler still counts, but with the changes it does not fit in 'Weapon 2'" },
+			output.warnings)
 	end)
 
 	it("leaves the build file as it was", function()
@@ -304,6 +324,8 @@ describe("a listing in pob-agent simulate", function()
 			{ saved("wrong field", { quality = 20 }), 1, "invalid_result" },
 			{ saved("no socket", { runes = { before = {}, after = { "Greater Body Rune" } } }), 1, "invalid_result" },
 			{ saved("no anoint", { anoint = { "Pure Energy" } }), 1, "invalid_result" },
+			{ saved("unknown line", nil, "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0\n+5 to Splendid Nonsense"),
+				1, "invalid_request" },
 			{ saved("no base", nil, "Rarity: Rare\nDoom Loop\nStrange Hoop"), 1, "invalid_result" },
 		}
 		local results = run_cases(tablex.imap(function(case)
@@ -360,6 +382,22 @@ describe("the request of pob-agent simulate", function()
 				[2] = "'changes[0].slot' 'Ring 1' does not take" },
 			{ { slot = "Ring 2", quality = 20 }, "'changes[1].slot' 'Ring 2' has no item to change" },
 			{ { slot = "Ring 2", empty = true }, "'changes[1].slot' 'Ring 2' has no item to take out" },
+			{ { slot = "Ring 1", item = ring .. "\n+5 to Splendid Nonsense" },
+				"PoB does not understand these lines of Doom Loop, Sapphire Ring in 'changes[1].item'" },
+		})
+	end)
+
+	it("is refused when another change takes out the item that it changes", function()
+		local bow = "Rarity: Rare\nDoom Bow\nGemini Bow\nImplicits: 0"
+		local socketed = ring:gsub("Implicits", "Sockets: J\nImplicits")
+		local ruby = "Rarity: Rare\nDoom Eye\nRuby\nImplicits: 0\n10% increased maximum Life"
+		local shield = { slot = "Weapon 2", quality = 20 }
+		assert_refused({
+			{ changes = { shield, { slot = "Weapon 1", item = bow } },
+				[2] = "'changes[0].slot' 'Weapon 2' does not take Sunsplinter, Array Buckler" },
+			{ changes = { { slot = "Weapon 1", item = bow }, shield }, [2] = "'changes[1].slot' 'Weapon 2' does not take" },
+			{ changes = { { slot = "Ring 1", item = socketed }, { slot = "Ring 1 Jewel Socket 1", item = ruby },
+				{ slot = "Ring 1", item = ring } }, [2] = "'changes[1].slot' 'Ring 1 Jewel Socket 1' does not take" },
 		})
 	end)
 
@@ -373,6 +411,8 @@ describe("the request of pob-agent simulate", function()
 			{ { slot = "Amulet", anoints = { "Pure Enemy" } }, "'Pure Enemy' in 'changes[1].anoints[0]'" },
 			{ { slot = "Amulet", anoints = { "Pure Energy", "Beef" } }, "'changes[1].anoints' does not go with" },
 			{ { slot = "Ring 1", anoints = { "Beef" } }, "it cannot be anointed" },
+			{ { slot = "Ring 1", anoints = {} }, "'changes[1].anoints' does not go with Sorrow Twirl" },
+			{ { slot = "Ring 1", runes = {} }, "'changes[1].runes' does not go with Sorrow Twirl" },
 			{ { slot = "Ring 1", addMods = { "+5 to Splendid Nonsense" } }, "'changes[1].addMods[0]'" },
 			{ { slot = "Ring 1", addMods = { "+5 to Strength", "Corrupted" } }, "'changes[1].addMods[1]'" },
 			{ { slot = "Ring 1", addMods = { "+5 to Strength\nMirrored" } }, "'changes[1].addMods[0]'" },

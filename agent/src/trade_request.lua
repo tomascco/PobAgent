@@ -23,16 +23,17 @@ end
 -- The switches that are on when the request does not say. The others are off.
 local on_by_default = { "includeCorrupted", "includeMirrored" }
 
-local list_of, object_of, one_of, whole = checks.list_of, checks.object_of, checks.one_of, checks.whole
+local list_of, object_of, one_of = checks.list_of, checks.object_of, checks.one_of
+local some, whole = checks.some, checks.whole
 local text, boolean, positive = checks.text, checks.boolean, checks.positive
 
-local weights = list_of(object_of({ stat = text, weightMult = positive }, { "stat", "weightMult" }))
+local weights = some(list_of(object_of({ stat = text, weightMult = positive }, { "stat", "weightMult" })), "stat")
 local mods = list_of(object_of({ tradeId = text, value = checks.number }, { "tradeId" }))
-local names = list_of(text)
+local names = some(list_of(text), "name")
 
 local function runes(value, name)
 	if json.is_array(value) then
-		return names(value, name) or (#value == 0 and "'" .. name .. "' must have at least one name" or nil)
+		return names(value, name)
 	elseif value ~= "best" and value ~= "listed" then
 		return "'" .. name .. "' must be one of: best, listed, or a list of names"
 	end
@@ -40,9 +41,7 @@ end
 
 local request_fields = {
 	slot = text,
-	statWeights = function(value, name)
-		return weights(value, name) or (#value == 0 and "'" .. name .. "' must have at least one stat" or nil)
-	end,
+	statWeights = weights,
 	maxPrice = positive,
 	maxPriceType = one_of(currencies),
 	maxLevel = whole(1, 100),

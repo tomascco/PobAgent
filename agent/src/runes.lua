@@ -119,27 +119,32 @@ function runes.of(item)
 end
 
 -- Gives the item exactly those runes, with more sockets when it has too few and its base takes
--- them. Those bound to their socket stay, whether the list has them or not. Returns the message
--- of what is wrong, if anything; `field` is where the request has the names. The item has to be
--- read again to count them.
+-- them. Those bound to their socket stay, whether the list has them or not. Returns the names of
+-- the bound ones that the list does not have, or nil and the message of what is wrong; `field` is
+-- where the request has the names. The item has to be read again to count them.
 function runes.set(items_tab, item, names, field)
+	local limit = math.max(item.itemSocketCount, item.base.socketLimit or 0)
+	if limit == 0 then
+		return nil, "'" .. field .. "' does not go with " .. item.name .. ", which takes no runes"
+	end
 	local valid_runes = items_tab:GetValidRunesForItem(item)
 	local message = unfit(names, fitting_names(valid_runes), field, item.name)
 	if message then
-		return message
+		return nil, message
 	end
-	local sockets, free, left = sockets_of(item), {}, tablex.copy(names)
+	local sockets, free, left, kept = sockets_of(item), {}, tablex.copy(names), {}
 	for index, name in ipairs(sockets) do
 		if not items_tab:IsSocketBoundRune(item, name, valid_runes) then
 			free[#free + 1] = index
 		elseif tablex.find(left, name) then
 			table.remove(left, tablex.find(left, name))
+		else
+			kept[#kept + 1] = name
 		end
 	end
-	local limit = math.max(#sockets, item.base.socketLimit or 0)
 	local room = limit - #sockets + #free
 	if #left > room then
-		return "'" .. field .. "' has more runes than " .. item.name .. " takes: it has room for " .. room
+		return nil, "'" .. field .. "' has more runes than " .. item.name .. " takes: it has room for " .. room
 	end
 	for index = #sockets + 1, #sockets + #left - #free do
 		free[#free + 1] = index
@@ -149,6 +154,7 @@ function runes.set(items_tab, item, names, field)
 	end
 	item.runes, item.itemSocketCount = sockets, #sockets
 	item:UpdateRunes()
+	return kept
 end
 
 -- How many sockets the item can have: as many as the equipped one, up to the limit of its base,

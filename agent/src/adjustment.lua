@@ -9,9 +9,14 @@ local adjustment = {}
 
 local full_quality = 20
 
+-- Why the game does not let the item be changed any more, in a word, or nil when it does.
+function adjustment.lock_of(item)
+	return item.corrupted and "corrupted" or item.mirrored and "mirrored" or item.sanctified and "sanctified" or nil
+end
+
 -- Whether the owner can still change the item after buying it.
 function adjustment.can_change(item)
-	return not (item.corrupted or item.mirrored or item.sanctified)
+	return not adjustment.lock_of(item)
 end
 
 -- Only weapons and armour: PoB's flasks and charms have a quality too.
@@ -74,11 +79,14 @@ local function copy_anoint(item, equipped)
 end
 
 -- Gives the item exactly those anoints, by the names of the passive skills. Returns the message
--- of what is wrong, if anything. The item has to be read again to count them.
+-- of what is wrong, if anything: an item that takes none does not take an empty list either. The
+-- item has to be read again to count them.
 function adjustment.set_anoints(item, passives)
 	local limit = anoint_limit(item)
-	if #passives > limit then
-		return limit == 0 and "it cannot be anointed" or "it takes at most " .. limit
+	if limit == 0 then
+		return "it cannot be anointed"
+	elseif #passives > limit then
+		return "it takes at most " .. limit
 	end
 	item.enchantModLines = without_anoints(item.enchantModLines)
 	for _, passive in ipairs(passives) do

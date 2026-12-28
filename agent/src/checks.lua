@@ -104,6 +104,13 @@ function checks.list_of(check_item)
 	end
 end
 
+-- A list that passes the check and is not empty, of what `noun` says.
+function checks.some(check, noun)
+	return function(value, name)
+		return check(value, name) or (#value == 0 and "'" .. name .. "' must have at least one " .. noun or nil)
+	end
+end
+
 -- An error of the request, as nil and the error.
 function checks.invalid(message)
 	return nil, { code = "invalid_request", message = message }
