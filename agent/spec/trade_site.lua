@@ -195,6 +195,44 @@ function trade_site.by_seller(output)
 	return list
 end
 
+-- What `stats` prints for each of the builds.
+function trade_site.stats_of(builds)
+	return tablex.imap(function(result)
+		luassert.are.equal(0, result.code, result.stdout .. result.stderr)
+		return support.decode(result.stdout)
+	end, support.run_all(tablex.imap(function(text)
+		return { { "stats", support.build_file(text) } }
+	end, builds)))
+end
+
+-- The changes of a listing by stat, for the player or for the minion.
+function trade_site.changes_by_stat(listing, kind)
+	local found = {}
+	for _, change in ipairs(listing.changes) do
+		if change.kind == (kind or "player") then
+			luassert.is_nil(found[change.stat], "listed twice: " .. change.stat)
+			found[change.stat] = change
+		end
+	end
+	return found
+end
+
+-- Fails unless the changes are the differences between two maps of stats, and only those.
+function trade_site.assert_changes(before, after, changes)
+	for stat in pairs(tablex.merge(before, after, true)) do
+		if before[stat] == after[stat] then
+			luassert.is_nil(changes[stat], stat .. " did not change")
+		else
+			luassert.is_truthy(changes[stat], stat .. " is missing")
+			support.assert_near(before[stat], changes[stat].before, stat)
+			support.assert_near(after[stat], changes[stat].after, stat)
+		end
+	end
+	for stat in pairs(changes) do
+		luassert.is_truthy(before[stat] or after[stat], "`stats` does not print " .. stat)
+	end
+end
+
 -- The league and the query in the address of a search, read as the site does: the ids in its
 -- recorded answers are queries in the same form.
 function trade_site.linked(url)

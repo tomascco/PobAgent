@@ -105,8 +105,7 @@ local function object_of(checks, required)
 	end
 end
 
-local function list_of(checks, required)
-	local check_item = object_of(checks, required)
+local function list_of(check_item)
 	return function(value, name)
 		if not json.is_array(value) then
 			return "'" .. name .. "' must be a list"
@@ -121,24 +120,15 @@ local function list_of(checks, required)
 	end
 end
 
-local weights = list_of({ stat = text, weightMult = positive }, { "stat", "weightMult" })
-local mods = list_of({ tradeId = text, value = number }, { "tradeId" })
-
--- The modes of `runes`. The other value that it takes is a list of names.
-local rune_modes = { "best", "listed" }
+local weights = list_of(object_of({ stat = text, weightMult = positive }, { "stat", "weightMult" }))
+local mods = list_of(object_of({ tradeId = text, value = number }, { "tradeId" }))
+local names = list_of(text)
 
 local function runes(value, name)
-	if not json.is_array(value) then
-		return one_of(rune_modes)(value, name) and "'" .. name .. "' must be one of: "
-			.. table.concat(rune_modes, ", ") .. ", or a list of names" or nil
-	elseif #value == 0 then
-		return "'" .. name .. "' must have at least one name"
-	end
-	for position, rune in ipairs(value) do
-		local message = text(rune, name .. "[" .. position - 1 .. "]")
-		if message then
-			return message
-		end
+	if json.is_array(value) then
+		return names(value, name) or (#value == 0 and "'" .. name .. "' must have at least one name" or nil)
+	elseif value ~= "best" and value ~= "listed" then
+		return "'" .. name .. "' must be one of: best, listed, or a list of names"
 	end
 end
 

@@ -3,6 +3,7 @@
 -- CopyAnointsAndAugments does not fit: it only copies, and it empties the sockets left over.
 -- luacheck: globals data new
 local tablex = require("pl.tablex")
+local adjustment = require("adjustment")
 local mod_sources = require("mod_sources")
 
 local runes = {}
@@ -15,11 +16,11 @@ end, { "Body", "Desert", "Glacial", "Storm", "Iron", "Mind", "Resolve", "Robust"
 -- What PoB has for a socket with nothing in it.
 local none = "None"
 
--- What the line of a unique item that takes the runes of another type says.
+-- What the line of an item that takes the runes of another type says.
 local other_type = "gains bonuses from Socketed "
 
--- Up to this many sockets, every combination of the common runes is tried.
-local max_combined = 2
+-- With up to a pair of sockets, every combination of the common runes is tried.
+local pair = 2
 
 -- Two gains closer than this are the same one but for rounding.
 local tolerance = 1e-9
@@ -42,31 +43,35 @@ local function fitting_names(valid_runes)
 end
 
 -- One item of each kind that takes runes in the category: PoB tells them by the type of the base.
--- Some unique items take the runes of another type, which one of their lines says.
+-- Some bases and unique items take the runes of another type, which one of their lines says.
 local function samples_of(category)
 	local samples = {}
-	local function add(base_name, line)
-		local item = new("Item"):Item("Rarity: RARE\nSample\n" .. base_name .. "\nSockets: S\nImplicits: 0\n" .. line)
+	local function add(base, line)
+		local item = new("Item"):Item("Rarity: RARE\nSample\n" .. base.name .. "\nSockets: S\nImplicits: 0\n" .. line)
 		if item.base then
 			samples[#samples + 1] = item
 		end
 	end
+	local function add_other_types(base, text)
+		for line in text:gmatch("[^\n]*" .. other_type .. "[^\n]*") do
+			add(base, (line:gsub("{[^}]*}", "")))
+		end
+	end
 	local seen = {}
 	for _, base in pairs(data.itemBases) do
-		if (base.socketLimit or 0) > 0 and not seen[base.type] and mod_sources.is_in_category(base, category) then
-			seen[base.type] = true
-			add(base.name, "")
+		if mod_sources.is_in_category(base, category) then
+			if (base.socketLimit or 0) > 0 and not seen[base.type] then
+				seen[base.type] = true
+				add(base, "")
+			end
+			add_other_types(base, base.implicit or "")
 		end
 	end
 	for _, texts in pairs(data.uniques) do
 		for _, text in ipairs(texts) do
-			if text:find(other_type, 1, true) then
-				local unique = new("Item"):Item(text, "UNIQUE")
-				if unique.base and mod_sources.is_in_category(unique.base, category) then
-					for line in text:gmatch("[^\n]*" .. other_type .. "[^\n]*") do
-						add(unique.base.name, (line:gsub("{[^}]*}", "")))
-					end
-				end
+			local unique = text:find(other_type, 1, true) and new("Item"):Item(text, "UNIQUE")
+			if unique and unique.base and mod_sources.is_in_category(unique.base, category) then
+				add_other_types(unique.base, text)
 			end
 		end
 	end
@@ -76,14 +81,14 @@ end
 -- What is wrong with a list of names for a slot, if anything. `category` is that of the items
 -- searched for the slot, as mod_sources names it.
 function runes.check(items_tab, names, slot, category)
-	local fitting = {}
+	local known_names = {}
 	for _, sample in ipairs(samples_of(category)) do
-		tablex.update(fitting, fitting_names(items_tab:GetValidRunesForItem(sample)))
+		tablex.update(known_names, fitting_names(items_tab:GetValidRunesForItem(sample)))
 	end
 	for position, name in ipairs(names) do
-		if not fitting[name] then
+		if not known_names[name] then
 			local place = "'" .. name .. "' in 'runes[" .. position - 1 .. "]'"
-			local known = tablex.keys(fitting)
+			local known = tablex.keys(known_names)
 			table.sort(known)
 			return (data.itemMods.Runes[name] and "the rune " .. place .. " does not fit '" .. slot .. "'"
 				or "unknown rune " .. place) .. "; runes for '" .. slot .. "': "
@@ -187,14 +192,14 @@ local function new_fitting(items_tab, item, equipped, judge)
 	return fitting
 end
 
--- The way with the common runes that suit the item best, or nil when none fits.
+-- The way with the common runes that suit the item best, or nil when none fits or no socket is free.
 local function try_common(fitting)
 	local names = tablex.filter(common, function(name)
 		return fitting.fits[name]
 	end)
 	if #names == 0 or fitting.free == 0 then
 		return nil
-	elseif fitting.free > max_combined then
+	elseif fitting.free > pair then
 		-- One socket at a time, with the next ones still empty.
 		local chosen, best = tablex.new(fitting.free, none), nil
 		for position = 1, fitting.free do
@@ -210,7 +215,7 @@ local function try_common(fitting)
 	end
 	local ways = {}
 	for first, name in ipairs(names) do
-		for second = first, fitting.free == max_combined and #names or first do
+		for second = first, fitting.free == pair and #names or first do
 			ways[#ways + 1] = fitting.try({ name, names[second] })
 		end
 	end
@@ -238,12 +243,16 @@ local function choose(fitting, equipped, wanted)
 	return named.judgement.shortfall > 0 and listed.judgement.shortfall == 0 and listed or named
 end
 
--- Puts in the item, which can be changed, the runes that it is judged with, given the one in its
--- slot, if any, and what the request wants: "best" or a list of names. `judge` judges the item as
+-- Puts in the item the runes that it is judged with, given the one in its slot, if any, and what
+-- the request wants: "best", "listed" or a list of names. `judge` judges the item as
 -- it is at that moment and returns the `gain` and the `shortfall`, which is 0 when it keeps
 -- the constraint. Returns what changed (`runes` and `sockets`), or nil when nothing did, the
 -- judgement of the item and that of the item with the sockets it has for sale.
-function runes.fit(items_tab, item, equipped, wanted, judge)
+function runes.apply(items_tab, item, equipped, wanted, judge)
+	if wanted == "listed" or not adjustment.can_change(item) then
+		local judgement = judge()
+		return nil, judgement, judgement
+	end
 	local fitting = new_fitting(items_tab, item, equipped, judge)
 	local listed = fitting.listed
 	local way = choose(fitting, equipped, wanted)

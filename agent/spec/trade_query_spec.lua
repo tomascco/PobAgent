@@ -624,16 +624,21 @@ describe("pob-agent trade request errors", function()
 				"the rune 'Fenumus' Rune of Spinning' in 'runes[0]' does not fit 'Helmet'; runes for 'Helmet': " },
 			-- The item in the slot is a wand.
 			{ '{"slot": "Weapon 1", "runes": ["Countess Seske\'s Rune of Archery"]}', "does not fit 'Weapon 1'" },
-			{ '{"slot": "Ring 1", "runes": ["Greater Storm Rune"]}', "does not fit 'Ring 1'; runes for 'Ring 1': none" },
+			{ '{"slot": "Flask 1", "runes": ["Greater Storm Rune"]}', "does not fit 'Flask 1'; runes for 'Flask 1': none" },
+			-- The rings that take runes count as gloves.
+			{ '{"slot": "Ring 1", "runes": ["Tzamoto\'s Soul Core of Ferocity"]}', "does not fit 'Ring 1'" },
 			{ '{"slot": "Jewel 61419", "jewelType": "Base", "runes": ["Greater Storm Rune"]}', "does not fit 'Jewel 61419'" },
 		})
 	end)
 
-	-- Darkness Enthroned is a belt with sockets, which counts as an item of another slot.
-	it("takes the runes that fit only a unique item of the slot", function()
+	-- Darkness Enthroned is a belt with sockets, which counts as an item of another slot. Some bases
+	-- of jewellery do so too, such as Grasping Ring and Corona Amulet.
+	it("takes the runes that fit only some items of the slot", function()
 		for _, result in ipairs(run_all({
 			{ '{"slot": "Belt", "runes": ["Greater Storm Rune", "Tzamoto\'s Soul Core of Ferocity"]}' },
 			{ '{"slot": "Weapon 1", "runes": ["Ancient Rune of Decay"]}' },
+			{ '{"slot": "Ring 1", "runes": ["Greater Storm Rune", "Fenumus\' Rune of Spinning"]}' },
+			{ '{"slot": "Amulet", "runes": ["Tzamoto\'s Soul Core of Ferocity"]}' },
 		})) do
 			assert.are.equal(0, result.code, result.stdout)
 		end

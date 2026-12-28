@@ -134,7 +134,8 @@ end
 local function new_judge(build, request, weights)
 	local calculator = build.calcsTab:GetMiscCalculator()
 	local before, output_before = read_stats(build, calculator)
-	-- The score and the constraints need calculations of their own only to leave Runic Ward out.
+	-- The score and the constraints compare stats that leave Runic Ward out, unless the request
+	-- includes it.
 	local compared_calculator, compared_before = calculator, output_before
 	if not request.includeRunicWard then
 		compared_calculator, compared_before = build.calcsTab.calcs.getMiscCalculator(without_runic_ward(build))
@@ -165,12 +166,7 @@ local function new_judge(build, request, weights)
 					and constraints.shortfall(request.constraints, compared_before, compared_after) or 0,
 			}
 		end
-		local changed, judgement, listed_judgement
-		if request.runes == "listed" or not adjustment.can_change(item) then
-			judgement = judge_item()
-		else
-			changed, judgement, listed_judgement = runes.fit(items_tab, item, equipped, request.runes, judge_item)
-		end
+		local changed, judgement, listed_judgement = runes.apply(items_tab, item, equipped, request.runes, judge_item)
 		if judgement.shortfall > 0 then
 			return nil, "constraint"
 		end

@@ -2,6 +2,7 @@ local tablex = require("pl.tablex")
 local support = require("support")
 local trade_site = require("trade_site")
 local handmade_box, by_seller = trade_site.handmade_box, trade_site.by_seller
+local stats_of = trade_site.stats_of
 local search_all, output_of = trade_site.search_all, trade_site.output_of
 local assert_near, build_file, with_item = support.assert_near, support.build_file, support.with_item
 
@@ -49,35 +50,13 @@ local function with_runes(item, runes)
 	end))
 end
 
--- The gain of each build over the first one, by the default weights, and the stats of each. No
--- skill of the fixture is in Full DPS, so its damage is that of the main one.
-local function printed(builds)
-	local all = tablex.imap(function(result)
-		return output_of(result).stats
-	end, support.run_all(tablex.imap(function(text)
-		return { { "stats", build_file(text) } }
-	end, builds)))
-	local function gain(stats, stat)
-		return (stats[stat] / all[1][stat] - 1) * 100
+-- The gain of a build over another, given what `stats` prints for them, by the default weights.
+-- No skill of the fixture is in Full DPS, so its damage is that of the main one.
+local function gain(before, after)
+	local function gain_of(stat)
+		return (after.stats[stat] / before.stats[stat] - 1) * 100
 	end
-	return tablex.imap(function(stats)
-		return (gain(stats, "TotalDPS") + 0.5 * gain(stats, "TotalEHP")) / 1.5
-	end, all), all
-end
-
--- Fails unless what changes with the listing is what `stats` prints for the build with it.
-local function assert_worn(before, after, listing)
-	local changed = {}
-	for _, change in ipairs(listing.changes) do
-		if change.kind == "player" then
-			assert_near(before[change.stat], change.before, change.stat)
-			assert_near(after[change.stat], change.after, change.stat)
-			changed[change.stat] = true
-		end
-	end
-	for stat, value in pairs(after) do
-		assert.are.equal(value ~= before[stat], changed[stat] == true, stat)
-	end
+	return (gain_of("TotalDPS") + 0.5 * gain_of("TotalEHP")) / 1.5
 end
 
 -- The fixture with an item in the slot that has only runes, one in each socket.
@@ -107,11 +86,11 @@ describe("a listing with sockets", function()
 		local listing = output.listings[1]
 		assert.are.same({ runes = { before = {}, after = { "Greater Storm Rune" } } }, listing.adjusted)
 		assert.is_nil(listing.item:find("Storm", 1, true))
-		local gains, stats = printed({ support.fixture_xml,
+		local printed = stats_of({ support.fixture_xml,
 			with_item("Helmet", with_runes(listing.item, { "Greater Storm Rune" })), with_item("Helmet", listing.item) })
-		assert_near(gains[2], listing.gainPercent)
-		assert_worn(stats[1], stats[2], listing)
-		assert_near(gains[3], listing.withoutRunes.gainPercent)
+		assert_near(gain(printed[1], printed[2]), listing.gainPercent)
+		trade_site.assert_changes(printed[1].stats, printed[2].stats, trade_site.changes_by_stat(listing))
+		assert_near(gain(printed[1], printed[3]), listing.withoutRunes.gainPercent)
 		assert.is_false(listing.withoutRunes.keepsConstraint)
 	end)
 
@@ -177,6 +156,16 @@ describe("a listing with sockets", function()
 			output_of(results[2]).listings[1].adjusted)
 	end)
 
+	it("of a ring gets runes when its base takes them", function()
+		local ring = socketed("ring", "Grasping Ring", 1, {}, { implicitMods = {
+			{ description = "This item gains bonuses from Socketed Items as though it was Gloves" },
+		} })
+		local listing = output_of(search_all({
+			{ handmade_box({ ring }), fields = weighing("Life", "Ring 1") },
+		})[1]).listings[1]
+		assert.are.same(changed({}, { body }), listing.adjusted)
+	end)
+
 	it("is judged as it is when it cannot be changed, whatever the request says", function()
 		local marks = { "corrupted", "mirrored", "sanctified" }
 		local listings = tablex.imap(function(mark)
@@ -188,11 +177,11 @@ describe("a listing with sockets", function()
 		})
 		for _, result in ipairs(results) do
 			local found = by_seller(output_of(result))
-			local gains = printed({ support.fixture_xml, with_item("Helmet", found.corrupted.item) })
+			local printed = stats_of({ support.fixture_xml, with_item("Helmet", found.corrupted.item) })
 			for _, mark in ipairs(marks) do
 				assert.is_nil(found[mark].adjusted)
 				assert.is_nil(found[mark].withoutRunes)
-				assert_near(gains[2], found[mark].gainPercent)
+				assert_near(gain(printed[1], printed[2]), found[mark].gainPercent)
 			end
 		end
 	end)

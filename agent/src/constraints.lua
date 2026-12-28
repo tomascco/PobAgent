@@ -1,5 +1,7 @@
 -- Decides whether a listing keeps the defences of the build, from PoB's output before and
 -- after it is equipped. What counts is the final stats, not the mods of the item.
+local tablex = require("pl.tablex")
+
 local constraints = {}
 
 local resistances = { "FireResist", "ColdResist", "LightningResist", "ChaosResist" }
@@ -16,26 +18,26 @@ local function fall(stat, before, after)
 	return (old - new) / math.max(math.abs(old), 1)
 end
 
+local function sum_of_falls(stats, before, after)
+	local sum = 0
+	for _, stat in ipairs(stats) do
+		sum = sum + fall(stat, before, after)
+	end
+	return sum
+end
+
 local function falls_of(stats)
 	return function(before, after)
-		local sum = 0
-		for _, stat in ipairs(stats) do
-			sum = sum + fall(stat, before, after)
-		end
-		return sum
+		return sum_of_falls(stats, before, after)
 	end
 end
 
 -- Each resistance at its maximum before has to keep at least the value it had, whatever its
 -- maximum is after.
 local function falls_of_capped(before, after)
-	local sum = 0
-	for _, resistance in ipairs(resistances) do
-		if before["Missing" .. resistance] == 0 then
-			sum = sum + fall(resistance, before, after)
-		end
-	end
-	return sum
+	return sum_of_falls(tablex.filter(resistances, function(resistance)
+		return before["Missing" .. resistance] == 0
+	end), before, after)
 end
 
 -- The function of each mode that adds up what falls and should not.
