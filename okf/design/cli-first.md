@@ -44,6 +44,9 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `request_unreadable`, os do build, os do `open` para a busca salva e `simulation_failed` (erro
   do PoB ao mudar o build).
 - Códigos do `anoints`: os do `simulate`, com `anoints_failed` no lugar de `simulation_failed`.
+- Códigos do `weights`: `invalid_request` (inclusive slot vazio, e peso em `Ward` sem
+  `includeRunicWard`), `request_unreadable`, os do build, `pob_data_failed` e `weights_failed` (erro
+  do PoB ao medir).
 - Códigos do `open`: `usage`, `result_unreadable` (o arquivo não existe ou não dá para ler),
   `invalid_result` (não é a saída de uma busca, falta nome, vendedor ou preço no anúncio, ou
   o endereço não fica sob `https://www.pathofexile.com/trade2/`), `listing_not_found` (a
@@ -73,8 +76,8 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   remontar caminhos à mão.
 - **Argumentos**: `lua51-argparse`. A ajuda dele fica desligada, porque é texto puro
   e o stdout só leva JSON. O `stats` recusa `-` e `--`; o `mods` aceita os dois, para
-  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade`, o `simulate` e o
-  `anoints` aceitam `-` só no `--request`, para ler o pedido da entrada padrão; o `open` não aceita `-`.
+  buscar um texto que começa com hífen (`pob-agent mods -- "-#"`); o `trade`, o `simulate`, o
+  `anoints` e o `weights` aceitam `-` só no `--request`, para ler o pedido da entrada padrão; o `open` não aceita `-`.
 - **XML**: o `xml` que o PoB traz. É o parser que vai ler o build de qualquer jeito,
   então a ferramenta e o PoB concordam sobre o que é um arquivo válido.
 
@@ -187,6 +190,23 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
     ou santificado é ordenado mesmo assim, com aviso.
   - Num item que aceita vários anoints, cada candidato entra sozinho, no lugar de todos, para
     `changes` ser o do `simulate`. Um aviso diz quais ficaram de fora.
+- `weights <build> <slot> [--request <arquivo|->]`: diz quanto vale cada mod no item equipado. O
+  pedido é opcional e aceita `statWeights` e `includeRunicWard`, com os padrões do `trade`, e `limit`
+  (padrão 20, sem máximo), que só corta `gains`.
+
+  A saída é `{"build", "slot", "gains", "equipped"}`. `gains` tem `text`, `tradeId`, `kind`
+  (`explicit` ou `corrupted`) e `gainPercent`, do maior para o menor, só acima de 0. `equipped` tem
+  `text` e `lossPercent`, com 0 para o que não vale nada e negativo para o que atrapalha. O ganho é
+  o do `simulate` com o `text` em `addMods`, e a perda, com ele em `removeMods`.
+  - Há uma entrada por id de trade, no melhor tier e roll, então cada stat de um mod híbrido é
+    julgado sozinho. O mod é somado ao item como está: não se confere se ele já o tem, nem se cabe
+    mais um prefixo ou sufixo.
+  - O `text` leva as [tags](../pob/trade-pipeline.md#avaliação-dos-anúncios), para contar nas
+    afinidades. O de uma corrupção é `{enchant}`, cujas tags o PoB não conta.
+  - `equipped` tem os implícitos e explícitos, não anoint, encantamento nem runa.
+  - Não há aviso do que o PoB não entende: num mod da base, ele falta em `gains`; num do item, fica
+    com 0. Os mods sem id no site também faltam.
+  - Pesar `Ward` sem `includeRunicWard` é erro, porque tudo valeria 0 e pareceria um resultado.
 - `open <saída> <posição>`: abre no navegador, pelo `xdg-open`, um anúncio da saída salva de
   um `trade`; a posição 1 é o primeiro de `listings`. Existe porque a `url` é longa, e copiada
   à mão ela quebra; por isso a saída também não a traz: `{"opened": {"position", "name",

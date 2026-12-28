@@ -172,6 +172,34 @@ echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}], "constraints": "ca
 - Uma passiva cujo efeito o PoB não conta aparece com ganho perto do que é ficar sem anoint. O
   texto está em `stats`: se uma parecer boa para o build, conte ao dono.
 
+### Quanto vale cada mod
+
+`./pob-agent weights <build> <slot>` diz quanto o build ganha com cada mod que pode sair na base do
+item equipado (`gains`) e quanto perde sem cada mod que ele já tem (`equipped`). Não usa rede nem
+login e leva uns 2 s. É a resposta para "o que procurar nesse slot?", "esse mod serve para algo?"
+e "qual é meu slot mais fraco?".
+
+```sh
+echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' \
+  | ./pob-agent weights curses "Ring 1" --request -
+```
+
+- O pedido é opcional: `statWeights` e `includeRunicWard`, como no `trade`, e `limit` (20), que só
+  corta `gains`. Não há `constraints`. Os slots são os do `simulate`; o item precisa estar equipado.
+- `gains` traz cada mod no melhor tier e no melhor roll, e só os que ajudam. O `tradeId` vai direto
+  no `requiredMods` do `trade`, e o `text`, no `addMods` do `simulate`. O `text` de `equipped` vai
+  no `removeMods`.
+- **`gains` soma o mod ao item como está**, mesmo que ele já tenha esse mod ou não tenha espaço
+  para mais um. Para um mod repetido, o ganho real é a diferença entre os dois: tire um e ponha o
+  outro no `simulate`.
+- **Os valores não se somam.** Para um conjunto de mods, use o `simulate`.
+- `kind` igual a `corrupted` só vem de corromper o item: não é algo para contar.
+- **0 em `equipped` não prova que o mod é inútil.** Ele pode dar Spirit ou atributo que o build
+  exige, defesa fora dos pesos, ou algo que o PoB não entende. Antes de dizer que pode perder,
+  tire-o no `simulate` e leia `changes` e `unmet`.
+- **Runic Ward vale 0 por padrão.** Antes de dizer que ele pode sair, rode com
+  `includeRunicWard: true`. Pesar `Ward` sem isso é `invalid_request`.
+
 ### Do pedido para o JSON
 
 | Ele diz | Use |
