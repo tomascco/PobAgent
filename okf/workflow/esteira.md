@@ -29,6 +29,8 @@ resource: ~/trabalho/control-plane/.okf/pipeline/dev-pipeline.md
     alterado, e todo o `stats_spec`. O `warm_spec` compara os dois jeitos.
   - O guardrail falha se as partes não virem os mesmos testes ou se algum não rodar
     (`.pipeline/shard.lua`).
+  - Os testes do login ficam todos na mesma parte, um depois do outro: o login usa três portas
+    fixas, e em partes diferentes eles às vezes falhavam com `address already in use`.
   - Um processo só, e não um por parte, por causa da memória: a run tem 4 GB, e seis deles já
     passavam disso.
   - Medido em 2026-12-27, com um jogo aberto: de 580 s para uns 105 s.
