@@ -7,7 +7,7 @@ local weights_request = {}
 
 local request_fields = {
 	statWeights = checks.stat_weights,
-	limit = checks.whole(1, 50),
+	limit = checks.whole(1),
 }
 
 -- The request in a file or, with "-", in standard input, or the default one when there is no

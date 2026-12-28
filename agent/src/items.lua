@@ -87,7 +87,7 @@ local function unread_lines(item)
 end
 
 -- The warning of the lines of the item that PoB does not understand, or nil when there is none.
--- `place` is where the item is: the field in the request, such as "changes[0].item", or the slot.
+-- `place` is the name of the field in the request that has the item, such as "changes[0].item".
 function items.unread_warning(item, place)
 	local unread = unread_lines(item)
 	if #unread > 0 then

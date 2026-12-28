@@ -110,24 +110,20 @@ local function candidates_of(base, mod_files, texts)
 end
 
 -- The gain of adding each mod that can roll on the base of the item, best first, without those
--- that add nothing; and the texts of those that PoB does not understand.
+-- that add nothing. A mod that PoB does not understand adds nothing.
 local function gains_of(item, gain_of, mod_files)
 	local texts = mod_sources.site_texts(LoadModule("Classes/TradeHelpers").getTradeStats())
-	local entries, unread = {}, {}
+	local entries = {}
 	for id, candidate in pairs(candidates_of(item.base, mod_files, texts)) do
-		local best, is_read
+		local best
 		for _, text in ipairs(candidate.texts) do
 			local changed = items.with_mod(item, text)
 			local gain = changed and gain_of(changed) or 0
 			if gain > (best and best.gainPercent or 0) then
 				best = { text = text, tradeId = id, kind = candidate.kind, gainPercent = gain }
 			end
-			is_read = is_read or changed ~= nil
 		end
 		entries[#entries + 1] = best
-		if not is_read then
-			unread[#unread + 1] = candidate.texts[1]:gsub("{[^}]*}", ""):gsub("\n", " ")
-		end
 	end
 	table.sort(entries, function(a, b)
 		local order = calculation.gain_order(a.gainPercent, b.gainPercent)
@@ -136,8 +132,7 @@ local function gains_of(item, gain_of, mod_files)
 		end
 		return a.tradeId < b.tradeId
 	end)
-	table.sort(unread)
-	return entries, unread
+	return entries
 end
 
 -- The loss of taking out each mod of the item, largest first.
@@ -174,24 +169,16 @@ local function run(build, slot_name, request, mod_files)
 	local function gain_of(changed)
 		return judge.score({ repSlotName = slot_name, repItem = changed }).gain
 	end
-	local gains, unread = gains_of(item, gain_of, mod_files)
-	local warnings = { items.unread_warning(item, slot_name) }
-	if #unread > 0 then
-		table.insert(warnings, "PoB does not understand these mods that " .. item.baseName
-			.. " can have, so they are not in 'gains': " .. table.concat(unread, " | "))
-	end
 	return {
 		slot = slot_name,
-		gains = tablex.sub(gains, 1, request.limit),
+		gains = tablex.sub(gains_of(item, gain_of, mod_files), 1, request.limit),
 		equipped = losses_of(item, gain_of),
-		warnings = #warnings > 0 and warnings or nil,
 	}
 end
 
 -- Measures the mods on the item in the slot for the request, from weights_request.load(). Returns
--- the slot, the `gains` of those that can roll on its base, the losses of its own (`equipped`) and
--- the `warnings`, if there is any. Or returns nil and the error. `mod_files` holds PoB's data
--- files named in weights.files.
+-- the slot, the `gains` of those that can roll on its base and the losses of its own (`equipped`).
+-- Or returns nil and the error. `mod_files` holds PoB's data files named in weights.files.
 function weights.run(build, slot_name, request, mod_files)
 	local ok, result, err = pcall(run, build, slot_name, request, mod_files)
 	if not ok then

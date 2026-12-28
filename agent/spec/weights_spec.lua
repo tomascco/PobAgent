@@ -72,6 +72,24 @@ describe("pob-agent weights", function()
 		assert.is_true(output.equipped[1].lossPercent > 0)
 	end)
 
+	it("leaves the runes, the anoint and the enchantments of a corruption out of `equipped`", function()
+		-- The wand has a rune and an enchantment, and the amulet has an anoint.
+		local outputs = weights_all({ { "Weapon 1" }, { "Amulet" } })
+		local expected = {
+			{ "Grants Skill: Level 18 Shard of Winter", "26% more Spell Damage", "+147 to maximum Mana",
+				"+4 to Level of all Cold Spell Skills", "+18 to Intelligence", "Gain 23 Life per enemy killed",
+				"67% increased Mana Regeneration Rate" },
+			{ "+12 to Spirit", "10% increased Rarity of Items found", "+4 to Level of all Fire Skills",
+				"35% increased Mana Regeneration Rate", "Take 122 Fire Damage when you Ignite an Enemy" },
+		}
+		for index, output in ipairs(outputs) do
+			local texts = texts_of(output.equipped)
+			table.sort(texts)
+			table.sort(expected[index])
+			assert.are.same(expected[index], texts)
+		end
+	end)
+
 	it("gives the gain of each mod that can roll on the base, as `simulate` does with it", function()
 		local output = weights("Ring 1", { limit = 50 })
 		assert_ordered(output.gains, "gainPercent")
@@ -154,10 +172,14 @@ describe("pob-agent weights", function()
 	end)
 
 	it("gives 20 gains unless the request has a limit, which leaves `equipped` whole", function()
-		local outputs = weights_all({ { "Ring 1" }, { "Ring 1", fields = { limit = 2 } } })
+		local outputs = weights_all({ { "Ring 1" }, { "Ring 1", fields = { limit = 2 } },
+			{ "Ring 1", fields = { limit = 1000 } } })
 		assert.are.equal(20, #outputs[1].gains)
 		assert.are.same(tablex.sub(outputs[1].gains, 1, 2), outputs[2].gains)
 		assert.are.same(outputs[1].equipped, outputs[2].equipped)
+		-- There is no largest limit, so that a request can have them all.
+		assert.is_true(#outputs[3].gains > 20)
+		assert.are.same(outputs[1].gains, tablex.sub(outputs[3].gains, 1, 20))
 	end)
 
 	it("gives trade ids that `trade` takes in `requiredMods`", function()
@@ -177,18 +199,16 @@ describe("pob-agent weights", function()
 		assert.are.same(ids, tablex.imap(function(filter) return filter.id end, required.filters))
 	end)
 
-	it("warns of the mods that PoB does not understand, on the item and among those of the base", function()
+	it("counts a mod that PoB does not understand as one that is worth nothing", function()
 		local ring = "Rarity: Rare\nDoom Loop\nSapphire Ring\nImplicits: 0\n+30% to Fire Resistance\n+5 to Splendid Nonsense"
-		local output = weights("Ring 1", nil, support.build_file(support.with_item("Ring 1", ring)))
-		assert.are.equal(2, #output.warnings)
-		assert.are.equal("PoB does not understand, and does not count, these lines of Doom Loop, Sapphire Ring in 'Ring 1': "
-			.. "+5 to Splendid Nonsense", output.warnings[1])
-		assert.is_truthy(output.warnings[2]:find("so they are not in 'gains': ", 1, true), output.warnings[2])
-		assert.is_truthy(output.warnings[2]:find("Remnants can be collected from 51% further away", 1, true))
+		local output = weights("Ring 1", { limit = 1000 }, support.build_file(support.with_item("Ring 1", ring)))
 		assert.are.same({ text = "+5 to Splendid Nonsense", lossPercent = 0 }, output.equipped[2])
-		-- PoB has a stat without words in one of the mods of boots.
-		local listed = weights("Boots").warnings[1]:match("not in 'gains': (.*)$")
-		assert.is_truthy(listed:find("^[^ |]"), listed)
+		-- One that rings can have.
+		for _, entry in ipairs(output.gains) do
+			assert.is_nil(entry.text:find("Remnants can be collected from", 1, true))
+		end
+		assert.are.same({ build = true, slot = true, gains = true, equipped = true },
+			tablex.map(function() return true end, output))
 	end)
 
 	it("refuses a slot that is empty or unknown and a request that is wrong", function()
