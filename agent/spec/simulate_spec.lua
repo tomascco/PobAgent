@@ -285,8 +285,8 @@ describe("a charm in pob-agent simulate", function()
 		})
 		local err = support.error_of(results[1])
 		assert.are.equal("invalid_request", err.code)
-		assert.is_truthy(err.message:find("'changes[0].slot' 'Charm 2' does not take Sunny Thawing Charm", 1, true),
-			err.message)
+		assert.are.equal("'changes[0].slot' 'Charm 2' does not take Sunny Thawing Charm of the Copious "
+			.. "with all the changes made: 'Charm 2' is over the limit of charms in use, 1", err.message)
 		assert.is_nil(trade_site.output_of(results[2]).warnings)
 	end)
 
@@ -330,6 +330,15 @@ describe("a jewel over its limit in pob-agent simulate", function()
 		assert.are.same({}, outputs[2].changes)
 		assert.are.same({ "The Adorned, Diamond does not count: " .. reason }, outputs[3].warnings)
 		assert.is_nil(outputs[4].warnings)
+	end)
+
+	it("cannot be changed when a new one takes its place", function()
+		local err = support.error_of(run_cases({ { {
+			{ slot = "Jewel 61419", addMods = { "+10 to maximum Life" } }, { slot = "Jewel 32763", item = limited },
+		}, build = build_file(with_jewel("61419", limited)) } })[1])
+		assert.are.equal("invalid_request", err.code)
+		assert.are.equal("'changes[0].slot' 'Jewel 61419' does not take The Adorned, Diamond with all the changes made: "
+			.. "'Jewel 61419' is over the limit of such jewels, 1", err.message)
 	end)
 end)
 

@@ -114,7 +114,7 @@ end
 --   edited it.
 
 -- The names of the passive skills in the `anoints` of the change, as the tree writes them, or nil
--- and the error.
+-- and the error. Warns of those that have no recipe.
 local function find_passives(step)
 	local notables = step.build.spec.tree.notableMap
 	local found = {}
@@ -338,7 +338,7 @@ end
 
 -- Why PoB does not count some items that it leaves in their slots, by the name of the slot: charms
 -- in a slot that is not active or over the limit, and jewels over the limit of their kind. In both
--- cases the first ones up to the limit count.
+-- cases the first ones up to the limit count. It means nothing for a slot that is not shown.
 local function idle_items(build)
 	local calcs, items_tab = build.calcsTab, build.itemsTab
 	local charm_limit = calcs.mainOutput.CharmLimit or 0
@@ -428,8 +428,10 @@ local function simulate(build, changes)
 		local name, outcome = slot.slotName, outcomes[slot.slotName]
 		-- An item that was only edited and counted before is idle because of another change.
 		local is_lost = idle[name] and not idle_before[name] and not outcome.is_new
-		if outcome.item and (is_out(items_tab, slot) or is_lost) then
+		if outcome.item and is_out(items_tab, slot) then
 			return misfit(outcome, slot, " with all the changes made")
+		elseif outcome.item and is_lost then
+			return misfit(outcome, slot, " with all the changes made: " .. idle[name])
 		end
 	end
 	warn_of_misfits(items_tab, used, outcomes, warnings)
