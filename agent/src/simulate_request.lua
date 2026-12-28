@@ -10,7 +10,7 @@ local text = checks.text
 
 local names = list_of(text)
 
-local change_fields = {
+local item_fields = {
 	slot = text,
 	item = text,
 	listing = object_of({ result = text, position = whole(1) }, { "result", "position" }),
@@ -24,11 +24,57 @@ local change_fields = {
 	removeMods = non_empty(names, "text"),
 }
 
-local change = object_of(change_fields, { "slot" })
+local gem_fields = {
+	gem = text,
+	["in"] = text,
+	level = whole(1),
+	quality = whole(0, 100),
+	enabled = checks.boolean,
+}
+
+local all_fields = {}
+for field, check in pairs(item_fields) do
+	all_fields[field] = check
+end
+for field, check in pairs(gem_fields) do
+	all_fields[field] = check
+end
+
+local change = object_of(all_fields, {})
+local item_change, gem_change = object_of(item_fields, { "slot" }), object_of(gem_fields, { "gem" })
 
 -- The change with its fields, which have to go together.
 local function check_change(value, name)
 	local message = change(value, name)
+	if message then
+		return message
+	end
+	local has_gem_field = value.gem ~= nil or value["in"] ~= nil or value.level ~= nil or value.enabled ~= nil
+	if has_gem_field then
+		if value.slot ~= nil then
+			return "'" .. name .. "' has both 'slot' and 'gem'"
+		end
+		for field in pairs(value) do
+			if not gem_fields[field] then
+				return "unknown field '" .. name .. "." .. field .. "' for a gem change"
+			end
+		end
+		message = gem_change(value, name)
+		if message then
+			return message
+		end
+		local count = 0
+		for field in pairs(value) do
+			if field ~= "gem" and field ~= "in" then
+				count = count + 1
+			end
+		end
+		if count == 0 then
+			return "'" .. name .. "' changes nothing: it has no 'level', 'quality' or 'enabled'"
+		end
+		return nil
+	end
+	message = item_change(value, name)
 	if message then
 		return message
 	end
