@@ -142,6 +142,19 @@ mercados entre essas moedas em três ligas.
     corrupção, e com `overwrite` apaga o anoint do anúncio se o equipado não tem nenhum.
 - A conversão ignora a qualidade de catalisador (`Quality (Cold Modifiers)`): o anel ou
   amuleto é avaliado pelos valores que estão no texto do site.
+- **Tags dos mods**: a conversão descarta as tags, e joias como Pale Sovereign's Demand contam
+  os itens equipados pelas tags dos mods. A ferramenta as escreve no texto
+  (`agent/src/mod_tags.lua`), a partir da resposta do fetch que já recebeu:
+  - Mod explícito, inclusive fractured, desecrated e crafted: o mod do PoB com o mesmo hash
+    de stat e o mesmo nome de afixo. Se vários servem, decide o nível, que o site omite quando
+    é 1; depois, o mod com mais stats presentes no item sob o mesmo nome; se ainda empatam, só
+    entram as tags que todos têm.
+  - Implícito: as tags que a base do PoB dá à linha com o mesmo hash.
+  - Um mod de várias linhas leva as tags em cada uma, porque o PoB lê linha por linha.
+    Encantamentos e runas não levam, e o PoB não os conta para as afinidades.
+  - **Mods explícitos de um único ficam sem tags**: o site não manda o nome do afixo deles
+    (conferido em anúncios reais de Pale Sovereign's Demand). Para essas joias, um único conta
+    só pelos implícitos, e o ganho pode sair menor que o real.
 - `GetResultEvaluation` calcula cada um com `calcFunc({repSlotName, repItem})` e
   devolve o ganho ponderado e o % por stat.
 - Ordenações: StatValue, StatValue − 0,1·log10(preço em divine), preço, peso.

@@ -513,6 +513,36 @@ describe("a listing", function()
 		assert.is_true(in_filled.life.gainPercent < 0)
 	end)
 
+	it("counts for the jewels that count the equipped items by the tags of their mods", function()
+		-- The bonus of Greater Vitae Affinity for the fifth item with a life mod is 6% increased
+		-- maximum Life. The fixture has six of them, in its two rings and four other slots.
+		local jewel_text = "Rarity: Unique\nPale Sovereign's Demand\nDiamond\nImplicits: 0\n"
+			.. "Grants Greater Vitae Affinity\nCorrupted"
+		local five = support.replace(support.with_jewel("61419", jewel_text), '<Slot itemId="18"', '<Slot itemId="0"')
+		local four = support.replace(five, '<Slot itemId="4"', '<Slot itemId="0"')
+		local function ring(id, affix)
+			return trade_site.listing(id, { explicitMods = {
+				trade_site.rolled_mod("+136 to maximum Life", 3299347043, affix, 54),
+			} })
+		end
+		local boxes = tablex.imap(function(build)
+			return { handmade_box({ ring("tagged", "Virile"), ring("untagged", "of Nothing") }), build = build_file(build) }
+		end, { five, four })
+		local results = search_all(boxes)
+		local kept, raised = by_seller(output_of(results[1])), by_seller(output_of(results[2]))
+		local printed = stats_of({ five, with_item("Ring 1", kept.tagged.item, five), four })
+
+		assert_changes(printed[1].stats, printed[2].stats, changes_by_stat(kept.tagged))
+		assert_changes(printed[3].stats, printed[2].stats, changes_by_stat(raised.tagged))
+		local increased = printed[1].stats["Spec:LifeInc"]
+		assert.is_nil(changes_by_stat(kept.tagged)["Spec:LifeInc"])
+		assert.are.equal(increased - 6, changes_by_stat(kept.untagged)["Spec:LifeInc"].after)
+		assert.are.equal(increased, changes_by_stat(raised.tagged)["Spec:LifeInc"].after)
+		assert.is_nil(changes_by_stat(raised.untagged)["Spec:LifeInc"])
+		assert.is_true(kept.tagged.gainPercent > kept.untagged.gainPercent)
+		assert.is_true(raised.tagged.gainPercent > raised.untagged.gainPercent)
+	end)
+
 	it("leaves the build file as it was", function()
 		local build = build_file(support.fixture_xml)
 		output_of(search_all({ { recorded_box("ring"), build = build } })[1])

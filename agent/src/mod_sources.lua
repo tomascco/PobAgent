@@ -1,6 +1,6 @@
--- Finds which item categories each mod can appear on, from the files PoB makes
--- its trade table (Data/QueryMods.lua) from. That table misses some mods and many
--- categories; what is found here fills them in.
+-- What the files that PoB makes its trade table (Data/QueryMods.lua) from say of the mods:
+-- which item categories each one can appear on, since that table misses some mods and many
+-- categories, and which mods have the stat hashes that the trade site uses.
 local tablex = require("pl.tablex")
 
 local mod_sources = {}
@@ -92,7 +92,7 @@ end, {
 	"spear", "staff", "sword", "talisman", "targe", "towershield", "traptool", "wand",
 })
 
--- The PoB data files that each() needs, for loader.data().
+-- The PoB data files that the functions below need, for loader.data().
 mod_sources.files = { "ModItemExclusive", "ModRunes" }
 tablex.insertvalues(mod_sources.files, base_files)
 for _, source in ipairs(rolled_mods) do
@@ -130,6 +130,22 @@ local function bases_by_category(data)
 	return by_category
 end
 
+-- The trade hashes of each line of the mods that no base rolls, as the keys of a table, each
+-- with the lines of its mod. A base has only the text of its implicit mods: their hashes are
+-- those of the same line here. Lines that grant a skill have none.
+function mod_sources.hashes_of_lines(data)
+	local hashes = {}
+	for _, mod in pairs(data.ModItemExclusive) do
+		for hash, lines in pairs(mod.tradeHashes or {}) do
+			for _, line in ipairs(lines) do
+				hashes[line] = hashes[line] or {}
+				hashes[line][hash] = lines
+			end
+		end
+	end
+	return hashes
+end
+
 -- The three functions below call add(kind, hash, category, lines) for each
 -- category a mod can appear on. A mod of an unknown type or without trade hashes cannot be
 -- told by a trade id, so it is skipped.
@@ -157,18 +173,8 @@ local function each_rolled(data, by_category, add)
 	end
 end
 
--- A base has only the text of its implicit mods; the hashes are those of the
--- mods with the same line. Lines that grant a skill match none.
 local function each_implicit(data, by_category, add)
-	local hashes_of_line = {}
-	for _, mod in pairs(data.ModItemExclusive) do
-		for hash, lines in pairs(mod.tradeHashes or {}) do
-			for _, line in ipairs(lines) do
-				hashes_of_line[line] = hashes_of_line[line] or {}
-				hashes_of_line[line][hash] = lines
-			end
-		end
-	end
+	local hashes_of_line = mod_sources.hashes_of_lines(data)
 	for category, bases in pairs(by_category) do
 		for _, base in ipairs(bases) do
 			for line in (base.implicit or ""):gmatch("[^\n]+") do
@@ -200,6 +206,18 @@ function mod_sources.each(data, add)
 	each_rolled(data, by_category, add)
 	each_implicit(data, by_category, add)
 	each_rune(data, add)
+end
+
+-- Calls add(mod) for each mod with trade hashes that bases roll. `data` holds the files, by
+-- name.
+function mod_sources.each_affix(data, add)
+	for _, source in ipairs(rolled_mods) do
+		for _, mod in pairs(data[source.file]) do
+			if mod.tradeHashes then
+				add(mod)
+			end
+		end
+	end
 end
 
 -- The text of each mod by trade id, as the trade site writes it, from the content
