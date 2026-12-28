@@ -212,6 +212,34 @@ function mod_sources.hashes_of_lines(data)
 	return hashes
 end
 
+-- The line without its numbers, which is the same whatever the mod rolled and whatever its tier.
+function mod_sources.wording_of(line)
+	return (line:gsub("%s+", " "):gsub("%(%-?[%d.]+%-%-?[%d.]+%)", "#"):gsub("%d+%.?%d*", "#"):gsub("[+-]#", "#"))
+end
+
+-- The trade hashes of the mods with a line of each wording, as the keys of a table. `data` holds
+-- the files, by name.
+function mod_sources.hashes_by_wording(data)
+	local hashes = {}
+	local function add(line, hash)
+		local wording = mod_sources.wording_of(line)
+		hashes[wording] = hashes[wording] or {}
+		hashes[wording][hash] = true
+	end
+	local function add_mod(mod)
+		for hash, lines in pairs(mod.tradeHashes or {}) do
+			for _, line in ipairs(lines) do
+				add(line, hash)
+			end
+			-- PoB joins some of the lines when it reads an item.
+			add(table.concat(lines, " "), hash)
+		end
+	end
+	tablex.foreach(data.ModItemExclusive, add_mod)
+	mod_sources.each_affix(data, add_mod)
+	return hashes
+end
+
 -- The three functions below call add(kind, hash, category, lines) for each
 -- category a mod can appear on.
 

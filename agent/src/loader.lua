@@ -5,13 +5,14 @@
 -- handle returned by boot(), or takes what it needs from data(), library() and
 -- version() when PoB does not have to run.
 -- luacheck: globals Deflate main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
--- luacheck: globals data itemLib new sanitiseText
+-- luacheck: globals data itemLib new
 -- luacheck: push ignore 121 122
 local lfs = require("lfs")
 local file = require("pl.file")
 local stringx = require("pl.stringx")
 local tablex = require("pl.tablex")
 local zlib = require("zlib")
+local uniques = require("uniques")
 
 local loader = {}
 
@@ -53,12 +54,6 @@ local function print_to_stderr()
 	end
 end
 
--- The title of a unique item in PoB's files, the first line of its text, as PoB writes it in
--- the name of the item.
-local function title_of(raw)
-	return sanitiseText(raw:match("^%s*([^\n]*)"))
-end
-
 -- PoB's unique items by name, each one made when it is first asked for. To judge an item PoB
 -- looks up only the unique with its name, and making all of them takes longer than the rest
 -- of the start-up.
@@ -69,7 +64,7 @@ local function lazy_uniques()
 			pending = pending or tablex.reduce(tablex.insertvalues, tablex.values(data.uniques), {})
 			local index = 1
 			while index <= #pending do
-				if stringx.startswith(name, title_of(pending[index]) .. ", ") then
+				if stringx.startswith(name, uniques.title_of(pending[index]) .. ", ") then
 					-- Out of the list first: an item looks itself up while it is made.
 					local item = new("Item"):Item(table.remove(pending, index), "UNIQUE", true)
 					if item.base then

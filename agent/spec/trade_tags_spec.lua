@@ -72,6 +72,33 @@ local others = {
 		baseType = "Iron Ring", explicitMods = {},
 		implicitMods = { implicit_mod("Adds 1 to 4 [Physical] Damage to [Attack|Attacks]", 3032590688) } }),
 }
+-- Unique items, whose explicit mods have no affix name. The values are none of those that PoB
+-- lists for the item.
+local function unique(id, name, base, explicit_mods)
+	return trade_site.listing(id, {
+		rarity = "Unique", name = name, typeLine = base, baseType = base, implicitMods = {}, explicitMods = explicit_mods,
+	})
+end
+local amulets = {
+	unique("fireflower", "Fireflower", "Solar Amulet", {
+		rolled_mod("+5 to Level of all [Fire|Fire] Skills", 599749213, ""),
+		rolled_mod("55% increased Mana Regeneration Rate", 789117908, ""),
+		rolled_mod("Take 90 Fire Damage when you Ignite an Enemy", 2518598473),
+		rolled_mod("9% reduced [ItemRarity|Rarity of Items] found", 3917489142, "", nil, { mutated = true }),
+		-- Not on this item, the same words as one that is but another hash, and none.
+		rolled_mod("+50 to maximum Life", 3299347043, ""), rolled_mod("+3 to Level of all Fire Skills", 1, ""),
+		{ description = "+4 to Level of all Fire Skills" },
+	}),
+	unique("unknown", "Fireflour", "Solar Amulet", { rolled_mod("+3 to Level of all Fire Skills", 599749213, "") }),
+	trade_site.listing("rare", { name = "Fireflower", typeLine = "Solar Amulet", implicitMods = {},
+		explicitMods = { rolled_mod("+3 to Level of all Fire Skills", 599749213, "") } }),
+}
+-- PoB has lines of this item with the same stat and other tags, for its older variants.
+local foci = {
+	unique("ambiguous", "Rathpith Globe", "Sacred Focus", {
+		rolled_mod("Non-Channelling Spells cost an additional 6% of your maximum Life", 1920747151, ""),
+	}),
+}
 -- PoB's base says "Has (1-3) Charm Slot".
 local belt = trade_site.listing("plural", { typeLine = "Double Belt", explicitMods = {},
 	implicitMods = { implicit_mod("Has 3 [Charm] Slots", 1416292992) } })
@@ -92,6 +119,8 @@ describe("the text of a listing", function()
 		listings = {}
 		for _, result in ipairs(search_all({
 			{ handmade_box(rolled) }, { handmade_box(others) }, { handmade_box({ belt }), fields = '"slot": "Belt"' },
+			{ handmade_box(amulets), fields = '"slot": "Amulet", "unique": "Fireflower"' },
+			{ handmade_box(foci), fields = '"slot": "Weapon 2", "unique": "Rathpith Globe"' },
 		})) do
 			tablex.update(listings, by_seller(output_of(result)))
 		end
@@ -132,6 +161,23 @@ describe("the text of a listing", function()
 		assert.are.equal("+50 to maximum Life\n20% increased Armour", mods_of("unnamed"))
 		assert.are.equal("+50 to maximum Life", mods_of("unique"))
 		assert.is_number(listings.unique.gainPercent)
+	end)
+
+	it("has the tags that PoB gives to the mod of the unique item with the same stat hash", function()
+		assert.are.equal(table.concat({
+			"{tags:elemental,fire,gem}+5 to Level of all Fire Skills",
+			"{tags:resource,mana}55% increased Mana Regeneration Rate",
+			"{tags:elemental_damage,damage,elemental,fire}Take 90 Fire Damage when you Ignite an Enemy",
+			"{tags:drop}{mutated}9% reduced Rarity of Items found",
+			"+50 to maximum Life", "+3 to Level of all Fire Skills", "+4 to Level of all Fire Skills",
+		}, "\n"), mods_of("fireflower"))
+		assert.are.equal("+3 to Level of all Fire Skills", mods_of("unknown"))
+		assert.are.equal("+3 to Level of all Fire Skills", mods_of("rare"))
+	end)
+
+	it("has only the tags of all the lines of the unique item that the stat hash fits", function()
+		assert.are.equal("{tags:resource,life,caster}Non-Channelling Spells cost an additional 6% of your maximum Life",
+			mods_of("ambiguous"))
 	end)
 
 	it("has no tags for a mod that matches nothing, and the listing is judged", function()
