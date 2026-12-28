@@ -38,7 +38,8 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   (resposta que não dá para entender), `rate_limited` (cinco 429 seguidos no mesmo pedido;
   o limite é nosso), `record_failed` (não deu para gravar as respostas) e
   `evaluation_failed` (erro do PoB ao avaliar um anúncio; um só encerra a busca inteira).
-  Uma liga que não existe é `invalid_request`, e a mensagem lista as válidas.
+  Uma liga que não existe é `invalid_request`, e a mensagem lista as válidas. Uma runa que
+  não existe ou não cabe no slot também, com a lista das que cabem.
 - Códigos do `open`: `usage`, `result_unreadable` (o arquivo não existe ou não dá para ler),
   `invalid_result` (não é a saída de uma busca, falta nome, vendedor ou preço no anúncio, ou
   o endereço não fica sob `https://www.pathofexile.com/trade2/`), `listing_not_found` (a
@@ -108,9 +109,13 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
     `Dexterity` e `Intelligence`. Só aparece quando há algum, e o que já faltava antes da
     troca não conta.
   - `adjusted`: o que mudou no item antes de avaliar
-    ([regra](trade-search-defaults.md)): `anoint`, a lista das passivas copiadas, e
-    `quality`, com `before` e `after`. Cada um só aparece se mudou, e o campo inteiro falta
-    quando nada mudou. O texto em `item` continua sendo o do item à venda.
+    ([regra](trade-search-defaults.md)): `anoint`, a lista das passivas copiadas, e, com
+    `before` e `after`, `quality`, `runes` (listas de nomes, sem os sockets vazios) e
+    `sockets` (quantos são). Cada um só aparece se mudou, e o campo inteiro falta quando nada
+    mudou. O texto em `item` continua sendo o do item à venda.
+  - `withoutRunes`: só quando as runas ou os sockets mudaram. Traz o `gainPercent` com os que
+    o item tem à venda (anoint e qualidade continuam ajustados) e, com `constraints`,
+    `keepsConstraint`, que diz se assim ele mantém a restrição.
   - `prices` e `gainPer`: o preço e o `gainPercent` dividido por ele, cada um com as chaves
     `exalted`, `chaos` e `divine`, sem arredondar. Falta só a chave da moeda sem cotação, e
     faltam os dois campos quando a moeda do anúncio não tem cotação ou quando as cotações

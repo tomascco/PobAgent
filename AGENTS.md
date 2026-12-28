@@ -110,6 +110,8 @@ jq '[.listings[].seller] | index("Vendedor#1234") + 1' "$T/ring1.out.json"
 | "mantendo minhas defesas" | `constraints: "strict"` |
 | "tem que ter X" / "sem X" | `requiredMods` / `blockedMods`, com o id de `./pob-agent mods "<texto>"` |
 | "sem corrompido", "sem mirrored" | `includeCorrupted: false`, `includeMirrored: false` |
+| "com a runa X", "quero pôr X no socket" | `runes`, com a lista de nomes do PoB: `["Greater Storm Rune"]` |
+| "do jeito que está à venda", "sem mexer nas runas" | `runes: "listed"` |
 | joia | `jewelType` ou `special`, no slot `Jewel <nó>` |
 
 - **Resistência elemental não baixa.** Defesa pode cair em troca de dano; fogo, frio e raio
@@ -154,9 +156,11 @@ itens juntos numa cópia do build e rode `./pob-agent stats <cópia.xml>`: acres
 `<Items>` como `<Item id="novo">` com o texto do campo `item` (escape `&` e `<`) e aponte para
 ele o `itemId` do `<Slot>` no `ItemSet` ativo; joia vai em `<Sockets>`, como
 `<Socket nodeId="..." itemId="..."/>`. O campo `item` é o texto à venda: se há `adjusted`,
-aplique o anoint e a qualidade na cópia. Mantenha os `{tags:...}` das linhas: é por eles que
-joias como Pale Sovereign's Demand contam o item. A restrição vale para o conjunto: confira as
-resistências elementais nesse `stats`, porque dois itens que passam sozinhos podem quebrar o cap juntos.
+aplique na cópia o anoint, a qualidade, os sockets e as runas (linhas `Sockets: S S` e uma
+`Rune: <nome>` por socket, antes de `Implicits:`, no lugar das linhas `{rune}`). Mantenha os
+`{tags:...}` das linhas: é por eles que joias como Pale Sovereign's Demand contam o item. A
+restrição vale para o conjunto: confira as resistências elementais nesse `stats`, porque dois
+itens que passam sozinhos podem quebrar o cap juntos.
 
 ### Bom senso
 
@@ -170,6 +174,15 @@ resistências elementais nesse `stats`, porque dois itens que passam sozinhos po
   Só recomende com a solução.
 - **`adjusted`**: a conta supõe refazer o anoint e subir a qualidade para 20% (só em item que
   aceita mudança). Avise que isso custa além do preço.
+- **Runas**: por padrão, a conta põe nos sockets as runas comuns (Greater, que o dono tem de
+  sobra) ou as do item equipado, o que render mais. `adjusted.runes` diz quais: conte ao dono o
+  que ele precisa pôr. `withoutRunes` dá o ganho sem isso, e `keepsConstraint: false` nele quer
+  dizer que, sem as runas, uma resistência sai do cap.
+- **Socket a mais custa caro.** Com `adjusted.sockets`, o item à venda tem menos sockets do que a
+  conta supõe. Diga sempre, some esse custo ao preço, e mostre ao lado um item que já tenha os
+  sockets.
+- **Runa cara já no item**: `adjusted.runes.before` lista as que a conta substitui. Não se testa
+  manter uma delas ao lado de uma comum; se houver uma boa ali, confira essa mistura numa cópia.
 - **Sugestão estranha pede explicação.** Se o ganho vem de um mod que não parece da build, como
   dano de fogo numa skill de caos, descubra o motivo (leech, conversão) e conte, ou desconfie.
 - **Custo-benefício na moeda dele.** Use `gainPer` em exalted ou chaos quando o orçamento é

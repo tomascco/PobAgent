@@ -135,11 +135,13 @@ mercados entre essas moedas em três ligas.
 - O JSON do fetch vira texto de item do PoB (`TradeQueryRequests.lua`), depois
   `FilterToSafeItems`, `NormaliseQuality` e cópia ou remoção de augment/anoint.
 - A ferramenta não usa as duas funções do PoB que mudam o item; faz a mudança em
-  `agent/src/adjustment.lua` ([regra](../design/trade-search-defaults.md)):
+  `agent/src/adjustment.lua` e, nas runas, em `agent/src/runes.lua`
+  ([regra](../design/trade-search-defaults.md)):
   - `NormaliseQuality` também muda sanctified e frascos, sobe para a qualidade padrão das
     opções do PoB, e na primeira chamada só troca a qualidade ausente por 0.
   - `CopyAnointsAndAugments` copia todos os encantamentos do item equipado, inclusive os de
-    corrupção, e com `overwrite` apaga o anoint do anúncio se o equipado não tem nenhum.
+    corrupção, e com `overwrite` apaga o anoint do anúncio se o equipado não tem nenhum. Nas
+    runas, só copia as do equipado, e esvazia os sockets que sobram.
 - A conversão ignora a qualidade de catalisador (`Quality (Cold Modifiers)`): o anel ou
   amuleto é avaliado pelos valores que estão no texto do site.
 - **Tags dos mods**: a conversão descarta as tags, e joias como Pale Sovereign's Demand contam

@@ -31,7 +31,10 @@ elementais não. A de caos também pode cair.
 # Como funciona
 
 - Cada anúncio já é avaliado no build, com o delta de cada stat; o que viola a
-  restrição é **descartado** depois da avaliação.
+  restrição é **descartado** depois da avaliação. Conta o item como vai ficar, com anoint,
+  qualidade e [runas](trade-search-defaults.md): ele só é descartado se nenhuma das formas de
+  preencher os sockets mantém a restrição, então uma runa pode salvar um anúncio, e nunca
+  derruba um que passa como está à venda.
 - No `strict`, cada resistência conta com o valor e com o total antes do cap. O excesso
   sozinho não serve: ele também cai quando o máximo sobe. Um anel que leva fogo de 78% para
   79%, com o excesso de 10 para 9, fica.

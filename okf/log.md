@@ -29,6 +29,11 @@
   ([esteira](workflow/esteira.md)). A ferramenta também ficou mais rápida: só monta os itens
   únicos que o build usa ([runtime headless](design/headless-runtime.md)) e só procura os mods
   da categoria do slot.
+- `pob-agent trade` avalia o anúncio com as [runas](design/trade-search-defaults.md) que o dono
+  poria nele, as comuns ou as do item equipado, e o campo `runes` do pedido troca isso. Conferido
+  no site real, com `cap` no `curses`: nos capacetes, passam 2 de 50 anúncios, e nenhum sem as
+  runas; nos corpos, 11 de 50, 10 deles por causa delas. Dez anúncios equipados em cópias do build
+  deram os mesmos stats.
 
 # 2026-12-26
 
