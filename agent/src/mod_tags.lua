@@ -28,16 +28,11 @@ local function index_mods(mod_files)
 	return index
 end
 
--- The stat hash of a mod as PoB writes it, or nil when the site gives none.
-function mod_tags.hash_of(site_mod)
-	return type(site_mod.hash) == "string" and tonumber(site_mod.hash:match("stat_(%d+)")) or nil
-end
-
 -- The affixes that a mod of the item is from, more than one when they have the same stat: each
 -- with its `name`, its `level` and the stat `hash` of the mod. One without a name is left out:
 -- PoB has many mods with an empty name, and nothing says which of them it is.
 local function affixes_of(site_mod)
-	local hash = mod_tags.hash_of(site_mod)
+	local hash = mod_sources.hash_of(site_mod)
 	if not hash or not json.is_array(site_mod.mods) then
 		return {}
 	end
@@ -151,15 +146,18 @@ local function unique_tagger(mod_files)
 		return lists
 	end
 	return function(name, site_mod)
+		if type(name) ~= "string" then
+			return {}
+		end
 		lists_by_name[name] = lists_by_name[name] or lists_of(name)
-		return shared_tags(lists_by_name[name][mod_tags.hash_of(site_mod)] or {})
+		return shared_tags(lists_by_name[name][mod_sources.hash_of(site_mod)] or {})
 	end
 end
 
 -- The tags of an implicit mod: those that PoB gives to the one of the base with the same stat
 -- hash. Some bases share their name, and each has its own implicits.
 local function implicit_tags(hashes_of_line, site_mod, item)
-	local hash = mod_tags.hash_of(site_mod)
+	local hash = mod_sources.hash_of(site_mod)
 	local lists = {}
 	for _, base in ipairs(hash and data.itemBasesByName[item.baseType or item.typeLine] or {}) do
 		for index, line in ipairs(base.implicitLines) do

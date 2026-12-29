@@ -70,6 +70,12 @@ function mod_sources.trade_id(kind, hash)
 	return id_prefixes[kind] .. hash
 end
 
+-- The stat hash of a mod of an item, given as the site does, or nil when it has none. It is a
+-- number, as in PoB's files.
+function mod_sources.hash_of(site_mod)
+	return type(site_mod.hash) == "string" and tonumber(site_mod.hash:match("stat_(%d+)")) or nil
+end
+
 local shields = { "Buckler", "CrestShield", "Targe", "TowerShield" }
 
 -- The categories that contain others, with the ones they contain.

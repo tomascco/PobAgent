@@ -3,7 +3,6 @@
 local tablex = require("pl.tablex")
 local json = require("json")
 local mod_sources = require("mod_sources")
-local mod_tags = require("mod_tags")
 
 local rolls = {}
 
@@ -42,13 +41,18 @@ local function value_of(helpers, site_mod)
 end
 
 -- The filters, as a query has them, for the implicit and the explicit mods of an item, as the site
--- gives it.
+-- gives it. A stat that more than one mod of a kind has is left out: the site compares their sum.
 function rolls.filters(helpers, item)
 	local filters = {}
 	local function add(kind, site_mods)
-		for _, site_mod in ipairs(site_mods or {}) do
-			local hash, value = mod_tags.hash_of(site_mod), value_of(helpers, site_mod)
-			if hash and value then
+		site_mods = site_mods or {}
+		local hashes = tablex.imap(function(site_mod)
+			return mod_sources.hash_of(site_mod) or false
+		end, site_mods)
+		local counts = tablex.count_map(hashes)
+		for index, site_mod in ipairs(site_mods) do
+			local hash, value = hashes[index], value_of(helpers, site_mod)
+			if hash and counts[hash] == 1 and value then
 				filters[#filters + 1] = { id = mod_sources.trade_id(kind, hash), value = { min = value, max = value } }
 			end
 		end

@@ -253,6 +253,25 @@ describe("the link of a unique item", function()
 		} }, linked.item1.stats[3])
 	end)
 
+	it("leaves out a stat that more than one mod of a kind has, since the site adds them up", function()
+		local listing = amulet("item1", {
+			rolled_mod("+20 to maximum Life", 1, "", nil, nil, { { 10, 30 } }),
+			fire_skills(3),
+			rolled_mod("+35 to maximum Life", 1, "", nil, nil, { { 30, 40 } }),
+			-- The other mod with the stat may be one without a certain value.
+			rolled_mod("+12 to Spirit", 2, "", nil, nil, { { 10, 15 } }),
+			rolled_mod("+5 to Spirit", 2, "", nil, nil, { { 5, 5 } }),
+		})
+		-- The site keeps the implicit mods apart from the explicit ones.
+		local implicit = rolled_mod("+15 to maximum Life", 1, nil, nil, nil, { { 10, 20 } })
+		implicit.hash = "stat.implicit.stat_1"
+		listing.item.implicitMods = { implicit }
+		assert.are.same({ type = "and", filters = {
+			{ id = "implicit.stat_1", value = { min = 15, max = 15 } },
+			{ id = "explicit.stat_599749213", value = { min = 3, max = 3 } },
+		} }, links_of({ listing }).item1.stats[3])
+	end)
+
 	it("tells apart two items that a seller has for the same price", function()
 		local low, high = amulet("low", { fire_skills(1) }), amulet("high", { fire_skills(4) })
 		low.listing.account.name, high.listing.account.name = "Seller of low", "Seller of low"

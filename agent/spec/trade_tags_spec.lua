@@ -79,6 +79,11 @@ local function unique(id, name, base, explicit_mods)
 		rarity = "Unique", name = name, typeLine = base, baseType = base, implicitMods = {}, explicitMods = explicit_mods,
 	})
 end
+local nameless = unique("nameless", nil, "Solar Amulet", {
+	rolled_mod("+3 to Level of all Fire Skills", 599749213, ""),
+})
+-- Without this it has the default name of the listings.
+nameless.item.name = nil
 local amulets = {
 	unique("fireflower", "Fireflower", "Solar Amulet", {
 		rolled_mod("+5 to Level of all [Fire|Fire] Skills", 599749213, ""),
@@ -90,6 +95,7 @@ local amulets = {
 		{ description = "+4 to Level of all Fire Skills" },
 	}),
 	unique("unknown", "Fireflour", "Solar Amulet", { rolled_mod("+3 to Level of all Fire Skills", 599749213, "") }),
+	nameless,
 	trade_site.listing("rare", { name = "Fireflower", typeLine = "Solar Amulet", implicitMods = {},
 		explicitMods = { rolled_mod("+3 to Level of all Fire Skills", 599749213, "") } }),
 }
@@ -181,6 +187,11 @@ describe("the text of a listing", function()
 		}, "\n"), mods_of("fireflower"))
 		assert.are.equal("+3 to Level of all Fire Skills", mods_of("unknown"))
 		assert.are.equal("+3 to Level of all Fire Skills", mods_of("rare"))
+	end)
+
+	it("has no tags for a mod of a unique item that the site gives no name for, and the others are judged", function()
+		assert.are.equal("+3 to Level of all Fire Skills", mods_of("nameless"))
+		assert.is_number(listings.fireflower.gainPercent)
 	end)
 
 	it("has the tags of PoB's mod when PoB makes the text of the unique item from its mods", function()
