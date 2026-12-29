@@ -6,6 +6,7 @@ local socket = require("socket")
 local tablex = require("pl.tablex")
 local utils = require("pl.utils")
 local json = require("json")
+local mod_sources = require("mod_sources")
 local rolls = require("rolls")
 local trade_query = require("trade_query")
 
@@ -192,12 +193,14 @@ local function new_requests()
 end
 
 -- What the requests of one command share: PoB's `requests` and its trade `helpers`, the
--- `network` and `write_tags` of trade_search.run() and the `listings` fetched so far, by id,
--- with false for one that is gone since its search.
+-- `site_texts` of the stats, by trade id, the `network` and `write_tags` of trade_search.run()
+-- and the `listings` fetched so far, by id, with false for one that is gone since its search.
 local function new_context(network, write_tags)
+	local helpers = LoadModule("Classes/TradeHelpers")
 	return {
 		requests = new_requests(),
-		helpers = LoadModule("Classes/TradeHelpers"),
+		helpers = helpers,
+		site_texts = mod_sources.site_texts(helpers.getTradeStats()),
 		network = network,
 		write_tags = write_tags,
 		listings = {},
@@ -303,7 +306,7 @@ local function queue_fetch(context, address, done)
 		for _, listing in ipairs(listings) do
 			local item = items[listing.id]
 			listing.item_string = context.write_tags(listing.item_string, item)
-			listing.rolls = rolls.filters(context.helpers, item)
+			listing.rolls = rolls.filters(context.helpers, context.site_texts, item)
 		end
 		done(listings)
 	end)

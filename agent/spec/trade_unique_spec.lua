@@ -233,24 +233,53 @@ describe("the link of a unique item", function()
 
 	it("has the value of each mod as the site compares it, and only of those that are certain", function()
 		local linked = links_of({ amulet("item1", {
-			rolled_mod("20% reduced maximum Mana", 1, "", nil, nil, { { -25, -15 } }),
-			rolled_mod("Adds 3 to 8 [Fire] Damage", 2, "", nil, nil, { { 1, 4 }, { 6, 9 } }),
+			rolled_mod("Adds 3 to 8 [Fire] Damage", 1, "", nil, nil, { { 1, 4 }, { 6, 9 } }),
 			-- More than its range, by a catalyst.
-			rolled_mod("48% increased [Cold] Damage", 3, "", nil, { fractured = true }, { { 35, 40 } }),
-			rolled_mod("Regenerate 2.5 Life per second", 4, "", nil, nil, { { 1.5, 3 } }),
-			-- The same on every item, a number that is not the rolled one, a sign that may be either,
-			-- and one without a hash.
-			rolled_mod("Take 100 Fire Damage when you Ignite an Enemy", 5, "", nil, nil, { { 100, 100 } }),
-			rolled_mod("3% increased Attack Speed per 20 Dexterity", 6, "", nil, nil, { { 1, 3 } }),
-			rolled_mod("5% reduced Light Radius", 7, "", nil, nil, { { -10, 10 } }),
+			rolled_mod("48% increased [Cold] Damage", 3291658075, "", nil, { fractured = true }, { { 35, 40 } }),
+			rolled_mod("Regenerate 2.5 Life per second", 2, "", nil, nil, { { 1.5, 3 } }),
+			rolled_mod("-7 to Strength", 3, "", nil, nil, { { -10, 10 } }),
+			-- The same on every item, a number that is not the rolled one, a sign that the site does
+			-- not tell, since it has no such stat, and one without a hash.
+			rolled_mod("Take 100 Fire Damage when you Ignite an Enemy", 4, "", nil, nil, { { 100, 100 } }),
+			rolled_mod("3% increased Attack Speed per 20 Dexterity", 5, "", nil, nil, { { 1, 3 } }),
+			rolled_mod("5% reduced Light Radius", 6, "", nil, nil, { { -10, -5 } }),
 			{ description = "+5 to Strength" },
 		}) })
 		assert.are.same({ type = "and", filters = {
-			{ id = "explicit.stat_1", value = { min = -20, max = -20 } },
-			{ id = "explicit.stat_2", value = { min = 5.5, max = 5.5 } },
-			{ id = "explicit.stat_3", value = { min = 48, max = 48 } },
-			{ id = "explicit.stat_4", value = { min = 2.5, max = 2.5 } },
+			{ id = "explicit.stat_1", value = { min = 5.5, max = 5.5 } },
+			{ id = "explicit.stat_3291658075", value = { min = 48, max = 48 } },
+			{ id = "explicit.stat_2", value = { min = 2.5, max = 2.5 } },
+			{ id = "explicit.stat_3", value = { min = -7, max = -7 } },
 		} }, linked.item1.stats[3])
+	end)
+
+	it("has the sign that the value has in the site's words for the stat, whatever that of its range", function()
+		-- Each line, its stat, and the value in the words of the site.
+		local mods = {
+			-- "#% reduced Flask Charges used", "#% less minimum Physical Attack Damage"
+			{ "12% reduced [Flask] Charges used", "644456512", 12 },
+			{ "35% less minimum Physical Attack Damage", "2423248184", 35 },
+			-- "#% reduced Charm Charges used"
+			{ "30% increased Charm Charges used", "1570770415", -30 },
+			-- "#% increased maximum Mana", "#% increased Light Radius", "Minions Revive #% faster"
+			{ "20% reduced maximum Mana", "2748665614", -20 },
+			{ "15% [Increased|increased] Light Radius", "1263695895", 15 },
+			{ "Minions Revive 40% slower", "2639966148", -40 },
+		}
+		local expected = tablex.imap(function(mod)
+			return { id = "explicit.stat_" .. mod[2], value = { min = mod[3], max = mod[3] } }
+		end, mods)
+		local function item_with(id, range)
+			return amulet(id, tablex.imap(function(mod)
+				return rolled_mod(mod[1], mod[2], "", nil, nil, { range })
+			end, mods))
+		end
+		local linked = links_of({
+			item_with("above", { 10, 50 }), item_with("below", { -50, -10 }), item_with("across", { -50, 50 }),
+		})
+		for _, id in ipairs({ "above", "below", "across" }) do
+			assert.are.same({ type = "and", filters = expected }, linked[id].stats[3])
+		end
 	end)
 
 	it("leaves out a stat that more than one mod of a kind has, since the site adds them up", function()
