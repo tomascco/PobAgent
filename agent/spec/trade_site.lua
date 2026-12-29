@@ -132,6 +132,21 @@ trade_site.skip_waits = [[
 	end
 ]]
 
+-- For LUA_INIT, in tests about how long a wait takes: the clock of the process moves only while
+-- it sleeps, which it really does. A second that ends while the tool works would else make the
+-- wait that it announces one shorter.
+trade_site.steady_clock = [[
+	local time, socket = os.time, require("socket")
+	local sleep, now = socket.sleep, os.time()
+	os.time = function(date)
+		return date and time(date) or now
+	end
+	socket.sleep = function(seconds)
+		sleep(seconds)
+		now = now + seconds
+	end
+]]
+
 -- The sandbox of a recorded search. One with an incomplete answer is repeated, and gets the
 -- same answer each time.
 function trade_site.recorded_box(name)
