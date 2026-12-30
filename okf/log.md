@@ -1,3 +1,11 @@
+# 2026-12-30
+
+- `pob-agent trade` busca um item único pelo nome, com `unique`
+  ([pedido](design/trade-search-defaults.md)), do mais barato para o mais caro. O
+  [link do anúncio](pob/trade-pipeline.md#link-de-um-anúncio) sem pesos filtra pelo que o item
+  rolou, e os mods explícitos dos únicos ganham [tags](pob/trade-pipeline.md#avaliação-dos-anúncios).
+  Conferido no site real. Ali apareceu um limite: o link de uma busca com pesos é recusado pela API.
+
 # 2026-12-28
 
 - `pob-agent anoints` ordena os anoints pelo que somam ao build e dá a receita de cada um

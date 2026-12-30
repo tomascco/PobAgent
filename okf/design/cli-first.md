@@ -101,7 +101,10 @@ núcleo em Lua fica separado da camada de linha de comando, para um servidor MCP
   `fetched`, `complete` e `dropped`, com os anúncios descartados por motivo: `unparsed` (o
   PoB não entende o item) e `wrongSlot` (não cabe no slot). `complete` é `false` quando foi
   preciso usar uma lista que o site cortou, e então podem faltar anúncios melhores
-  ([peso mínimo](../pob/trade-pipeline.md#peso-mínimo)). `url` e `found` são da última busca
+  ([peso mínimo](../pob/trade-pipeline.md#peso-mínimo)). Com
+  [`unique`](trade-search-defaults.md), `complete` só é `true` se o site devolveu todos os anúncios
+  que achou, e mesmo assim só os `limit` mais baratos são avaliados; `no_weighted_mods` não se
+  aplica, e o `mods` do `--query-only` é uma lista vazia. `url` e `found` são da última busca
   que tem algum anúncio da saída, então `fetched` pode ser maior que `found`. Cada anúncio tem `item` (o texto do
   item, com as [tags dos mods](../pob/trade-pipeline.md#avaliação-dos-anúncios)), `price` (`amount` e `currency`, como anunciado), `seller`, `url`, que
   abre só esse anúncio ([como é montada](../pob/trade-pipeline.md#link-de-um-anúncio)), e a

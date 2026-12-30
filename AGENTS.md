@@ -216,6 +216,7 @@ echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' \
 | "com a runa X", "quero pôr X no socket" | `runes`, com a lista de nomes do PoB: `["Greater Storm Rune"]` |
 | "do jeito que está à venda", "sem mexer nas runas" | `runes: "listed"` |
 | joia | `jewelType` ou `special`, no slot `Jewel <nó>` |
+| "acha um Fireflower", um único pelo nome | `unique: "Fireflower"`, no slot dele; joia única é com `special` |
 
 - **Resistência elemental não baixa.** Defesa pode cair em troca de dano; fogo, frio e raio
   capados, não. Por isso `cap` é o padrão de todo pedido que não fala de defesa. Ele preserva o **valor de
@@ -228,6 +229,15 @@ echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' \
   Com `maxPriceType`, só vêm anúncios com preço naquela moeda. Converta o orçamento pela
   cotação do dia: a razão entre as chaves de `prices` de qualquer anúncio (uma busca com
   `limit: 1` basta). Se ele disser a cotação, use a dele.
+- **Único pelo nome (`unique`)**: vêm os `limit` mais baratos, avaliados e em ordem de ganho. Os
+  outros campos valem junto, e uma busca basta.
+  - Um único comum tem milhares de anúncios, e os mais baratos costumam ter rolagem ruim. Para um
+    bom, exija o valor: `requiredMods: [{"tradeId": "explicit.stat_599749213", "value": 4}]` só
+    traz Fireflower com +4 ou mais. Compare o preço de cada degrau antes de recomendar.
+  - O `mods` não lista os mods que só um único tem. O id está em
+    `grep -B1 "Level of all Fire Skills" pob/src/Data/TradeSiteStats.lua`.
+  - `counts.complete` é `false` em único comum: diz só que há anúncios mais caros sem avaliar.
+  - Só vem a base atual do item: cópias em base antiga, ou trocada por runeforge, ficam de fora.
 - Slot, campo ou liga errados: a mensagem de erro lista os válidos.
 
 ### Demora
