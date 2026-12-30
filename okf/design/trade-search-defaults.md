@@ -13,9 +13,15 @@ timestamp: 2026-12-28T00:00:00Z
   ([pipeline de trade](../pob/trade-pipeline.md)): `statWeights`, `maxPrice`,
   `maxPriceType`, `maxLevel`, `sockets`, `includeCorrupted`, `includeRunes`,
   `includeMirrored`, `jewelType`, `requiredMods`, `blockedMods`, `special`.
-- Mais três campos da própria ferramenta, que o `StartQuery` não conhece: `constraints`
-  ([restrições de defesa](defense-constraints.md)), `includeRunicWard` e `runes`, descrito nas
-  runas, abaixo.
+- Mais quatro campos da própria ferramenta, que o `StartQuery` não conhece: `constraints`
+  ([restrições de defesa](defense-constraints.md)), `includeRunicWard`, `runes`, descrito nas
+  runas, abaixo, e `unique`.
+- **Único pelo nome**: `unique` leva o nome de um item único que cabe no slot, como
+  `"Fireflower"`. A query tem o nome e a base atual dele, sem pesos nem filtro de raridade; cópias
+  em base antiga, ou trocada por runeforge, não aparecem. Vai junto com os outros campos, e
+  `statWeights` só ordena a saída. Um nome desconhecido, ou que não cabe no slot, é
+  `invalid_request` e lista os que cabem. Em soquete de joia também é erro, que aponta para o
+  `special`.
 - Mods obrigatórios usam o id de trade, achado com `pob-agent mods <texto>`.
 - Todos os slots que o `StartQuery` suporta entram na v1 (equipamentos, joias, os
   casos especiais como Megalomaniac).
@@ -35,6 +41,9 @@ timestamp: 2026-12-28T00:00:00Z
 - **Tipo de venda**: o padrão do PoB.
 - **Pesos**: FullDPS ×1 + TotalEHP ×0,5 (o padrão do PoB); o Claude ajusta pelo
   pedido ("quero mais defesa").
+- **Ordem com `unique`**: do mais barato para o mais caro, numa busca só. Os `limit` primeiros são
+  avaliados e saem do maior ganho para o menor. Para achar os de rolagem alta, o pedido exige o
+  valor em `requiredMods`: no site, em 2026-12-30, havia 14968 Fireflowers, e 8534 com +4.
 - **Peso mínimo**: a busca começa em um valor acima de zero, mesmo com o slot vazio, e o
   ajusta até a lista vir completa ([como](../pob/trade-pipeline.md#peso-mínimo)).
 - **Corrompidos e mirrored**: entram na busca por padrão, como na janela do PoB, e o

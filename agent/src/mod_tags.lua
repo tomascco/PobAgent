@@ -7,6 +7,7 @@ local stringx = require("pl.stringx")
 local tablex = require("pl.tablex")
 local json = require("json")
 local mod_sources = require("mod_sources")
+local uniques = require("uniques")
 
 local mod_tags = {}
 
@@ -27,16 +28,11 @@ local function index_mods(mod_files)
 	return index
 end
 
--- The stat hash of a mod as PoB writes it, or nil when the site gives none.
-local function hash_of(site_mod)
-	return type(site_mod.hash) == "string" and tonumber(site_mod.hash:match("stat_(%d+)")) or nil
-end
-
 -- The affixes that a mod of the item is from, more than one when they have the same stat: each
 -- with its `name`, its `level` and the stat `hash` of the mod. One without a name is left out:
 -- PoB has many mods with an empty name, and nothing says which of them it is.
 local function affixes_of(site_mod)
-	local hash = hash_of(site_mod)
+	local hash = mod_sources.hash_of(site_mod)
 	if not hash or not json.is_array(site_mod.mods) then
 		return {}
 	end
@@ -89,6 +85,13 @@ local function shared_tags(lists)
 	end)
 end
 
+-- The tags that all of PoB's mods have.
+local function tags_of_all(mods)
+	return shared_tags(tablex.imap(function(mod)
+		return mod.modTags
+	end, mods))
+end
+
 -- The tags of PoB's mod for the affix. Some mods have the same hash and name: the level tells
 -- them apart, or else their other stats, which have to be on the item: a mod with more of them
 -- wins over one with only some. When neither does, only the tags that all of them have are
@@ -107,9 +110,7 @@ local function affix_tags(index, affix, item_hashes)
 	mods = tablex.filter(mods, function(mod)
 		return count_stats(mod, hashes) == most
 	end)
-	return shared_tags(tablex.imap(function(mod)
-		return mod.modTags
-	end, mods))
+	return tags_of_all(mods)
 end
 
 -- The tags of an explicit mod: those of each affix that it is from.
@@ -125,10 +126,38 @@ local function explicit_tags(index, site_mod, item_hashes)
 	return tags
 end
 
+-- What gives the tags of an explicit mod of a unique item, by the name of the item: those that
+-- PoB gives to the line of that item with the same stat hash, or that all of them share when
+-- there are more, as in the older variants of the item. PoB makes the text of some items, such as
+-- Heart of the Well, from its mods and leaves the tags out: theirs are those of the mods.
+local function unique_tagger(mod_files)
+	local mods_by_wording = mod_sources.mods_by_wording(mod_files)
+	local lists_by_name = {}
+	-- The lists of tags of the lines of the item, by stat hash.
+	local function lists_of(name)
+		local lists = {}
+		local item, _, is_generated = uniques.find(name)
+		for _, mod_line in ipairs(item and item.explicitModLines or {}) do
+			for hash, mods in pairs(mods_by_wording[mod_sources.wording_of(mod_line.line)] or {}) do
+				lists[hash] = lists[hash] or {}
+				table.insert(lists[hash], is_generated and tags_of_all(mods) or mod_line.modTags or {})
+			end
+		end
+		return lists
+	end
+	return function(name, site_mod)
+		if type(name) ~= "string" then
+			return {}
+		end
+		lists_by_name[name] = lists_by_name[name] or lists_of(name)
+		return shared_tags(lists_by_name[name][mod_sources.hash_of(site_mod)] or {})
+	end
+end
+
 -- The tags of an implicit mod: those that PoB gives to the one of the base with the same stat
 -- hash. Some bases share their name, and each has its own implicits.
 local function implicit_tags(hashes_of_line, site_mod, item)
-	local hash = hash_of(site_mod)
+	local hash = mod_sources.hash_of(site_mod)
 	local lists = {}
 	for _, base in ipairs(hash and data.itemBasesByName[item.baseType or item.typeLine] or {}) do
 		for index, line in ipairs(base.implicitLines) do
@@ -155,6 +184,7 @@ end
 function mod_tags.writer(mod_files)
 	local index = index_mods(mod_files)
 	local hashes_of_line = mod_sources.hashes_of_lines(mod_files)
+	local unique_tags = unique_tagger(mod_files)
 	return function(text, item)
 		local lines = stringx.split(text, "\n")
 		-- PoB writes the enchantments, the runes, the implicit mods and the explicit ones.
@@ -180,6 +210,10 @@ function mod_tags.writer(mod_files)
 		end)
 		local item_hashes = hashes_by_name(item.explicitMods or {})
 		write(item.explicitMods, function(site_mod)
+			-- The site gives no affix name for the mods that only the unique item has.
+			if item.rarity == "Unique" and #affixes_of(site_mod) == 0 then
+				return unique_tags(item.name, site_mod)
+			end
 			return explicit_tags(index, site_mod, item_hashes)
 		end)
 		return table.concat(lines, "\n")

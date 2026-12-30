@@ -5,6 +5,7 @@ local tablex = require("pl.tablex")
 local jewels = require("jewels")
 local mod_sources = require("mod_sources")
 local runes = require("runes")
+local uniques = require("uniques")
 
 local trade_query = {}
 
@@ -64,6 +65,24 @@ local function requested_category(request, items_tab, helpers)
 		end
 	end
 	return category
+end
+
+-- The unique item that the request asks for by name, or nil and the error: the `name` and the
+-- `base` that the site knows it by, and its item `category`.
+local function requested_unique(request, items_tab, helpers)
+	local item, name = uniques.find(request.unique)
+	local problem
+	if not item then
+		problem = "unknown unique item '" .. request.unique .. "' in 'unique'"
+	elseif not items_tab:IsItemValidForSlot(item, request.slot) then
+		problem = "the unique item '" .. name .. "' in 'unique' does not fit '" .. request.slot .. "'"
+	end
+	if problem then
+		return invalid(problem .. "; those for '" .. request.slot .. "': "
+			.. table.concat(uniques.names_for(items_tab, request.slot), ", "))
+	end
+	local _, category = helpers.getTradeCategory(request.slot, item)
+	return { name = name, base = item.baseName, category = category }
 end
 
 -- PoB's default weights, for the requests that have none.
@@ -220,20 +239,11 @@ local function weigh_passives_alone(context)
 	end
 end
 
--- Advances PoB's generator to the end. PoB does it once per frame and drops an
--- error raised in the coroutine, going on with the weights it has so far; here
--- the error is raised to the caller. Returns the query, PoB's message when it has no
--- mods, and whether Runic Ward mods were left out.
-local function generate(generator, slot, options, texts)
-	local query, message
-	generator.requesterCallback = function(_, ...)
-		query, message = ...
-	end
-	generator:StartQuery(slot, options)
+-- Advances PoB's generator until it has weighed every mod. PoB does it once per frame and
+-- drops an error raised in the coroutine, going on with the weights it has so far; here the
+-- error is raised to the caller. Returns whether Runic Ward mods were left out.
+local function weigh_mods(generator, slot, options, texts)
 	local context = generator.calcContext
-	if not context.co then
-		error("PoB did not start the query", 0)
-	end
 	weigh_passives_alone(context)
 	repeat
 		local ok, err = coroutine.resume(context.co, generator)
@@ -241,7 +251,6 @@ local function generate(generator, slot, options, texts)
 			error(err, 0)
 		end
 	until coroutine.status(context.co) == "dead"
-	context.co = nil
 	local runic_ward_left_out = false
 	if not options.includeRunicWard then
 		runic_ward_left_out = unweigh_runic_ward(generator, texts)
@@ -252,8 +261,36 @@ local function generate(generator, slot, options, texts)
 	table.sort(generator.modWeights, function(a, b)
 		return a.tradeModId < b.tradeModId
 	end)
+	return runic_ward_left_out
+end
+
+-- Drives PoB's generator from the start to the end. With a `unique`, from requested_unique(),
+-- no mod is weighed, and the query has its name in place of the group of weights. Returns the
+-- query, PoB's message when it has no mods, and whether Runic Ward mods were left out.
+local function generate(generator, slot, options, texts, unique)
+	local query, message
+	generator.requesterCallback = function(_, ...)
+		query, message = ...
+	end
+	generator:StartQuery(slot, options)
+	local context = generator.calcContext
+	if not context.co then
+		error("PoB did not start the query", 0)
+	end
+	local runic_ward_left_out = false
+	if unique then
+		-- As PoB does for its special jewels.
+		context.special = { queryFilters = {}, queryExtra = { name = unique.name, type = unique.base } }
+	else
+		runic_ward_left_out = weigh_mods(generator, slot, options, texts)
+	end
+	context.co = nil
 	generator:FinishQuery()
-	raise_minimum(generator, query)
+	if unique then
+		table.remove(query.stats, 1)
+	else
+		raise_minimum(generator, query)
+	end
 	if not options.includeCorrupted then
 		exclude_corrupted(query)
 	end
@@ -266,23 +303,29 @@ local function generate(generator, slot, options, texts)
 			end
 		end
 	end
-	-- That of a special jewel has no filter of its own, and an empty table would be printed as
-	-- a list too.
+	-- That of an item searched by name has no filter of its own, and an empty table would be
+	-- printed as a list too.
 	if next(query.filters) == nil then
 		query.filters = nil
 	end
 	return query, message, runic_ward_left_out
 end
 
+-- Whether the query weighs the mods of the listings. The one for a unique item does not.
+function trade_query.has_weights(query)
+	return query.stats[1].type == "weight"
+end
+
 -- The query with what the reader needs to understand it: its mods, with their text
 -- and what PoB found each to add to the build, and the stats they were weighed by.
 local function describe(generator, query, slot, weights, texts)
+	local weighted = trade_query.has_weights(query) and query.stats[1].filters or {}
 	local contributions = {}
 	for _, weight in ipairs(generator.modWeights) do
 		contributions[weight.tradeModId] = weight.meanStatDiff
 	end
 	local mods = {}
-	for index, filter in ipairs(query.stats[1].filters) do
+	for index, filter in ipairs(weighted) do
 		mods[index] = {
 			tradeId = filter.id,
 			text = texts[filter.id],
@@ -303,13 +346,22 @@ local function describe(generator, query, slot, weights, texts)
 end
 
 -- The query for the request, as the trade site takes it, and its weighted mods.
--- `mod_files` holds PoB's data files named in trade_query.files.
+-- `mod_files` holds PoB's data files named in trade_query.files. The query for a `unique` item has
+-- no weighted mod, as trade_query.has_weights() tells.
 function trade_query.build(build, request, mod_files)
 	local helpers = LoadModule("Classes/TradeHelpers")
 	local items_tab = build.itemsTab
 	local category, category_err = requested_category(request, items_tab, helpers)
 	if not category then
 		return nil, category_err
+	end
+	local unique, unique_err
+	if request.unique then
+		unique, unique_err = requested_unique(request, items_tab, helpers)
+		if not unique then
+			return nil, unique_err
+		end
+		category = unique.category
 	end
 	if type(request.runes) == "table" then
 		local message = runes.check(items_tab, request.runes, request.slot, category)
@@ -331,7 +383,9 @@ function trade_query.build(build, request, mod_files)
 	-- The first sale type is the one PoB's trade pane starts with.
 	generator.tradeTypeIndex = 1
 	local ok, query, message, runic_ward_left_out = pcall(function()
-		complete_table(generator, helpers, category, mod_files)
+		if not unique then
+			complete_table(generator, helpers, category, mod_files)
+		end
 		return generate(generator, items_tab.slots[request.slot], {
 			statWeights = weights,
 			maxPrice = request.maxPrice,
@@ -346,10 +400,12 @@ function trade_query.build(build, request, mod_files)
 			special = request.special,
 			requiredMods = request.requiredMods,
 			blockedMods = request.blockedMods,
-		}, texts)
+		}, texts, unique)
 	end)
 	if not ok then
 		return failure("query_failed", "PoB failed to generate the query: " .. tostring(query))
+	elseif unique then
+		return describe(generator, query, request.slot, weights, texts)
 	elseif #generator.modWeights == 0 then
 		return failure("no_weighted_mods", "no mod on '" .. request.slot
 			.. "' improves the stats in 'statWeights' in this build"

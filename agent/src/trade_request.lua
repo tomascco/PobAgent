@@ -50,6 +50,7 @@ local request_fields = {
 	requiredMods = mods,
 	blockedMods = mods,
 	special = object_of({ itemName = one_of(jewels.special_names) }, { "itemName" }),
+	unique = text,
 	constraints = constraints.check,
 	limit = whole(1, max_listings),
 	league = text,

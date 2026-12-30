@@ -6,6 +6,9 @@ local socket = require("socket")
 local tablex = require("pl.tablex")
 local utils = require("pl.utils")
 local json = require("json")
+local mod_sources = require("mod_sources")
+local rolls = require("rolls")
+local trade_query = require("trade_query")
 
 local trade_search = {}
 
@@ -190,12 +193,14 @@ local function new_requests()
 end
 
 -- What the requests of one command share: PoB's `requests` and its trade `helpers`, the
--- `network` and `write_tags` of trade_search.run() and the `listings` fetched so far, by id,
--- with false for one that is gone since its search.
+-- `site_texts` of the stats, by trade id, the `network` and `write_tags` of trade_search.run()
+-- and the `listings` fetched so far, by id, with false for one that is gone since its search.
 local function new_context(network, write_tags)
+	local helpers = LoadModule("Classes/TradeHelpers")
 	return {
 		requests = new_requests(),
-		helpers = LoadModule("Classes/TradeHelpers"),
+		helpers = helpers,
+		site_texts = mod_sources.site_texts(helpers.getTradeStats()),
 		network = network,
 		write_tags = write_tags,
 		listings = {},
@@ -239,16 +244,22 @@ local function search_address(requests, league, id)
 	return requests:buildUrl(requests.hostName .. "trade2/search", realm, league, id)
 end
 
--- Searches once, for the listings with at least that weight. Returns the search: its `query`,
--- its `minimum`, its place in the `order` of the searches, its `url`, the `id` that the site
--- gave it, how many it matched (`total`), the `ids` of the first of them and whether it is
--- `complete`. The site stops counting at some number of matches, says so with `inexact`, and
--- orders only those it kept: the best ones may be missing. Or returns nil and the error.
+-- Searches once, for the listings with at least that weight, heaviest first, or for the
+-- cheapest ones when the query has no weights. Returns the search: its `query`, its `minimum`,
+-- its place in the `order` of the searches, its `url`, the `id` that the site gave it, how many
+-- it matched (`total`), the `ids` of the first of them and whether it is `complete`. The site
+-- stops counting at some number of matches, says so with `inexact`, and orders only those it
+-- kept: the best ones may be missing. Without weights nothing says that the first ones are the
+-- best, so all that it matched have to be there. Or returns nil and the error.
 local function search_from(context, league, query, minimum, order)
 	local requests = context.requests
 	local adjusted = tablex.deepcopy(query)
-	adjusted.stats[1].value.min = minimum
-	local body = json.encode({ query = adjusted, sort = { ["statgroup.0"] = "desc" } })
+	local sort = { price = "asc" }
+	if trade_query.has_weights(query) then
+		adjusted.stats[1].value.min = minimum
+		sort = { ["statgroup.0"] = "desc" }
+	end
+	local body = json.encode({ query = adjusted, sort = sort })
 	local answer, err = await(context, function(done)
 		requests:PerformSearch(realm, league, body, function(answer, message)
 			if message and message ~= nothing_found then
@@ -262,6 +273,7 @@ local function search_from(context, league, query, minimum, order)
 	elseif type(answer.id) ~= "string" or type(answer.total) ~= "number" then
 		return unexpected("the search has no id or no total")
 	end
+	local found = answer.result or {}
 	return {
 		query = adjusted,
 		minimum = minimum,
@@ -269,13 +281,14 @@ local function search_from(context, league, query, minimum, order)
 		url = search_address(requests, league, answer.id),
 		id = answer.id,
 		total = answer.total,
-		ids = answer.result or {},
-		complete = answer.inexact ~= true,
+		ids = found,
+		complete = answer.inexact ~= true and (trade_query.has_weights(query) or #found >= answer.total),
 	}
 end
 
 -- Queues PoB's request for the listings, which calls done(listings, message). PoB makes a text
--- of each item and forgets the rest of what the site says of it, which the tags need.
+-- of each item and forgets the rest of what the site says of it, which the tags and the `rolls`,
+-- the filters for what the item rolled, need.
 local function queue_fetch(context, address, done)
 	local requests = context.requests
 	local answer
@@ -291,7 +304,9 @@ local function queue_fetch(context, address, done)
 			end
 		end
 		for _, listing in ipairs(listings) do
-			listing.item_string = context.write_tags(listing.item_string, items[listing.id])
+			local item = items[listing.id]
+			listing.item_string = context.write_tags(listing.item_string, item)
+			listing.rolls = rolls.filters(context.helpers, context.site_texts, item)
 		end
 		done(listings)
 	end)
@@ -359,8 +374,13 @@ end
 -- Searches until a complete answer has `limit` listings, or max_searches times: with a higher
 -- minimum after an incomplete answer and a lower one after a complete one with too few. PoB
 -- does the same, but takes an answer as incomplete only from 10,000 matches on, which the
--- site does not count to. Returns the searches, or nil and the error.
+-- site does not count to. A query without weights has no minimum to change, and is sent once.
+-- Returns the searches, or nil and the error.
 local function search_until_complete(context, league, query, limit)
+	if not trade_query.has_weights(query) then
+		local search, err = search_from(context, league, query, nil, 1)
+		return search and { search }, err
+	end
 	local searches = {}
 	local minimum = query.stats[1].value.min
 	-- The highest minimum known to be incomplete, and the lowest one known to have too few.
@@ -513,7 +533,8 @@ local function take_next(context, queue)
 end
 
 -- The address that opens only the listing on the site: the query that found it, with its
--- seller and its weight, as PoB's trade pane does. The site takes a query in place of an id.
+-- seller and its weight, as PoB's trade pane does, or else its price and what it rolled. The
+-- site takes a query in place of an id.
 local function listing_address(context, league, query, listing)
 	local exact = tablex.deepcopy(query)
 	exact.filters = exact.filters or {}
@@ -527,6 +548,9 @@ local function listing_address(context, league, query, listing)
 	else
 		-- It gives none when the query has no weights.
 		trade_filters.price = { option = listing.currency, min = listing.amount, max = listing.amount }
+		if #listing.rolls > 0 then
+			table.insert(exact.stats, { type = "and", filters = listing.rolls })
+		end
 	end
 	return search_address(context.requests, league, (context.helpers.B64GzipEncode(json.encode(exact))))
 end
@@ -546,7 +570,8 @@ local function describe(context, league, candidates)
 	end, candidates)
 end
 
--- Searches for the query, from trade_query.build(), starting from its minimum weight.
+-- Searches for the query, from trade_query.build(), starting from its minimum weight if it has
+-- weights.
 -- `options` has the `limit` of listings and the `league`, which may be absent. `network` has
 -- the functions `download`, from http.downloader(); `token`, which returns the access token;
 -- `announce`, called with the seconds of each wait; and `record`, which may be absent, called

@@ -74,11 +74,14 @@ end
 
 -- An explicit mod as the site gives it, for a listing(): the line, the stat hash and the name of
 -- its affix and its level. The site leaves the level out when it is 1, and `flags` too when the
--- mod has no mark.
-function trade_site.rolled_mod(line, hash, affix, level, flags)
+-- mod has no mark. `ranges` are those of the values of the mod, each as its two ends.
+function trade_site.rolled_mod(line, hash, affix, level, flags, ranges)
+	local magnitudes = tablex.imap(function(range)
+		return { min = tostring(range[1]), max = tostring(range[2]) }
+	end, ranges or { { 1, 2 } })
 	return {
 		description = line, hash = "stat.explicit.stat_" .. hash, flags = flags,
-		mods = { { name = affix, tier = "P1", level = level, magnitudes = { { min = "1", max = "2" } } } },
+		mods = { { name = affix, tier = "P1", level = level, magnitudes = magnitudes } },
 	}
 end
 
@@ -126,6 +129,21 @@ trade_site.skip_waits = [[
 	end
 	require("socket").sleep = function(seconds)
 		skipped = skipped + seconds
+	end
+]]
+
+-- For LUA_INIT, in tests about how long a wait takes: the clock of the process moves only while
+-- it sleeps, which it really does. A second that ends while the tool works would else make the
+-- wait that it announces one shorter.
+trade_site.steady_clock = [[
+	local time, socket = os.time, require("socket")
+	local sleep, now = socket.sleep, os.time()
+	os.time = function(date)
+		return date and time(date) or now
+	end
+	socket.sleep = function(seconds)
+		sleep(seconds)
+		now = now + seconds
 	end
 ]]
 

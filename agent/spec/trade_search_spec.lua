@@ -399,6 +399,7 @@ describe("the limits of the trade site", function()
 		local refused = answer({ error = { code = 3, message = "Rate limit exceeded" } }, 429, { "retry-after: 3" })
 		local on_search = sandbox({ leagues, refused, found(ids(12)), fetched(ids(10)) })
 		local on_leagues = sandbox({ refused, leagues, found(ids(12)), fetched(ids(10)) })
+		on_search.env.LUA_INIT, on_leagues.env.LUA_INIT = trade_site.steady_clock, trade_site.steady_clock
 		local results = search_all({ { on_search }, { on_leagues } })
 		for index, box in ipairs({ on_search, on_leagues }) do
 			assert.are.equal(10, output_of(results[index]).counts.fetched)
@@ -415,6 +416,7 @@ describe("the limits of the trade site", function()
 			"x-rate-limit-account: 2:2:60", "x-rate-limit-account-state: 1:2:0" }
 		local few = answer({ id = "First", total = 1, result = { "item1" } }, 200, limits)
 		local box = sandbox({ leagues, few, found(ids(12)), fetched(ids(10)) })
+		box.env.LUA_INIT = trade_site.steady_clock
 		local output, stderr = search(box)
 		assert.are.equal(12, output.counts.found)
 		assert.is_truthy(stderr:find("Waiting 3 s", 1, true), stderr)

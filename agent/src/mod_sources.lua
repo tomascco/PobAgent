@@ -70,6 +70,12 @@ function mod_sources.trade_id(kind, hash)
 	return id_prefixes[kind] .. hash
 end
 
+-- The stat hash of a mod of an item, given as the site does, or nil when it has none. It is a
+-- number, as in PoB's files.
+function mod_sources.hash_of(site_mod)
+	return type(site_mod.hash) == "string" and tonumber(site_mod.hash:match("stat_(%d+)")) or nil
+end
+
 local shields = { "Buckler", "CrestShield", "Targe", "TowerShield" }
 
 -- The categories that contain others, with the ones they contain.
@@ -210,6 +216,35 @@ function mod_sources.hashes_of_lines(data)
 		end
 	end
 	return hashes
+end
+
+-- The line without its numbers, which is the same whatever the mod rolled and whatever its tier.
+function mod_sources.wording_of(line)
+	return (line:gsub("%s+", " "):gsub("%(%-?[%d.]+%-%-?[%d.]+%)", "#"):gsub("%d+%.?%d*", "#"):gsub("[+-]#", "#"))
+end
+
+-- The mods with a line of each wording, as a list for each trade hash that the line has. `data`
+-- holds the files, by name.
+function mod_sources.mods_by_wording(data)
+	local mods = {}
+	local function add(mod, line, hash)
+		local wording = mod_sources.wording_of(line)
+		mods[wording] = mods[wording] or {}
+		mods[wording][hash] = mods[wording][hash] or {}
+		table.insert(mods[wording][hash], mod)
+	end
+	local function add_mod(mod)
+		for hash, lines in pairs(mod.tradeHashes or {}) do
+			for _, line in ipairs(lines) do
+				add(mod, line, hash)
+			end
+			-- PoB joins some of the lines when it reads an item.
+			add(mod, table.concat(lines, " "), hash)
+		end
+	end
+	tablex.foreach(data.ModItemExclusive, add_mod)
+	mod_sources.each_affix(data, add_mod)
+	return mods
 end
 
 -- The three functions below call add(kind, hash, category, lines) for each

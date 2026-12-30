@@ -33,7 +33,10 @@ end
 -- What is wrong with the fields of a request for a jewel, if anything.
 local function check_fields(request)
 	local special = request.special and specials[tablex.find(jewels.special_names, request.special.itemName)]
-	if special and request.jewelType then
+	if request.unique then
+		return "'unique' is not for a jewel socket; use 'special', with one of: "
+			.. table.concat(jewels.special_names, ", ")
+	elseif special and request.jewelType then
 		return "'jewelType' does not go with 'special'"
 	elseif special and special.corrupted and not request.includeCorrupted then
 		return "'includeCorrupted' cannot be false for '" .. special.name .. "', which is always corrupted"

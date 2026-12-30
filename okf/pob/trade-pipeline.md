@@ -100,12 +100,27 @@ da busca que o achou, com os filtros e o teto de preço, mais dois filtros.
 
 - **Conta do vendedor**, em `trade_filters.account`.
 - **Peso do anúncio**, com margem de 1 para cada lado: o site filtra pelo peso exato, mas pode
-  devolvê-lo arredondado. Se o anúncio vier sem peso, entra no lugar o preço exato, que
-  substitui o teto. É só uma reserva, porque o `pob-agent` nunca faz query sem pesos.
+  devolvê-lo arredondado.
+- **Sem pesos**, como na busca de um [único pelo nome](../design/trade-search-defaults.md), entram
+  no lugar o preço exato, que substitui o teto, e um grupo `and` com o valor exato de cada mod
+  implícito e explícito que rolou (`agent/src/rolls.lua`). O valor é o que o site mostra, já com o
+  catalisador, e o sinal segue o texto do site: "30% increased" é -30 num stat que ele escreve como
+  "reduced". O `shouldNegate` do `findTradeHash` erra esse sinal nas resistências do Morior
+  Invictus, então a ferramenta não o usa. Fica de fora o mod de valor incerto: o que divide o stat
+  com outro do mesmo tipo (o site soma os dois), o de linha com outro número fixo e o que o site diz
+  ter faixa fixa, mesmo que varie, como o dano de fogo do Fireflower (de 100 a 100, com itens de
+  139). Dois itens do vendedor com o mesmo preço que só diferem num desses aparecem juntos.
 
 Dois itens parecidos do mesmo vendedor, com pesos a menos de 1 de distância, aparecem juntos.
-Conferido no site em 2026-12-27 com uma joia: abriu só ela. A reserva pelo preço só foi testada
-com respostas falsas.
+Conferido no site em 2026-12-27 com uma joia: abriu só ela. Em 2026-12-30, o link sem pesos abriu
+só o anúncio em 9 de 11 únicos (Fireflower, Birthright Buckle, Zerphi's Genesis e Morior Invictus);
+os outros 2 já não estavam à venda.
+
+**Limite**: na API, em 2026-12-30, a conta do vendedor junto com o grupo de pesos passou da
+complexidade que o site aceita, com o erro 400 `Query is too complex`. Aconteceu com 2 anéis (26
+pesos), 2 Heart of the Well (11) e um corte para 8 pesos; com 1 peso, passou. O dono abriu o link de
+um desses anéis e não apareceu nada, com o anel ainda à venda: a busca por conta e preço, sem pesos,
+achou só ele.
 
 # O que o site responde (conferido em 2026-12-26)
 
@@ -154,9 +169,12 @@ mercados entre essas moedas em três ligas.
   - Implícito: as tags que a base do PoB dá à linha com o mesmo hash.
   - Um mod de várias linhas leva as tags em cada uma, porque o PoB lê linha por linha.
     Encantamentos e runas não levam, e o PoB não os conta para as afinidades.
-  - **Mods explícitos de um único ficam sem tags**: o site não manda o nome do afixo deles
-    (conferido em anúncios reais de Pale Sovereign's Demand). Para essas joias, um único conta
-    só pelos implícitos, e o ganho pode sair menor que o real.
+  - Mod explícito de um único: o site não manda o nome do afixo, então valem as tags que o PoB dá à
+    linha daquele item com o mesmo hash. O hash da linha vem dos arquivos de mods do PoB, pelo texto
+    sem os números. Se versões antigas do item dão outras tags ao mesmo stat, só entram as comuns; um
+    mod que o PoB não lista no item fica sem tags. O PoB monta o texto de alguns únicos, como Heart
+    of the Well, sem as tags: as deles vêm dos mods, e podem faltar rótulos internos. Conferido em
+    anúncios reais de Fireflower e Heart of the Well.
 - `GetResultEvaluation` calcula cada um com `calcFunc({repSlotName, repItem})` e
   devolve o ganho ponderado e o % por stat.
 - Ordenações: StatValue, StatValue − 0,1·log10(preço em divine), preço, peso.
