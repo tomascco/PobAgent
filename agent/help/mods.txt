@@ -22,7 +22,8 @@ OUTPUT
   categories  the kinds of item that can have it, by an essence too. Empty when PoB knows none.
   tiers       only with --category, for explicit and corrupted mods. Best first, by the average of
               the range; one that takes from the stat, such as "15% reduced Attack Speed", goes
-              after those that add to it. Each with:
+              after those that add to it. When all of them take, the largest reduction is the
+              first. Each with:
     text      every line of the tier, with its ranges. One with two lines gives both stats, and is
               also a tier of the other mod.
     affix     prefix or suffix. The same mod can be a prefix in one tier and a suffix in another.
