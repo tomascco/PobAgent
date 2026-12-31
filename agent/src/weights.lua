@@ -78,8 +78,9 @@ local function without_tags(text)
 	return (text:gsub("{tags:[^}]*}", ""))
 end
 
--- What tells which of two mods with the same text is easier to get: normal before the other
--- origins, then the lowest level. An unknown level goes after a known one.
+-- What tells which of two mods with the same text, but for its tags, is easier to get: normal before
+-- the other origins, then the lowest level. An unknown level goes after a known one. The rest only
+-- keeps the choice the same in every run.
 local function is_easier(a, b)
 	local a_normal, b_normal = a.origin == "normal", b.origin == "normal"
 	if a_normal ~= b_normal then
