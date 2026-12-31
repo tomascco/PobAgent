@@ -23,9 +23,16 @@ EXAMPLE
 
 OUTPUT
   {"build", "slot", "gains", "equipped"}
-  gains      [{"text", "tradeId", "kind", "gainPercent"}], best first: each mod that can roll on the
-             base, at its best tier and roll, and only those that help. `tradeId` goes in
-             `requiredMods` of `trade`; `text` goes in `addMods` of `simulate`.
+  gains      [{"text", "tradeId", "kind", "gainPercent", "affix", "origin", "level"}], best first:
+             each mod that can roll on the base, at its best tier and roll, and only those that
+             help. `tradeId` goes in `requiredMods` of `trade`; `text` goes in `addMods` of
+             `simulate`.
+    affix    prefix or suffix. Absent for a corrupted mod.
+    origin   how the mod gets on an item: normal (any base that rolls it), desecrated,
+             bloodmarked or corrupted. Essences are not candidates. When more than one mod gives
+             the same text, these fields are those of the easiest to get: normal before the other
+             origins, then the lowest level.
+    level    the item level that the tier needs. Absent when PoB does not tell it.
   equipped   [{"text", "lossPercent"}], largest first: what the build loses without each implicit
              and explicit mod of the item. Not its anoint, enchantments or runes. `text` goes in
              `removeMods` of `simulate`.
@@ -40,8 +47,8 @@ PITFALLS
     build needs, a defence outside of the weights, Runic Ward, or something that PoB does not
     understand. Before saying that it can go, take it out with `simulate` and read `changes` and
     `unmet`.
-  - The output does not tell prefixes from suffixes. A rare item takes up to 3 of each, a jewel 2.
-    To know which one a mod is, see its `affix` in `pob-agent mods <text> --category <category>`.
+  - `affix`, `origin` and `level` are those of the best tier and roll in `text`. For every tier
+    of the mod on the category, use `pob-agent mods <text> --category <category>`.
   - A mod that PoB does not understand is absent from `gains`, without a warning.
 
 ERRORS
