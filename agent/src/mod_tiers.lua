@@ -89,6 +89,91 @@ local function sort_tiers(tiers)
 	table.sort(tiers, is_better)
 end
 
+local function words_of(lines)
+	local words = {}
+	for _, line in ipairs(lines) do
+		words[#words + 1] = mod_sources.wording_of(line)
+	end
+	return table.concat(words, "\n")
+end
+
+local function words_of_text(text)
+	local lines = {}
+	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+		lines[#lines + 1] = line
+	end
+	return words_of(lines)
+end
+
+-- The trade site keys under which a definition is listed for each of its stats.
+local function trade_keys_of(def, texts)
+	local keys = {}
+	if type(def) ~= "table" or not def.tradeHashes then
+		return keys
+	end
+	for hash, lines in pairs(def.tradeHashes) do
+		for _, site_mod in ipairs(mod_sources.site_mods("explicit", hash, lines, texts)) do
+			if not site_mod.is_named then
+				keys[site_mod.key] = true
+			end
+		end
+	end
+	return keys
+end
+
+local function base_matches(bases, base)
+	if not bases then
+		return true
+	end
+	for _, name in ipairs(bases) do
+		if name == base.name or name == base.type or name == base.subType then
+			return true
+		end
+	end
+	return false
+end
+
+-- The tier of the mod that the definition is, on the base, in order, and where its own tier is.
+-- `tiers` is what on_category() gives for the category of the base. Nil when the data does not
+-- tell it for certain.
+function mod_tiers.of_definition(tiers, def, base, side, origin, texts)
+	if not tiers then
+		return nil
+	end
+	local lines = mod_sources.definition_lines(def)
+	if not lines then
+		return nil
+	end
+	local wanted_words = words_of(lines)
+	local keys = trade_keys_of(def, texts)
+	local sorted = tablex.keys(keys)
+	table.sort(sorted)
+	local found_tiers, seen = {}, {}
+	for _, key in ipairs(sorted) do
+		for _, tier in ipairs(tiers[key] or {}) do
+			if tier.affix == side and tier.origin == origin and base_matches(tier.bases, base)
+				and words_of_text(tier.text) == wanted_words then
+				local id = table.concat({ tier.text, tier.origin, tostring(tier.essence), tostring(tier.level) }, "\0")
+				if not seen[id] then
+					seen[id] = true
+					found_tiers[#found_tiers + 1] = tier
+				end
+			end
+		end
+	end
+	local full = table.concat(lines, "\n")
+	local found, count = nil, 0
+	for index, tier in ipairs(found_tiers) do
+		if tier.text == full then
+			found, count = index, count + 1
+		end
+	end
+	if count ~= 1 then
+		return nil
+	end
+	return { tier = found, tiers = #found_tiers, range = found_tiers[found].text }
+end
+
 -- The tiers of each mod on the items of the category, best first, by the `key` that
 -- mod_sources.site_mods() gives to the mod. `data` holds the files, by name, and `texts` are those
 -- of mod_sources.site_texts().

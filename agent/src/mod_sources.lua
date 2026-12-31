@@ -286,6 +286,26 @@ function mod_sources.lines_of(mod)
 	end, mod)
 end
 
+-- The lines of a mod's definition, as the item writes them, or nil when it has none.
+function mod_sources.definition_lines(def)
+	if type(def) ~= "table" then
+		return nil
+	end
+	if def.tradeHashes then
+		local ok, lines = pcall(mod_sources.lines_of, def)
+		if ok and #lines > 0 then
+			return lines
+		end
+	end
+	local lines = {}
+	for index = 1, #def do
+		if type(def[index]) == "string" then
+			lines[#lines + 1] = def[index]
+		end
+	end
+	return #lines > 0 and lines or nil
+end
+
 -- The three functions below call add(kind, hash, category, lines) for each
 -- category a mod can appear on.
 
@@ -388,6 +408,61 @@ local type_of_essence_key = {
 	Warstaff = "Quarterstaff",
 }
 
+-- Calls add(id, essence, base_type) for each mod that an essence puts on a type of base. `data`
+-- holds the files, by name, with mod_sources.essence_file.
+local function each_essence_id(data, add)
+	for _, essence in pairs(data[mod_sources.essence_file] or {}) do
+		for key, id in pairs(essence.mods or {}) do
+			add(id, essence, type_of_essence_key[key] or key)
+		end
+	end
+end
+
+-- The definitions of every mod an item can have, by id: those that bases roll, those of an
+-- essence and those of a unique item.
+function mod_sources.definitions(data)
+	local definitions = {}
+	local function add(id, def)
+		definitions[id] = definitions[id] or def
+	end
+	for _, source in ipairs(rolled_mods) do
+		for id, def in pairs(data[source.file] or {}) do
+			add(id, def)
+		end
+	end
+	for id, def in pairs(data.ModItemExclusive or {}) do
+		add(id, def)
+	end
+	return definitions
+end
+
+-- How the mod with the id gets on the base, or nil when PoB's data does not tell it for certain:
+-- when it can roll normally on the base and an essence can also give it, normal wins, since a tier
+-- that is both normal and of an essence is normal.
+function mod_sources.origin_on_base(data, id, base)
+	local origins = {}
+	for _, source in ipairs(rolled_mods) do
+		local file = data[source.file] or {}
+		local mod = file[id]
+		if mod and can_roll(mod, base, source.base_type) then
+			origins[source.origin] = true
+		end
+	end
+	each_essence_id(data, function(mod_id, _, base_type)
+		if mod_id == id and base_type == base.type then
+			origins.essence = true
+		end
+	end)
+	if origins.normal then
+		origins.essence = nil
+	end
+	local found, count = nil, 0
+	for origin in pairs(origins) do
+		found, count = origin, count + 1
+	end
+	return count == 1 and found or nil
+end
+
 -- Calls add(mod, name, base_type, category) for each mod that an essence, by its name, puts on
 -- the bases of a type. One that is in none of the files is skipped. `data` holds the files, by
 -- name, with mod_sources.essence_file.
@@ -400,16 +475,13 @@ function mod_sources.each_essence_mod(data, add)
 		end
 		return data.ModItemExclusive[id]
 	end
-	for _, essence in pairs(data[mod_sources.essence_file]) do
-		for key, id in pairs(essence.mods) do
-			local mod = find(id)
-			local base_type = type_of_essence_key[key] or key
-			local category = mod_sources.category_of({ type = base_type })
-			if category and mod and mod.tradeHashes then
-				add(mod, essence.name, base_type, category)
-			end
+	each_essence_id(data, function(id, essence, base_type)
+		local mod = find(id)
+		local category = mod_sources.category_of({ type = base_type })
+		if category and mod and mod.tradeHashes then
+			add(mod, essence.name, base_type, category)
 		end
-	end
+	end)
 end
 
 -- The mods that the trade site has for a stat of a mod, each with its `id` and `text`: none when

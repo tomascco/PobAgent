@@ -45,7 +45,7 @@ function items.reread(item)
 end
 
 -- The line as PoB shows it, with the value that it rolled.
-function items.shown(mod_line)
+local function shown(mod_line)
 	return StripEscapes(itemLib.formatModLine(mod_line, false, true) or mod_line.line)
 end
 
@@ -56,7 +56,7 @@ function items.mods_of(item)
 	for _, name in ipairs(mod_lists) do
 		for _, mod_line in ipairs(item[name]) do
 			if not mod_line.disabled and item:CheckModLineVariant(mod_line) then
-				mods[#mods + 1] = { line = items.shown(mod_line), mod_line = mod_line, list = item[name] }
+				mods[#mods + 1] = { line = shown(mod_line), mod_line = mod_line, list = item[name] }
 			end
 		end
 	end
@@ -67,7 +67,7 @@ end
 -- the bonded kind, which PoB shows even when they do nothing, are left out.
 function items.rune_mods_of(item)
 	return tablex.imap(function(mod_line)
-		return { line = items.shown(mod_line), mod_line = mod_line }
+		return { line = shown(mod_line), mod_line = mod_line }
 	end, tablex.filter(item.runeModLines, function(mod_line)
 		return not mod_line.bonded and not mod_line.line:find("^Bonded: ")
 	end))

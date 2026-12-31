@@ -15,159 +15,15 @@ local show = {}
 show.files = { "TradeSiteStats", mod_sources.essence_file }
 tablex.insertvalues(show.files, mod_sources.files)
 
--- The files that hold the mods an item can roll, and how each gets on an item.
-local rolled_sources = {
-	{ file = "ModItem", origin = "normal" },
-	{ file = "ModVeiled", origin = "desecrated" },
-	{ file = "ModBloodmarked", origin = "bloodmarked" },
-	{ file = "ModCorrupted", origin = "corrupted" },
-	{ file = "ModJewel", origin = "normal" },
-	{ file = "ModFlask", origin = "normal" },
-	{ file = "ModCharm", origin = "normal" },
-}
-
 local invalid = checks.invalid
 
 local function text_of(value)
 	return type(value) == "string" and value:match("%S") and value or nil
 end
 
--- The lines of a mod's definition, as the item writes them.
-local function definition_lines(def)
-	if type(def) ~= "table" then
-		return nil
-	end
-	if def.tradeHashes then
-		local ok, lines = pcall(mod_sources.lines_of, def)
-		if ok and #lines > 0 then
-			return lines
-		end
-	end
-	local lines = {}
-	for index = 1, #def do
-		if type(def[index]) == "string" then
-			lines[#lines + 1] = def[index]
-		end
-	end
-	return #lines > 0 and lines or nil
-end
-
--- The words of each line, without its numbers, as one text that tells a mod from another whose
--- lines only share a stat with it.
-local function words_of(lines)
-	local words = {}
-	for _, line in ipairs(lines) do
-		words[#words + 1] = mod_sources.wording_of(line)
-	end
-	return table.concat(words, "\n")
-end
-
-local function words_of_text(text)
-	local lines = {}
-	for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-		lines[#lines + 1] = line
-	end
-	return words_of(lines)
-end
-
--- Every definition of a rolled mod, by id, and the origins that its id has.
-local function definitions_of(data)
-	local definitions, origins = {}, {}
-	for _, source in ipairs(rolled_sources) do
-		for id, def in pairs(data[source.file] or {}) do
-			definitions[id] = definitions[id] or def
-			origins[id] = origins[id] or {}
-			origins[id][source.origin] = true
-		end
-	end
-	for id, def in pairs(data.ModItemExclusive or {}) do
-		definitions[id] = definitions[id] or def
-	end
-	return definitions, origins
-end
-
-local function unique_origin(origins)
-	if not origins then
-		return nil
-	end
-	local found, count = nil, 0
-	for origin in pairs(origins) do
-		found, count = origin, count + 1
-	end
-	return count == 1 and found or nil
-end
-
--- The trade site keys under which a definition is listed for each of its stats.
-local function trade_keys_of(def, texts)
-	local keys = {}
-	if type(def) ~= "table" or not def.tradeHashes then
-		return keys
-	end
-	for hash, lines in pairs(def.tradeHashes) do
-		for _, site_mod in ipairs(mod_sources.site_mods("explicit", hash, lines, texts)) do
-			if not site_mod.is_named then
-				keys[site_mod.key] = true
-			end
-		end
-	end
-	return keys
-end
-
-local function base_matches(tier, base)
-	if not tier.bases then
-		return true
-	end
-	for _, name in ipairs(tier.bases) do
-		if name == base.name or name == base.type or name == base.subType then
-			return true
-		end
-	end
-	return false
-end
-
--- The text of each tier of the mod that the definition is, on the base, in order, and where its
--- own tier is. Nil when the data does not tell it for certain.
-local function tier_of(def, side, base, origin, category_tiers, texts)
-	if not category_tiers then
-		return nil
-	end
-	local lines = definition_lines(def)
-	if not lines then
-		return nil
-	end
-	local wanted_words = words_of(lines)
-	local keys = trade_keys_of(def, texts)
-	local sorted = tablex.keys(keys)
-	table.sort(sorted)
-	local tiers, seen = {}, {}
-	for _, key in ipairs(sorted) do
-		for _, tier in ipairs(category_tiers[key] or {}) do
-			if tier.affix == side and tier.origin == origin and base_matches(tier, base)
-				and words_of_text(tier.text) == wanted_words then
-				local id = table.concat({ tier.text, tier.origin, tostring(tier.essence), tostring(tier.level) }, "\0")
-				if not seen[id] then
-					seen[id] = true
-					tiers[#tiers + 1] = tier
-				end
-			end
-		end
-	end
-	local full = table.concat(lines, "\n")
-	local found, count = nil, 0
-	for index, tier in ipairs(tiers) do
-		if tier.text == full then
-			found, count = index, count + 1
-		end
-	end
-	if count ~= 1 then
-		return nil
-	end
-	return { tier = found, tiers = #tiers, range = tiers[found].text }
-end
-
 -- The line on the item that a definition gives, with the range of its affix entry.
 local function rendered_line(line, ranges, range)
-	if ranges then
+	if ranges or range then
 		local ok, rendered = pcall(itemLib.applyRange, line, ranges or range)
 		if ok then
 			return rendered
@@ -176,9 +32,18 @@ local function rendered_line(line, ranges, range)
 	return nil
 end
 
--- Which definition and side each explicit mod line of the item belongs to, by matching it with
--- the affix entries of the item. A line whose entry is not certain is left out.
-local function assignments_of(item, definitions)
+local function side_of(mod_line)
+	if mod_line.prefix then
+		return "prefix"
+	elseif mod_line.suffix then
+		return "suffix"
+	end
+end
+
+-- Which definition each explicit mod line of the item belongs to, and how many prefixes and
+-- suffixes it uses, by matching its lines with the affix entries of the item. A line whose entry
+-- is not certain is left out of the assignments.
+local function analyze_explicit(item, definitions)
 	local entries = { prefix = item.prefixes or {}, suffix = item.suffixes or {} }
 	local candidates = {}
 	for _, side in ipairs({ "prefix", "suffix" }) do
@@ -186,7 +51,7 @@ local function assignments_of(item, definitions)
 			local id = entry.modId
 			if id and id ~= "None" then
 				local def = item.affixes and item.affixes[id] or definitions[id]
-				local lines = definition_lines(def)
+				local lines = mod_sources.definition_lines(def)
 				if lines then
 					local ranges
 					if entry.range ~= nil then
@@ -199,7 +64,7 @@ local function assignments_of(item, definitions)
 						local raw = line
 						local rendered = rendered_line(line, ranges and ranges[index], entry.range)
 						candidates[#candidates + 1] = {
-							side = side, id = id, def = def, raw = raw, rendered = rendered,
+							side = side, id = id, def = def, entry = entry, raw = raw, rendered = rendered,
 						}
 					end
 				end
@@ -207,48 +72,70 @@ local function assignments_of(item, definitions)
 		end
 	end
 
-	local result = {}
+	local assignments, covered, uncovered = {}, {}, { prefix = 0, suffix = 0 }
 	for _, mod in ipairs(items.mods_of(item)) do
 		if mod.list == item.explicitModLines then
-			local line = mod.mod_line.line
-			local best_score, best = 0, nil
-			for _, candidate in ipairs(candidates) do
-				local score = 0
-				if line == candidate.raw then
-					score = 2
-				elseif candidate.rendered and line == candidate.rendered then
-					score = 1
-				end
-				if score > 0 then
-					if score > best_score then
-						best_score, best = score, { candidates = { candidate } }
-					elseif score == best_score then
-						best.candidates[#best.candidates + 1] = candidate
+			local side = side_of(mod.mod_line)
+			if side then
+				local line = mod.mod_line.line
+				local best_score, best = 0, nil
+				for _, candidate in ipairs(candidates) do
+					if candidate.side == side then
+						local score = 0
+						if line == candidate.raw then
+							score = 2
+						elseif candidate.rendered and line == candidate.rendered then
+							score = 1
+						end
+						if score > 0 then
+							if score > best_score then
+								best_score, best = score, { candidate }
+							elseif score == best_score then
+								best[#best + 1] = candidate
+							end
+						end
 					end
 				end
-			end
-			if best then
-				local only = true
-				for _, candidate in ipairs(best.candidates) do
-					if candidate.id ~= best.candidates[1].id then
-						only = false
-						break
+				if best then
+					for _, candidate in ipairs(best) do
+						covered[candidate.entry] = true
 					end
-				end
-				if only then
-					result[mod.mod_line] = best.candidates[1]
+					local only = true
+					for _, candidate in ipairs(best) do
+						if candidate.id ~= best[1].id then
+							only = false
+							break
+						end
+					end
+					if only then
+						assignments[mod.mod_line] = best[1]
+					end
+				else
+					uncovered[side] = uncovered[side] + 1
 				end
 			end
 		end
 	end
-	return result
+
+	local used = { prefix = 0, suffix = 0 }
+	for _, side in ipairs({ "prefix", "suffix" }) do
+		local unmatched_headers = 0
+		for _, entry in ipairs(entries[side]) do
+			if entry.modId and entry.modId ~= "None" then
+				used[side] = used[side] + 1
+				if not covered[entry] then
+					unmatched_headers = unmatched_headers + 1
+				end
+			end
+		end
+		used[side] = used[side] + math.max(0, uncovered[side] - unmatched_headers)
+	end
+	return assignments, used
 end
 
 local function mod_kind(item, mod)
 	local mod_line = mod.mod_line
-	if not mod.list then
-		return "rune"
-	elseif mod.list == item.enchantModLines then
+	if mod.list == item.enchantModLines then
 		return mod_line.line:match("^Allocates ") and "anoint" or "corrupted"
 	elseif mod.list == item.implicitModLines then
 		return "implicit"
@@ -258,7 +145,7 @@ end
 
 -- The limits of the free prefixes and suffixes of a magic or rare item, or nil when the affix of
 -- one of its explicit mods is not known.
-local function free_affixes(item)
+local function free_affixes(item, used)
 	if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" then
 		return nil
 	end
@@ -277,21 +164,15 @@ local function free_affixes(item)
 			total = 6
 		end
 	end
-	local function count(list)
+	local function count(list, side)
 		local limit = list.limit or total / 2
-		local used = 0
-		for _, entry in ipairs(list) do
-			if entry.modId ~= "None" then
-				used = used + 1
-			end
-		end
-		return math.max(0, limit - used)
+		return math.max(0, limit - used[side])
 	end
-	return count(item.prefixes or {}), count(item.suffixes or {})
+	return count(item.prefixes or {}, "prefix"), count(item.suffixes or {}, "suffix")
 end
 
 local function item_entry(item, slot_name, context)
-	local assignments = assignments_of(item, context.definitions)
+	local assignments, used = analyze_explicit(item, context.definitions)
 	local mods = {}
 	local function add_mod(mod, kind)
 		local entry = { text = mod.line, kind = kind }
@@ -301,12 +182,13 @@ local function item_entry(item, slot_name, context)
 			entry.affix = affix
 			local assignment = kind == "explicit" and assignments[mod_line]
 			if assignment then
-				local origin = unique_origin(context.origins[assignment.id])
+				local origin = mod_sources.origin_on_base(context.data, assignment.id, item.base)
 				if origin then
 					entry.origin = origin
 					local category = mod_sources.category_of(item.base)
 					local tiers = category and context.tiers(category)
-					local tier = tiers and tier_of(assignment.def, affix, item.base, origin, tiers, context.texts)
+					local tier = tiers
+						and mod_tiers.of_definition(tiers, assignment.def, item.base, affix, origin, context.texts)
 					if tier then
 						entry.tier = tier.tier
 						entry.tiers = tier.tiers
@@ -334,19 +216,12 @@ local function item_entry(item, slot_name, context)
 		runes = runes.of(item),
 		mods = mods,
 	}
-	local free_prefixes, free_suffixes = free_affixes(item)
+	local free_prefixes, free_suffixes = free_affixes(item, used)
 	if free_prefixes then
 		entry.freePrefixes = free_prefixes
 		entry.freeSuffixes = free_suffixes
 	end
 	return entry
-end
-
-local function description_of(effect)
-	if type(effect) == "table" and type(effect.description) == "string" and effect.description:match("%S") then
-		return effect.description
-	end
-	return nil
 end
 
 local function grants_of(gem)
@@ -359,7 +234,7 @@ local function grants_of(gem)
 		local name = type(effect) == "table" and text_of(effect.name)
 		if name then
 			local grant = { name = name }
-			local description = description_of(effect)
+			local description = text_of(effect.description)
 			if description then
 				grant.description = description
 			end
@@ -376,11 +251,13 @@ local function gem_entry(gem)
 		level = gem.level,
 		quality = gem.quality or 0,
 		enabled = gem.enabled == true,
-		support = effect ~= nil and effect.support == true,
 	}
-	local description = description_of(effect)
-	if description then
-		entry.description = description
+	if effect then
+		entry.support = effect.support == true
+		local description = text_of(effect.description)
+		if description then
+			entry.description = description
+		end
 	end
 	local grants = grants_of(gem)
 	if #grants > 0 then
@@ -413,12 +290,12 @@ local function gem_groups(build)
 end
 
 local function run(build, slot_name, mod_files)
-	local definitions, origins = definitions_of(mod_files)
+	local definitions = mod_sources.definitions(mod_files)
 	local texts = mod_sources.site_texts(mod_files.TradeSiteStats)
 	local cached_tiers = {}
 	local context = {
+		data = mod_files,
 		definitions = definitions,
-		origins = origins,
 		texts = texts,
 		tiers = function(category)
 			if cached_tiers[category] == nil then

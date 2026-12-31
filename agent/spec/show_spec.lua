@@ -277,6 +277,40 @@ describe("pob-agent show", function()
 		}, mod_of(flask, "Removes 15% of Life Recovered from Mana when used"))
 	end)
 
+	it("tells the essence origin of a mod that only an essence gives on the base", function()
+		local gloves_text = "Rarity: RARE\nDoom Grasp\nBound Cuffs\nCrafted: true\n"
+			.. "Suffix: {range:0.5}CriticalMultiplier4\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{range:0.5}(25-29)% increased Critical Damage Bonus"
+		local output = show({ build_file(with_item("Gloves", gloves_text)) })
+		local gloves = item_of(output, "Gloves")
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "essence",
+			range = "(25-29)% increased Critical Damage Bonus",
+			text = "27% increased Critical Damage Bonus",
+			tier = 1,
+			tiers = 1,
+		}, gloves.mods[1])
+	end)
+
+	it("counts explicit affixes that are not in the item's prefix or suffix headers", function()
+		local ring_text = "Rarity: RARE\nDoom Loop\nSapphire Ring\nCrafted: true\n"
+			.. "Prefix: {range:0.5}IncreasedLife5\n"
+			.. "Suffix: {range:0.5}FireResist6\n"
+			.. "Suffix: {range:0}ColdResist4\n"
+			.. "Item Level: 80\nImplicits: 0\n"
+			.. "{prefix}{range:0.5}+(60-79) to maximum Life\n"
+			.. "{suffix}{range:0.5}+(31-35)% to Fire Resistance\n"
+			.. "{suffix}{range:0}+(21-25)% to Cold Resistance\n"
+			.. "{suffix}{desecrated}{custom}{range:0.25}+(13-17)% to Fire and Chaos Resistances"
+		local output = show({ build_file(with_item("Ring 1", ring_text)) })
+		local ring = item_of(output, "Ring 1")
+		assert.is_truthy(mod_of(ring, "+14% to Fire and Chaos Resistances"))
+		assert.are.equal(2, ring.freePrefixes)
+		assert.are.equal(0, ring.freeSuffixes)
+	end)
+
 	it("counts only normal tiers, as on a ring's life mod, and prints free affixes", function()
 		local ring_text = "Rarity: RARE\nDoom Loop\nSapphire Ring\nCrafted: true\n"
 			.. "Prefix: {range:0.5}IncreasedLife5\nItem Level: 77\nImplicits: 0\n"
@@ -471,7 +505,6 @@ describe("pob-agent show", function()
 			level = 18,
 			quality = 7,
 			name = "Made Up Gem",
-			support = false,
 		}, unknown_group.gems[1])
 	end)
 

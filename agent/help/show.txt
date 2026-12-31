@@ -23,8 +23,8 @@ OUTPUT
       kind    explicit, implicit, rune, corrupted or anoint. A rune's bonded mods that do
               nothing are left out, as in `simulate`.
       affix   prefix or suffix, for an explicit mod that the item marks as one
-      origin  normal, desecrated, bloodmarked or corrupted. Absent for an implicit, rune,
-              corrupted or anoint mod, and when PoB does not tell it.
+      origin  normal, desecrated, bloodmarked, corrupted or essence. Absent for an implicit,
+              rune, corrupted or anoint mod, and when PoB does not tell it for the base.
       tier    the tier of the mod, 1 best, and `tiers`, how many there are for that base.
               Normal tiers count only the normal ones: the copy that an essence gives does not
               count, and a tier that is both normal and of an essence is normal. Absent along
@@ -44,11 +44,12 @@ OUTPUT
     gems      each with:
       name    the name that `simulate` takes in `gem`
       level, quality, enabled, support
+                    support is absent when PoB does not know the gem.
       description   what the gem does, as PoB writes it. Absent when PoB has none or does not
                     know the gem.
       grants  the other skills that the gem grants, each with `name` and `description`.
   A gem that PoB does not know is still printed with what the build says of it, without an
-  error: its name, level, quality and whether it is enabled.
+  error: its name, level, quality and whether it is enabled, without `support`.
 
 PITFALLS
   - The output can be large, mostly the descriptions of gems: save it and read it with jq.
