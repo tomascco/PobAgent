@@ -7,13 +7,6 @@ local mod_sources = require("mod_sources")
 
 local mod_tiers = {}
 
-local affix_of_type = { Prefix = "prefix", Suffix = "suffix" }
-
--- Whether the mod is a prefix or a suffix, or nil when PoB does not tell, as for a corruption.
-function mod_tiers.affix_of(mod)
-	return affix_of_type[mod.type]
-end
-
 -- What a tier adds to its stat: the sum of the numbers in its lines, with the average of each range.
 -- It is below zero when the tier takes from the stat, as in "15% reduced Attack Speed" and "-(8-3)".
 local function size_of(lines)
@@ -117,7 +110,7 @@ function mod_tiers.on_category(data, category, texts)
 				key = tier_key,
 				size = size_of(lines),
 				text = text,
-				affix = mod_tiers.affix_of(mod),
+				affix = mod_sources.affix_of(mod),
 				origin = origin,
 				essence = essence,
 				level = mod.level,

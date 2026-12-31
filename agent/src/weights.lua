@@ -8,7 +8,6 @@ local calculation = require("calculation")
 local checks = require("checks")
 local items = require("items")
 local mod_sources = require("mod_sources")
-local mod_tiers = require("mod_tiers")
 local trade_query = require("trade_query")
 
 local weights = {}
@@ -112,10 +111,15 @@ local function candidates_of(base, mod_files, texts)
 				end
 				if sum == best.sum then
 					local text = text_of(kind, mod, rolled)
-					local meta = { affix = mod_tiers.affix_of(mod), origin = origin, level = mod.level }
+					local entry = {
+						text = text,
+						affix = mod_sources.affix_of(mod),
+						origin = origin,
+						level = mod.level,
+					}
 					local old = best.texts[text]
-					if not old or is_easier(meta, old) then
-						best.texts[text] = meta
+					if not old or is_easier(entry, old) then
+						best.texts[text] = entry
 					end
 				end
 			end
@@ -124,13 +128,8 @@ local function candidates_of(base, mod_files, texts)
 	return tablex.map(function(candidate)
 		local found = {}
 		for _, tier in pairs(candidate.tiers) do
-			for text, meta in pairs(tier.texts) do
-				found[#found + 1] = {
-					text = text,
-					affix = meta.affix,
-					origin = meta.origin,
-					level = meta.level,
-				}
+			for _, entry in pairs(tier.texts) do
+				found[#found + 1] = entry
 			end
 		end
 		table.sort(found, function(a, b)
@@ -145,15 +144,6 @@ end
 local function gains_of(item, gain_of, mod_files)
 	local texts = mod_sources.site_texts(LoadModule("Classes/TradeHelpers").getTradeStats())
 	local candidates = candidates_of(item.base, mod_files, texts)
-	local easiest = {}
-	for _, candidate in pairs(candidates) do
-		for _, entry in ipairs(candidate.texts) do
-			local old = easiest[entry.text]
-			if not old or is_easier(entry, old) then
-				easiest[entry.text] = entry
-			end
-		end
-	end
 	local entries = {}
 	for id, candidate in pairs(candidates) do
 		local best
@@ -161,16 +151,10 @@ local function gains_of(item, gain_of, mod_files)
 			local changed = items.with_mod(item, entry.text)
 			local gain = changed and gain_of(changed) or 0
 			if gain > (best and best.gainPercent or 0) then
-				local tier = easiest[entry.text]
-				best = {
-					text = entry.text,
-					tradeId = id,
-					kind = candidate.kind,
-					affix = tier.affix,
-					origin = tier.origin,
-					level = tier.level,
-					gainPercent = gain,
-				}
+				entry.tradeId = id
+				entry.kind = candidate.kind
+				entry.gainPercent = gain
+				best = entry
 			end
 		end
 		entries[#entries + 1] = best

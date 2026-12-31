@@ -123,6 +123,12 @@ local kind_of_type = {
 	Corrupted = "corrupted",
 	SpecialCorrupted = "corrupted",
 }
+local affix_of_type = { Prefix = "prefix", Suffix = "suffix" }
+
+-- Whether the mod is a prefix or a suffix, or nil when PoB does not tell, as for a corruption.
+function mod_sources.affix_of(mod)
+	return affix_of_type[mod.type]
+end
 
 local base_files = tablex.imap(function(name)
 	return "Bases/" .. name
