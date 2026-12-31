@@ -1,3 +1,9 @@
+# 2026-12-31
+
+- `pob-agent show` mostra os itens equipados, com o afixo, a origem e o tier de cada mod, e os grupos de
+  gemas, com o que cada gema faz ([CLI](design/cli-first.md)). Conferido nos três builds do dono e, para
+  os tiers, em todos os afixos de todas as bases do PoB.
+
 # 2026-12-30
 
 - `pob-agent --help` passa a existir, geral e por comando, e vira a única casa da referência da CLI

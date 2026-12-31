@@ -3,7 +3,7 @@ type: Reference
 title: Modelo do build no PoB
 description: Onde o build vive em memória, onde ficam os resultados dos cálculos, como editar e recalcular, e como entra e sai em XML.
 tags: [pob, build]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-31T00:00:00Z
 resource: pob/src/Modules/Build.lua
 ---
 
@@ -26,6 +26,22 @@ resource: pob/src/Modules/Build.lua
 - O nome de um `PlayerStat` é `stat` seguido de `childStat`, de `build.displayStats`;
   os demais vêm de `build.extraSaveStats`.
 - Recalcular: `build.buildFlag = true` e `runCallback("OnFrame")`. Para simular sem alterar o build, use a [calculadora de what-if](misc-calculator.md).
+
+# Afixos de um item
+
+- `item.prefixes` e `item.suffixes` vêm das linhas `Prefix:` e `Suffix:` do texto, com o id do mod.
+  Os dessacrados e os bloodmarked não estão ali: são só linhas marcadas com `{prefix}` ou `{suffix}`,
+  com o texto de `ModVeiled.lua` ou `ModBloodmarked.lua`. O `show` os acha por esse texto exato.
+- `prefixes.limit` e `suffixes.limit` só são o limite inteiro num item com `Crafted: true`. Nos
+  outros, são o que o item soma ao limite normal.
+- **Sem origem nem tier**: o mod que os dados não dão à base, a linha gravada com o valor já rolado, sem
+  a faixa, e a de uma versão antiga do PoB, quando a faixa do mod mudou. Há uma assim no amuleto do
+  `contagion infernalista`: o `SpellDamage4` era (27-32)% e hoje é (29-34)%.
+
+# Gemas
+
+- `gemData.additionalGrantedEffects` tem as skills que a gema concede, mas também suportes internos,
+  com `support`, como o `SupportBlasphemyPlayer`. Esses não são skills.
 
 # Editar (fora da v1, mas já mapeado)
 

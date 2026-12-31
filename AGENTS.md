@@ -50,6 +50,7 @@ campos do pedido, a saída, as pegadinhas e os erros, e dispensa ler o código o
 | O dono pergunta | Comando |
 |---|---|
 | "como está meu build?" | `stats` |
+| "o que eu tenho equipado?", "cabe mais um mod nesse item?", "o que essa gema faz?" | `show` |
 | "o que procurar nesse slot?", "esse mod serve para algo?", "qual é meu slot mais fraco?" | `weights` |
 | "qual anoint eu ponho?", "vale trocar o meu?" | `anoints` |
 | "e se eu trocar X?", "quanto vale esse support?", vários itens juntos | `simulate` |
