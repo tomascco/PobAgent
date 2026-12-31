@@ -8,7 +8,7 @@ local decode, error_of, assert_near = support.decode, support.error_of, support.
 local access_token, refresh_token = trade_site.access_token, trade_site.refresh_token
 local answer, leagues, recorded_box = trade_site.answer, trade_site.leagues, trade_site.recorded_box
 local ids, found, listing, fetched = trade_site.ids, trade_site.found, trade_site.listing, trade_site.fetched
-local found_part = trade_site.found_part
+local found_part, rolled_mod = trade_site.found_part, trade_site.rolled_mod
 local sandbox, search_all, search = trade_site.sandbox, trade_site.search_all, trade_site.search
 local output_of, paths = trade_site.output_of, trade_site.paths
 
@@ -354,43 +354,119 @@ describe("the link of a listing", function()
 		return trade_site.by_seller(output), sent_query(box)
 	end
 
-	it("has the query of the search with the seller and the weight of the listing", function()
+	it("has the query of the search with the seller, the price and the rolls in place of the weights", function()
+		local function ring(id, life, price)
+			return listing(id, { explicitMods = {
+				rolled_mod("+" .. life .. " to maximum Life", 3299347043, "", nil, nil, { { 40, 90 } }),
+			} }, price)
+		end
 		local listings, query = search_for({
-			listing("item1", { pseudoMods = { { description = "Sum: 172" } } }),
-			listing("item2", { pseudoMods = { { description = "Sum: 90.5" } } }),
+			ring("item1", 50), ring("item2", 77, { amount = 3, currency = "chaos" }),
 		}, '"maxPrice": 5, "maxPriceType": "divine", "maxLevel": 80, "includeCorrupted": false, '
-			.. '"requiredMods": [{"tradeId": "explicit.stat_3299347043", "value": 40}]')
+			.. '"requiredMods": [{"tradeId": "explicit.stat_3299347043", "value": 40}], '
+			.. '"blockedMods": [{"tradeId": "explicit.stat_4080418644"}]')
 		assert.are.same({ price = { option = "divine", max = 5 } }, query.filters.trade_filters.filters)
-		for id, weight in pairs({ item1 = { min = 171, max = 173 }, item2 = { min = 89.5, max = 91.5 } }) do
+		assert.are.equal("weight", query.stats[1].type)
+		for id, rolled in pairs({
+			item1 = { life = 50, price = { option = "divine", min = 1.5, max = 1.5 } },
+			item2 = { life = 77, price = { option = "chaos", min = 3, max = 3 } },
+		}) do
 			local league, linked = trade_site.linked(listings[id].url)
 			assert.are.equal("Rise%20of%20Tests", league)
 			local expected = tablex.deepcopy(query)
-			expected.stats[1].value = weight
-			expected.filters.trade_filters.filters.account = { input = "Seller of " .. id }
+			expected.filters.trade_filters.filters = { account = { input = "Seller of " .. id }, price = rolled.price }
+			expected.stats = {
+				{ type = "and", filters = { { id = "explicit.stat_3299347043", value = { min = 40 } } } },
+				{ type = "not", filters = { { id = "explicit.stat_4080418644" } } },
+				{ type = "and", filters = {
+					{ id = "explicit.stat_3299347043", value = { min = rolled.life, max = rolled.life } },
+				} },
+			}
 			assert.are.same(expected, linked)
 		end
 	end)
 
-	it("has the seller also when the search has no filter", function()
-		local listings, query = search_for({ listing("item1", {
-			name = "Heart of the Well", typeLine = "Diamond", rarity = "Unique",
-		}) }, '"slot": "Jewel 61419", "special": {"itemName": "Heart of the Well"}')
+	it("has the seller and the price of an item whose mods cannot be told for certain", function()
+		-- The mods of these have no hash.
+		local jewel = { name = "Heart of the Well", typeLine = "Diamond", rarity = "Unique" }
+		local listings, query = search_for({ listing("item1", jewel) },
+			'"slot": "Jewel 61419", "special": {"itemName": "Heart of the Well"}')
 		assert.is_nil(query.filters)
 		local _, linked = trade_site.linked(listings.item1.url)
-		assert.are.same({ trade_filters = { filters = { account = { input = "Seller of item1" } } } }, linked.filters)
-		assert.are.equal("Heart of the Well", linked.name)
+		assert.are.same({
+			name = "Heart of the Well", type = "Diamond", status = query.status,
+			filters = { trade_filters = { filters = {
+				account = { input = "Seller of item1" }, price = { option = "divine", min = 1.5, max = 1.5 },
+			} } },
+			stats = { { type = "and", filters = {} }, { type = "not", filters = {} } },
+		}, linked)
 	end)
 
-	-- The site gives a listing no weight when the query has none.
-	it("has the exact price in place of the weight when there is none", function()
-		local unweighed = listing("item1", nil, { amount = 3, currency = "chaos" })
-		unweighed.item.pseudoMods = nil
-		local listings, query = search_for({ unweighed }, '"maxPrice": 5')
-		local _, linked = trade_site.linked(listings.item1.url)
-		assert.are.same({
-			account = { input = "Seller of item1" }, price = { option = "chaos", min = 3, max = 3 },
-		}, linked.filters.trade_filters.filters)
-		assert.are.same(query.stats, linked.stats)
+	it("has what the jewel rolled, of a common one and of a special one", function()
+		local function jewel_with(item)
+			item.implicitMods = {}
+			item.explicitMods = { rolled_mod("12% increased Cast Speed", 2891184298, "", nil, nil, { { 8, 15 } }) }
+			return { listing("item1", item) }
+		end
+		for fields, item in pairs({
+			['"jewelType": "Base"'] = { typeLine = "Sapphire" },
+			['"special": {"itemName": "Heart of the Well"}'] = {
+				name = "Heart of the Well", typeLine = "Diamond", rarity = "Unique",
+			},
+		}) do
+			local listings, query = search_for(jewel_with(item), '"slot": "Jewel 61419", ' .. fields)
+			local _, linked = trade_site.linked(listings.item1.url)
+			assert.are.equal(query.name, linked.name)
+			assert.are.same(query.filters and query.filters.type_filters, linked.filters.type_filters)
+			assert.are.same({ { type = "and", filters = {} }, { type = "not", filters = {} }, { type = "and", filters = {
+				{ id = "explicit.stat_2891184298", value = { min = 12, max = 12 } },
+			} } }, linked.stats)
+		end
+	end)
+
+	-- The first two of these take more than one search each.
+	it("has what the items in the recorded responses of the real site rolled", function()
+		local results = search_all({
+			{ recorded_box("ring") },
+			{ recorded_box("weapon"), fields = '"slot": "Weapon 1"' },
+			{ recorded_box("corrupted-ring"), fields = '"requiredMods": [{"tradeId": "enchant.stat_2923486259"}]' },
+		})
+		for index, expected in ipairs({
+			{ name = "Armageddon Band", seller = "Seller1#0000", amount = 625, currency = "divine", required = {}, rolls = {
+				{ "implicit.stat_3917489142", 15 }, { "explicit.stat_2974417149", 39 }, { "explicit.stat_3291658075", 48 },
+				{ "explicit.stat_2891184298", 20 }, { "explicit.stat_2901986750", 19 }, { "explicit.stat_3372524247", 37 },
+				{ "explicit.stat_1321054058", 12 },
+			} },
+			-- Without the levels of its skills, which are the same on every item with that mod.
+			{ name = "Demon Barb", seller = "Seller12#0000", amount = 125, currency = "perfect-chaos-orb",
+				required = {}, rolls = {
+				{ "explicit.stat_737908626", 67 }, { "explicit.stat_3278136794", 22 }, { "explicit.stat_586295982", 41 },
+				{ "explicit.stat_789117908", 52 }, { "explicit.stat_1158842087", 11 }, { "explicit.stat_2891184298", 27 },
+			} },
+			{ name = "Kraken Eye", seller = "Seller22#0000", amount = 10, currency = "divine",
+				required = { { id = "enchant.stat_2923486259" } }, rolls = {
+				{ "implicit.stat_2901986750", 9 }, { "explicit.stat_4067062424", 28 }, { "explicit.stat_736967255", 38 },
+				{ "explicit.stat_1050105434", 153 }, { "explicit.stat_328541901", 33 }, { "explicit.stat_2901986750", 16 },
+				{ "explicit.stat_3372524247", 31 },
+			} },
+		}) do
+			local listings = output_of(results[index]).listings
+			local item = listings[tablex.find_if(listings, function(entry)
+				return entry.item:find(expected.name, 1, true) ~= nil
+			end)]
+			local _, linked = trade_site.linked(item.url)
+			assert.are.same({
+				account = { input = expected.seller },
+				price = { option = expected.currency, min = expected.amount, max = expected.amount },
+			}, linked.filters.trade_filters.filters)
+			assert.are.same({
+				{ type = "and", filters = expected.required },
+				{ type = "not", filters = {} },
+				{ type = "and", filters = tablex.imap(function(roll)
+					return { id = roll[1], value = { min = roll[2], max = roll[2] } }
+				end, expected.rolls) },
+			}, linked.stats)
+		end
 	end)
 end)
 

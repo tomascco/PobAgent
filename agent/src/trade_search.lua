@@ -532,25 +532,21 @@ local function take_next(context, queue)
 	return heaviest(context, taken, queue, #taken)
 end
 
--- The address that opens only the listing on the site: the query that found it, with its
--- seller and its weight, as PoB's trade pane does, or else its price and what it rolled. The
--- site takes a query in place of an id.
+-- The address that opens the listing on the site: the query that found it, with its seller, its
+-- exact price and what it rolled in place of the weights, which the site refuses as too complex
+-- next to a seller. The site takes a query in place of an id.
 local function listing_address(context, league, query, listing)
 	local exact = tablex.deepcopy(query)
 	exact.filters = exact.filters or {}
 	exact.filters.trade_filters = exact.filters.trade_filters or { filters = {} }
 	local trade_filters = exact.filters.trade_filters.filters
 	trade_filters.account = { input = listing.trader }
-	local weight = weight_of(listing)
-	if weight > 0 then
-		-- The site filters by the exact weight, but may give it rounded.
-		exact.stats[1].value = { min = weight - 1, max = weight + 1 }
-	else
-		-- It gives none when the query has no weights.
-		trade_filters.price = { option = listing.currency, min = listing.amount, max = listing.amount }
-		if #listing.rolls > 0 then
-			table.insert(exact.stats, { type = "and", filters = listing.rolls })
-		end
+	trade_filters.price = { option = listing.currency, min = listing.amount, max = listing.amount }
+	if trade_query.has_weights(exact) then
+		table.remove(exact.stats, 1)
+	end
+	if #listing.rolls > 0 then
+		table.insert(exact.stats, { type = "and", filters = listing.rolls })
 	end
 	return search_address(context.requests, league, (context.helpers.B64GzipEncode(json.encode(exact))))
 end
