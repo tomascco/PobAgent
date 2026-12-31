@@ -2,18 +2,25 @@
 -- the text of each one, whether it is a prefix or a suffix, how it gets on the item, the item level
 -- it needs and which bases have it, when not all of them do.
 local tablex = require("pl.tablex")
+local utils = require("pl.utils")
 local mod_sources = require("mod_sources")
 
 local mod_tiers = {}
 
 local affix_of_type = { Prefix = "prefix", Suffix = "suffix" }
 
--- What tells which tier of a stat is better: the sum of the numbers in its lines, whatever their
--- sign, as a penalty is better when it is larger too.
+-- What a tier adds to its stat: the sum of the numbers in its lines, with the average of each range.
+-- It is below zero when the tier takes from the stat, as in "15% reduced Attack Speed" and "-(8-3)".
 local function size_of(lines)
 	local sum = 0
-	for number in table.concat(lines, " "):gmatch("%d+%.?%d*") do
-		sum = sum + tonumber(number)
+	for _, line in ipairs(lines) do
+		local sign = (line:find("%f[%a]reduced%f[%A]") or line:find("%f[%a]less%f[%A]")) and -1 or 1
+		local averaged = line:gsub("%((%-?[%d.]+)%-(%-?[%d.]+)%)", function(first, last)
+			return (first + last) / 2
+		end)
+		for number in averaged:gmatch("%-?%d+%.?%d*") do
+			sum = sum + sign * number
+		end
 	end
 	return sum
 end
@@ -57,15 +64,31 @@ local function names_of(having, bases, prizes)
 	return names
 end
 
+-- Whether the tier goes before the other one of the same mod. One without a level goes after.
 local function is_better(a, b)
+	local level_a, level_b = a.level or 0, b.level or 0
 	if a.size ~= b.size then
 		return a.size > b.size
-	elseif a.level ~= b.level then
-		return a.level > b.level
+	elseif level_a ~= level_b then
+		return level_a > level_b
 	elseif a.origin ~= b.origin and (a.origin == "normal" or b.origin == "normal") then
 		return a.origin == "normal"
 	end
 	return a.key < b.key
+end
+
+-- Sorts the tiers of a mod, best first. When none of them adds to the stat, the mod is good for
+-- taking from it, as in "reduced Flask Charges used", and the one that takes the most is the best.
+local function sort_tiers(tiers)
+	local adds = tablex.find_if(tiers, function(tier)
+		return tier.size > 0
+	end)
+	if not adds then
+		for _, tier in ipairs(tiers) do
+			tier.size = -tier.size
+		end
+	end
+	table.sort(tiers, is_better)
 end
 
 -- The tiers of each mod on the items of the category, best first, by the `key` that
@@ -79,13 +102,14 @@ function mod_tiers.on_category(data, category, texts)
 		local text = table.concat(tablex.imap(function(line)
 			return site_mod.is_named and line == lines[1] and site_mod.text or line
 		end, mod_sources.lines_of(mod)), "\n")
-		local key = table.concat({ text, mod.type or "", origin, mod.level, essence or "" }, "\0")
-		by_key[site_mod.key] = by_key[site_mod.key] or {}
+		local tier_key = table.concat({ text, mod.type or "", origin, mod.level or "", essence or "" }, "\0")
+		local tiers = by_key[site_mod.key] or {}
+		by_key[site_mod.key] = tiers
 		-- PoB has some tiers more than once, each for other bases.
-		local tier = by_key[site_mod.key][key]
+		local tier = tiers[tier_key]
 		if not tier then
 			tier = {
-				key = key,
+				key = tier_key,
 				size = size_of(lines),
 				text = text,
 				affix = affix_of_type[mod.type],
@@ -94,17 +118,22 @@ function mod_tiers.on_category(data, category, texts)
 				level = mod.level,
 				having = {},
 			}
-			by_key[site_mod.key][key] = tier
+			tiers[tier_key] = tier
 		end
 		tablex.update(tier.having, tablex.makeset(having))
 	end
 
-	mod_sources.each_on_bases(data, bases, function(kind, mod, origin, having)
+	-- Adds the tier to each mod that site_mods_of(hash, lines, texts) finds for its stats.
+	local function add_stats(site_mods_of, mod, origin, having, essence)
 		for hash, lines in pairs(mod.tradeHashes) do
-			for _, site_mod in ipairs(mod_sources.site_mods(kind, hash, lines, texts)) do
-				add(site_mod, mod, lines, origin, having)
+			for _, site_mod in ipairs(site_mods_of(hash, lines, texts)) do
+				add(site_mod, mod, lines, origin, having, essence)
 			end
 		end
+	end
+
+	mod_sources.each_on_bases(data, bases, function(kind, mod, origin, having)
+		add_stats(utils.bind1(mod_sources.site_mods, kind), mod, origin, having)
 	end)
 
 	mod_sources.each_essence_mod(data, function(mod, essence, base_type)
@@ -112,17 +141,13 @@ function mod_tiers.on_category(data, category, texts)
 			return base.type == base_type
 		end)
 		if #having > 0 then
-			for hash, lines in pairs(mod.tradeHashes) do
-				for _, site_mod in ipairs(mod_sources.site_mods_of_essence(hash, lines, texts)) do
-					add(site_mod, mod, lines, "essence", having, essence)
-				end
-			end
+			add_stats(mod_sources.site_mods_of_essence, mod, "essence", having, essence)
 		end
 	end)
 
 	return tablex.map(function(tiers)
 		tiers = tablex.values(tiers)
-		table.sort(tiers, is_better)
+		sort_tiers(tiers)
 		return tablex.imap(function(tier)
 			return {
 				text = tier.text,

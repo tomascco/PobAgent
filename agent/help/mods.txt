@@ -20,7 +20,9 @@ OUTPUT
   kind        explicit, implicit, rune, corrupted or anoint. The same text can have one id for each
               kind: for a normal mod of the item, take the explicit one.
   categories  the kinds of item that can have it, by an essence too. Empty when PoB knows none.
-  tiers       only with --category, for explicit and corrupted mods. Best first, each with:
+  tiers       only with --category, for explicit and corrupted mods. Best first, by the average of
+              the range; one that takes from the stat, such as "15% reduced Attack Speed", goes
+              after those that add to it. Each with:
     text      every line of the tier, with its ranges. One with two lines gives both stats, and is
               also a tier of the other mod.
     affix     prefix or suffix. The same mod can be a prefix in one tier and a suffix in another.
@@ -32,7 +34,7 @@ OUTPUT
                 bloodmarked  only on a bloodmarked item
                 corrupted    only by corrupting the item
                 essence      by the essence named in `essence`
-    level     the item level that PoB gives to the tier
+    level     the item level that PoB gives to the tier. Absent when PoB does not tell it.
     bases     only when some of the bases of the category do not have the tier: the kinds that do,
               such as Evasion or Armour/Energy Shield, the types of weapon, such as Wand, or the
               names of the bases when their kind does not tell them apart. Prizes of old races, such

@@ -58,14 +58,20 @@ describe("pob-agent mods", function()
 		end
 	end)
 
-	-- The tier of the mod with the text, and its place among the tiers.
+	-- The tier of the mod with the text.
 	local function tier_of(mod, text)
 		assert.is_not_nil(mod, text)
-		for position, tier in ipairs(mod.tiers) do
+		for _, tier in ipairs(mod.tiers) do
 			if tier.text == text then
-				return tier, position
+				return tier
 			end
 		end
+	end
+
+	local function texts_of(tiers)
+		return tablex.imap(function(tier)
+			return tier.text
+		end, tiers)
 	end
 
 	it("tells the affix, the origin and the level of each tier on the category, best first", function()
@@ -87,6 +93,53 @@ describe("pob-agent mods", function()
 		assert.are.same({ 76, 59, 41, 28, 21, 11 }, levels)
 	end)
 
+	it("puts a tier with a fixed value above one that only reaches it with the best roll", function()
+		local staff = search("maximum number of elemental infusions", "--category", "Staff")
+		assert.are.same({
+			"+2 to maximum number of Elemental Infusions",
+			"+(1-2) to maximum number of Elemental Infusions",
+			"+1 to maximum number of Elemental Infusions",
+		}, texts_of(staff[1].tiers))
+	end)
+
+	it("puts a tier that takes from the stat after those that add to it", function()
+		local mace = by_id(search("increased attack speed (local)", "--category", "1HMace"))
+		local tiers = mace["explicit.stat_210067635"].tiers
+		assert.are.equal("(26-28)% increased Attack Speed", tiers[1].text)
+		assert.are.equal("(110-154)% increased Physical Damage\n15% reduced Attack Speed", tiers[#tiers].text)
+	end)
+
+	it("puts the largest reduction first when no tier adds to the stat", function()
+		local belt = search("reduced flask charges used", "--category", "Belt")
+		assert.are.same({
+			"(23-25)% reduced Flask Charges used",
+			"(20-22)% reduced Flask Charges used",
+			"(17-19)% reduced Flask Charges used",
+			"(14-16)% reduced Flask Charges used",
+			"(11-13)% reduced Flask Charges used",
+			"(8-10)% reduced Flask Charges used",
+		}, texts_of(belt[1].tiers))
+	end)
+
+	-- The desecrated (12-18)%, of another file, keeps its level: the two are compared, as their
+	-- average is the same.
+	it("leaves out the level that PoB does not tell", function()
+		local dir = support.temp_dir(finally)
+		local exe = with_data(dir, {
+			ModItem = function(text)
+				return (text:gsub("level = %d+, ", ""))
+			end,
+		})
+		local args = { "mods", "increased attack speed (local)", "--category", "Bow" }
+		local result = support.run(args, { cwd = dir, exe = exe })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		local bow = by_id(decode(result.stdout).mods)["explicit.stat_210067635"]
+		assert.are.same({ text = "(14-16)% increased Attack Speed", affix = "suffix", origin = "normal" },
+			tier_of(bow, "(14-16)% increased Attack Speed"))
+		assert.are.equal(65, tier_of(bow,
+			"(12-18)% increased Attack Speed\nCompanions have (12-18)% increased Attack Speed").level)
+	end)
+
 	it("has no tiers without a category, nor for the kinds that have none", function()
 		for _, mod in ipairs(search("maximum life")) do
 			assert.is_nil(mod.tiers, mod.tradeId)
@@ -102,9 +155,9 @@ describe("pob-agent mods", function()
 		local text = "(21-26)% increased Evasion Rating\n+(20-25) to maximum Life"
 		local expected = { text = text, affix = "prefix", origin = "normal", level = 33, bases = { "Evasion" } }
 		local gloves = by_id(search("maximum life", "--category", "Gloves"))["explicit.stat_3299347043"]
-		assert.are.same(expected, (tier_of(gloves, text)))
+		assert.are.same(expected, tier_of(gloves, text))
 		local evasion = by_id(search("increased evasion rating (local)", "--category", "Gloves"))
-		assert.are.same(expected, (tier_of(evasion["explicit.stat_124859000"], text)))
+		assert.are.same(expected, tier_of(evasion["explicit.stat_124859000"], text))
 	end)
 
 	-- Only this kind of body armour has the tag of rings, and only some bases of that kind.
@@ -151,7 +204,7 @@ describe("pob-agent mods", function()
 			affix = "prefix",
 			origin = "desecrated",
 			level = 65,
-		}, (tier_of(wand, "Gain (21-25)% of Damage as Extra Physical Damage")))
+		}, tier_of(wand, "Gain (21-25)% of Damage as Extra Physical Damage"))
 
 		local ring = by_id(search("level of all wind skill", "--category", "Ring"))["explicit.stat_653358410"]
 		assert.are.same({
@@ -222,7 +275,7 @@ describe("pob-agent mods", function()
 			origin = "essence",
 			essence = "Lesser Essence of Enhancement",
 			level = 1,
-		}, (tier_of(found, "(27-42)% increased Armour, Evasion and Energy Shield")))
+		}, tier_of(found, "(27-42)% increased Armour, Evasion and Energy Shield"))
 	end)
 
 	it("skips an essence whose mod is in none of PoB's files", function()
