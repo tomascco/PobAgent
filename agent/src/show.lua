@@ -13,7 +13,7 @@ local runes = require("runes")
 local show = {}
 
 -- The PoB data files that run() needs, for loader.data().
-show.files = { "TradeSiteStats", mod_sources.essence_file }
+show.files = { mod_sources.essence_file }
 tablex.insertvalues(show.files, mod_sources.files)
 
 local invalid = checks.invalid
@@ -113,10 +113,10 @@ local function affixes_of(data, base)
 	return affixes
 end
 
--- Which affix, with its `def` and `origin`, each explicit mod line of the item belongs to, and how
--- many prefixes and suffixes it uses, nil for a side when it is not known. It matches the lines with
--- the affix entries of the item, and the others with the affixes of its base. A line whose affix is
--- not certain is left out of the assignments.
+-- Which affix, as mod_sources.affixes_on_base() gives them, each explicit mod line of the item belongs
+-- to, and how many prefixes and suffixes it uses, nil for a side when it is not known. It matches the
+-- lines with the affix entries of the item, and the others with the affixes of its base. A line whose
+-- affix is not certain is left out of the assignments.
 local function analyze_explicit(item, context)
 	local definitions = context.definitions
 	local entries = { prefix = item.prefixes or {}, suffix = item.suffixes or {} }
@@ -185,6 +185,8 @@ local function analyze_explicit(item, context)
 					if only then
 						assignments[mod.mod_line] = {
 							def = best[1].def,
+							side = side,
+							lines = mod_sources.definition_lines(best[1].def),
 							origin = mod_sources.origin_on_base(context.data, best[1].id, item.base),
 						}
 					end
@@ -231,7 +233,7 @@ local function free_affixes(item, used)
 		return nil
 	end
 	for _, mod in ipairs(items.mods_of(item)) do
-		if mod.list == item.explicitModLines and not mod.mod_line.prefix and not mod.mod_line.suffix then
+		if mod.list == item.explicitModLines and not side_of(mod.mod_line) then
 			return nil
 		end
 	end
@@ -261,24 +263,15 @@ local function item_entry(item, slot_name, context)
 	local function add_mod(mod, kind)
 		local entry = { text = mod.line, kind = kind }
 		local mod_line = mod.mod_line
-		local affix = mod_line.prefix and "prefix" or mod_line.suffix and "suffix"
-		if affix then
-			entry.affix = affix
-			local assignment = kind == "explicit" and assignments[mod_line]
-			if assignment then
-				local origin = assignment.origin
-				if origin then
-					entry.origin = origin
-					local category = mod_sources.category_of(item.base)
-					local tiers = category and context.tiers(category)
-					local tier = tiers
-						and mod_tiers.of_definition(tiers, assignment.def, item.base, affix, origin, context.texts)
-					if tier then
-						entry.tier = tier.tier
-						entry.tiers = tier.tiers
-						entry.range = tier.range
-					end
-				end
+		entry.affix = side_of(mod_line)
+		local affix = kind == "explicit" and assignments[mod_line]
+		if affix and affix.origin then
+			entry.origin = affix.origin
+			local tier, tiers = mod_tiers.of_affix(context.affixes(item.base), affix)
+			if tier then
+				entry.tier = tier
+				entry.tiers = tiers
+				entry.range = table.concat(affix.lines, "\n")
 			end
 		end
 		mods[#mods + 1] = entry
@@ -382,19 +375,9 @@ local function is_in_other_set(items_tab, slot)
 end
 
 local function run(build, slot_name, mod_files)
-	local definitions = mod_sources.definitions(mod_files)
-	local texts = mod_sources.site_texts(mod_files.TradeSiteStats)
-	local cached_tiers = {}
 	local context = {
 		data = mod_files,
-		definitions = definitions,
-		texts = texts,
-		tiers = function(category)
-			if cached_tiers[category] == nil then
-				cached_tiers[category] = mod_tiers.on_category(mod_files, category, texts) or false
-			end
-			return cached_tiers[category] or nil
-		end,
+		definitions = mod_sources.definitions(mod_files),
 		affixes = utils.memoize(function(base)
 			return affixes_of(mod_files, base)
 		end),

@@ -21,7 +21,7 @@ OUTPUT
               Swap". `simulate` does not take these slots. The third set is there only when
               the build has it.
     name, base, rarity, itemLevel, quality, corrupted
-    runes     the runes in its sockets, as `mods` prints them
+    runes     the names of the runes in its sockets, as `simulate` and `trade` take them
     mods      one entry for each mod, in the order rune, enchant, implicit, explicit. Each with:
       text    the mod as PoB shows it, with its rolled value
       kind    explicit, implicit, rune, corrupted or anoint. A rune's bonded mods that do

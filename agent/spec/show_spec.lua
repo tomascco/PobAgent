@@ -365,7 +365,46 @@ describe("pob-agent show", function()
 		local legacy = mod_of(belt, "Legacy of Amethyst")
 		assert.are.equal("suffix", legacy.affix)
 		assert.are.equal("bloodmarked", legacy.origin)
+		assert.are.equal("Legacy of Amethyst", legacy.range)
+		assert.are.equal(1, legacy.tier)
+		assert.are.equal(1, legacy.tiers)
 		assert.are.equal(2, belt.freeSuffixes)
+	end)
+
+	it("counts together the tiers that say the same in other words", function()
+		local crossbow_text = "Rarity: RARE\nDoom Bolt\nMakeshift Crossbow\nCrafted: true\n"
+			.. "Suffix: GrenadeSkillAdditionalCooldownUse1\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}Grenade Skills have +1 Cooldown Use"
+		local crossbow = item_of(show({ build_file(with_item("Weapon 1", crossbow_text)) }), "Weapon 1")
+		-- The other one is "Grenade Skills have +2 Cooldown Uses".
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "normal",
+			range = "Grenade Skills have +1 Cooldown Use",
+			text = "Grenade Skills have +1 Cooldown Use",
+			tier = 2,
+			tiers = 2,
+		}, mod_of(crossbow, "Grenade Skills have +1 Cooldown Use"))
+	end)
+
+	it("leaves out the origin of a mod that an essence and a desecration give", function()
+		local line = "(25-29)% increased Critical Damage Bonus"
+		local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
+			return support.replace(text, "return {", 'return {\n["TestCriticalMultiplier"] = { type = "Suffix", '
+				.. 'affix = "", "' .. line .. '", statOrder = { 1 }, level = 65, group = "Test", '
+				.. 'weightKey = { "gloves" }, weightVal = { 1 }, modTags = {}, '
+				.. 'tradeHashes = { [3556824919] = { "' .. line .. '" } } },')
+		end)
+		local gloves_text = "Rarity: RARE\nDoom Grasp\nBound Cuffs\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{custom}{range:0.5}" .. line
+		local file = build_file(with_item("Gloves", gloves_text))
+		assert.are.equal("essence", item_of(show({ file }), "Gloves").mods[1].origin)
+		assert.are.same({ {
+			affix = "suffix",
+			kind = "explicit",
+			text = "27% increased Critical Damage Bonus",
+		} }, item_of(show({ file }, { exe = exe }), "Gloves").mods)
 	end)
 
 	it("leaves out free affixes when marked lines that fit no affix may be of the same one", function()

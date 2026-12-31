@@ -326,14 +326,8 @@ local function run_trade(args, root)
 	return 0
 end
 
--- Loads the request before PoB starts, which changes the current folder: the request and the
--- results that it names are relative to it. Boots PoB and runs the command on the loaded build,
--- writing its result with the build's name.
-local function run_with_request(args, root, load_request, command)
-	local request, request_err = load_request(args.request)
-	if not request then
-		return command_error(request_err, args.command)
-	end
+-- Boots PoB and runs the command on the loaded build, writing its result with the build's name.
+local function run_on_build(args, root, command)
 	local opened, open_err = open_build(args.build, root)
 	if not opened then
 		return fail(open_err.code, open_err.message, 1)
@@ -343,13 +337,25 @@ local function run_with_request(args, root, load_request, command)
 	if not build then
 		return fail(load_err.code, load_err.message, 1)
 	end
-	local result, command_err = command(build, request)
+	local result, command_err = command(build)
 	if not result then
 		return command_error(command_err, args.command)
 	end
 	result.build = { name = input.name }
 	write_json(result)
 	return 0
+end
+
+-- The same for a command that takes a request. It loads the request before PoB starts, which changes
+-- the current folder: the request and the results that it names are relative to it.
+local function run_with_request(args, root, load_request, command)
+	local request, request_err = load_request(args.request)
+	if not request then
+		return command_error(request_err, args.command)
+	end
+	return run_on_build(args, root, function(build)
+		return command(build, request)
+	end)
 end
 
 local function run_simulate(args, root)
@@ -363,26 +369,13 @@ local function run_anoints(args, root)
 end
 
 local function run_show(args, root)
-	local opened, open_err = open_build(args.build, root)
-	if not opened then
-		return fail(open_err.code, open_err.message, 1)
-	end
-	local input = opened.input
-	local build, load_err = opened.pob.load(input.xml, input.name)
-	if not build then
-		return fail(load_err.code, load_err.message, 1)
-	end
-	local mod_files, files_err = loader.data(root, show.files)
-	if not mod_files then
-		return fail(files_err.code, files_err.message, 1)
-	end
-	local result, show_err = show.run(build, args.slot, mod_files)
-	if not result then
-		return command_error(show_err, args.command)
-	end
-	result.build = { name = input.name }
-	write_json(result)
-	return 0
+	return run_on_build(args, root, function(build)
+		local mod_files, files_err = loader.data(root, show.files)
+		if not mod_files then
+			return nil, files_err
+		end
+		return show.run(build, args.slot, mod_files)
+	end)
 end
 
 local function run_weights(args, root)
