@@ -1,7 +1,9 @@
 -- What the files that PoB makes its trade table (Data/QueryMods.lua) from say of the mods:
 -- which item categories each one can appear on, since that table misses some mods and many
 -- categories, and which mods have the stat hashes that the trade site uses.
+local stringx = require("pl.stringx")
 local tablex = require("pl.tablex")
+local utils = require("pl.utils")
 
 local mod_sources = {}
 
@@ -70,6 +72,11 @@ function mod_sources.trade_id(kind, hash)
 	return id_prefixes[kind] .. hash
 end
 
+-- Whether the trade id is that of an explicit mod.
+function mod_sources.is_explicit(trade_id)
+	return trade_id:find("explicit.", 1, true) == 1
+end
+
 -- The stat hash of a mod of an item, given as the site does, or nil when it has none. It is a
 -- number, as in PoB's files.
 function mod_sources.hash_of(site_mod)
@@ -99,16 +106,16 @@ local categories_of_slot = {
 	gloves = { "Gloves" },
 }
 
--- The files with the mods that bases roll, and the one type of base each file is
--- for, if it is not for all of them.
+-- The files with the mods that bases roll, how those mods get on an item, and the one type of base
+-- each file is for, if it is not for all of them.
 local rolled_mods = {
-	{ file = "ModItem" },
-	{ file = "ModVeiled" },
-	{ file = "ModBloodmarked" },
-	{ file = "ModCorrupted" },
-	{ file = "ModJewel", base_type = "Jewel" },
-	{ file = "ModFlask", base_type = "Flask" },
-	{ file = "ModCharm", base_type = "Charm" },
+	{ file = "ModItem", origin = "normal" },
+	{ file = "ModVeiled", origin = "desecrated" },
+	{ file = "ModBloodmarked", origin = "bloodmarked" },
+	{ file = "ModCorrupted", origin = "corrupted" },
+	{ file = "ModJewel", origin = "normal", base_type = "Jewel" },
+	{ file = "ModFlask", origin = "normal", base_type = "Flask" },
+	{ file = "ModCharm", origin = "normal", base_type = "Charm" },
 }
 local kind_of_type = {
 	Prefix = "explicit",
@@ -132,6 +139,9 @@ for _, source in ipairs(rolled_mods) do
 	table.insert(mod_sources.files, source.file)
 end
 
+-- The file of the essences, which only each_essence_mod() needs.
+mod_sources.essence_file = "Essence"
+
 -- A mod rolls on a base when the first of its weight keys that the base has as
 -- a tag has a weight above zero. `base_type` is the one that the file of the mod is for, if any.
 local function can_roll(mod, base, base_type)
@@ -146,13 +156,13 @@ local function can_roll(mod, base, base_type)
 	return false
 end
 
--- Calls add(kind, mod, base_type) for each mod that bases roll and a trade id can tell: one of an
--- unknown type or without trade hashes is skipped.
+-- Calls add(kind, mod, base_type, origin) for each mod that bases roll and a trade id can tell: one
+-- of an unknown type or without trade hashes is skipped.
 local function each_rolled_mod(data, add)
 	for _, source in ipairs(rolled_mods) do
 		for _, mod in pairs(data[source.file]) do
 			if kind_of_type[mod.type] and mod.tradeHashes then
-				add(kind_of_type[mod.type], mod, source.base_type)
+				add(kind_of_type[mod.type], mod, source.base_type, source.origin)
 			end
 		end
 	end
@@ -176,12 +186,18 @@ local every_category = setmetatable({}, {
 	end,
 })
 
--- The bases of each category in `wanted`, a set.
-local function bases_by_category(data, wanted)
+-- Every base, by PoB's id.
+local function all_bases(data)
 	local bases = {}
 	for _, file in ipairs(base_files) do
 		data[file](bases)
 	end
+	return bases
+end
+
+-- The bases of each category in `wanted`, a set.
+local function bases_by_category(data, wanted)
+	local bases = all_bases(data)
 	local by_category = {}
 	for _, base in pairs(bases) do
 		local category = category_of(base)
@@ -245,6 +261,24 @@ function mod_sources.mods_by_wording(data)
 	tablex.foreach(data.ModItemExclusive, add_mod)
 	mod_sources.each_affix(data, add_mod)
 	return mods
+end
+
+-- The lines of a mod as they are on an item. A mod of a radius jewel has its own without the start,
+-- which tells the passive skills that it changes: only those of its trade hashes have it.
+function mod_sources.lines_of(mod)
+	local whole = {}
+	for _, lines in pairs(mod.tradeHashes) do
+		tablex.insertvalues(whole, lines)
+	end
+	return tablex.imap(function(line)
+		if tablex.find(whole, line) then
+			return line
+		end
+		local position = tablex.find_if(whole, function(candidate)
+			return stringx.endswith(candidate, line)
+		end)
+		return position and whole[position] or line
+	end, mod)
 end
 
 -- The three functions below call add(kind, hash, category, lines) for each
@@ -314,6 +348,97 @@ function mod_sources.each_affix(data, add)
 			end
 		end
 	end
+end
+
+-- Calls add(kind, mod, origin, bases) for each mod that some of the bases roll, with those that do.
+function mod_sources.each_on_bases(data, bases, add)
+	each_rolled_mod(data, function(kind, mod, base_type, origin)
+		local rolling = tablex.filter(bases, function(base)
+			return can_roll(mod, base, base_type)
+		end)
+		if #rolling > 0 then
+			add(kind, mod, origin, rolling)
+		end
+	end)
+end
+
+-- The bases of the category, one that contains others included, without those that PoB hides, and
+-- the set of those among them that were prizes of old races, such as the Golden Shield.
+function mod_sources.bases_of(data, category)
+	local bases, prizes = {}, {}
+	for id, base in pairs(all_bases(data)) do
+		if not base.hidden and mod_sources.is_in_category(base, category) then
+			bases[#bases + 1] = base
+			prizes[base] = (base.tags.demigods or id:find("Demigod", 1, true)) and true or nil
+		end
+	end
+	return bases, prizes
+end
+
+-- The types of base that PoB's file of essences names in another way.
+local type_of_essence_key = {
+	CrestShield = "Crest Shield",
+	TowerShield = "Tower Shield",
+	TrapTool = "Trap",
+	Warstaff = "Quarterstaff",
+}
+
+-- Calls add(mod, name, base_type, category) for each mod that an essence, by its name, puts on
+-- the bases of a type. One that is in none of the files is skipped. `data` holds the files, by
+-- name, with mod_sources.essence_file.
+function mod_sources.each_essence_mod(data, add)
+	local function find(id)
+		for _, source in ipairs(rolled_mods) do
+			if data[source.file][id] then
+				return data[source.file][id]
+			end
+		end
+		return data.ModItemExclusive[id]
+	end
+	for _, essence in pairs(data[mod_sources.essence_file]) do
+		for key, id in pairs(essence.mods) do
+			local mod = find(id)
+			local base_type = type_of_essence_key[key] or key
+			local category = category_of({ type = base_type })
+			if category and mod and mod.tradeHashes then
+				add(mod, essence.name, base_type, category)
+			end
+		end
+	end
+end
+
+-- The mods that the trade site has for a stat of a mod, each with its `id` and `text`: none when
+-- it does not have the stat. It has a stat shown as a name, such as "Legacy of (1-14)", as one mod
+-- for each name, and those have `is_named` too. `texts` are those of site_texts().
+function mod_sources.site_mods(kind, hash, lines, texts)
+	local id = mod_sources.trade_id(kind, hash)
+	if texts[id] then
+		return { { key = id, id = id, text = texts[id] } }
+	end
+	local pattern = "^" .. utils.escape(mod_sources.wording_of(lines[1])):gsub("#", ".+") .. "$"
+	local found = {}
+	local number = 1
+	while texts[id .. "|" .. number] do
+		local text = texts[id .. "|" .. number]
+		if text:find(pattern) then
+			local named_id = id .. "|" .. number
+			found[#found + 1] = { key = named_id, id = named_id, text = text, is_named = true }
+		end
+		number = number + 1
+	end
+	return found
+end
+
+-- The same for a stat of a mod of an essence, which is told also when the site does not have it:
+-- then it has only a `text`, written as the site does, and the same `key` in all of its tiers. The
+-- others have their id as the `key`. PoB describes some essences by what they may give, such as
+-- "Strength, Dexterity or Intelligence", and not by the mods that they give.
+function mod_sources.site_mods_of_essence(hash, lines, texts)
+	local found = mod_sources.site_mods("explicit", hash, lines, texts)
+	if #found == 0 then
+		return { { key = "unlisted " .. hash, text = mod_sources.wording_of(table.concat(lines, "\n")) } }
+	end
+	return found
 end
 
 -- The text of each mod by trade id, as the trade site writes it, from the content

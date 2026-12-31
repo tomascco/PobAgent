@@ -41,7 +41,7 @@ PITFALLS
     understand. Before saying that it can go, take it out with `simulate` and read `changes` and
     `unmet`.
   - The output does not tell prefixes from suffixes. A rare item takes up to 3 of each, a jewel 2.
-    To know which one a mod is: grep "Level of all Spell Skills" pob/src/Data/ModItem.lua
+    To know which one a mod is, see its `affix` in `pob-agent mods <text> --category <category>`.
   - A mod that PoB does not understand is absent from `gains`, without a warning.
 
 ERRORS

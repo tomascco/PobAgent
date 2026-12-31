@@ -11,7 +11,7 @@ COMMANDS
   weights <build> <slot>              What to look for in this slot? Which of its mods do nothing?
   anoints <build>                     Which anoint is best, and what is its recipe?
   simulate <build> --request <file>   What if I change these items or gems, all together?
-  mods <text>                         What is the trade id of this mod, to require or block it?
+  mods <text>                         What is the trade id of this mod? Which tiers does it have?
   trade <build> --request <file>      Which items for sale improve this slot the most?
   open <result> <position>            Open a listing of a saved search in the browser.
   login                               Sign in to the trade site (only `trade` needs it).
