@@ -24,7 +24,8 @@ REQUEST
                       "strict"     no resistance, Life, EnergyShield, Armour, Evasion or TotalEHP
                                    falls
   requiredMods      list of {"tradeId", "value"}: only items with all of these mods. `value` is the
-                    minimum and is optional. Get the id from `pob-agent mods <text>`.
+                    minimum and is optional. Get the id from `pob-agent mods <text>`, and with
+                    --category the values that exist, in `tiers`.
   blockedMods       the same, for items without these mods. With `value`, blocks from it on.
   unique            the name of a unique item that fits the slot, such as "Fireflower". Gives the
                     `limit` cheapest ones, by gain. Not for jewels: use `special`.

@@ -36,8 +36,8 @@ describe("pob-agent mods", function()
 			tradeId = "explicit.stat_3299347043",
 			text = "# to maximum Life",
 			kind = "explicit",
-			categories = { "Amulet", "Belt", "Boots", "Buckler", "Chest", "CrestShield", "Gloves", "Helmet", "Ring",
-				"Shield", "Targe", "TowerShield" },
+			categories = { "Amulet", "Belt", "Boots", "Buckler", "Chest", "CrestShield", "Focus", "Gloves", "Helmet",
+				"Ring", "Shield", "Targe", "TowerShield" },
 		}, found["explicit.stat_3299347043"])
 		assert.are.equal("implicit", found["implicit.stat_3299347043"].kind)
 		assert.are.equal("rune", found["rune.stat_3299347043"].kind)
@@ -52,9 +52,222 @@ describe("pob-agent mods", function()
 		assert.is_not_nil(all["enchant.stat_3299347043"])
 		assert.is_nil(rings["enchant.stat_3299347043"])
 		for id, mod in pairs(rings) do
+			mod.tiers = nil
 			assert.are.same(all[id], mod)
 			assert.is_truthy(tablex.find(mod.categories, "Ring"), id)
 		end
+	end)
+
+	-- The tier of the mod with the text, and its place among the tiers.
+	local function tier_of(mod, text)
+		assert.is_not_nil(mod, text)
+		for position, tier in ipairs(mod.tiers) do
+			if tier.text == text then
+				return tier, position
+			end
+		end
+	end
+
+	it("tells the affix, the origin and the level of each tier on the category, best first", function()
+		local spells = by_id(search("increased Critical Hit Chance for Spells", "--category", "Wand"))
+		local tiers = spells["explicit.stat_737908626"].tiers
+		assert.are.same({
+			text = "(60-73)% increased Critical Hit Chance for Spells",
+			affix = "suffix",
+			origin = "normal",
+			level = 76,
+		}, tiers[1])
+		-- An essence may give the same tier.
+		local levels = {}
+		for _, tier in ipairs(tiers) do
+			if tier.origin == "normal" then
+				levels[#levels + 1] = tier.level
+			end
+		end
+		assert.are.same({ 76, 59, 41, 28, 21, 11 }, levels)
+	end)
+
+	it("has no tiers without a category, nor for the kinds that have none", function()
+		for _, mod in ipairs(search("maximum life")) do
+			assert.is_nil(mod.tiers, mod.tradeId)
+		end
+		local gloves = by_id(search("increased attack speed", "--category", "Gloves"))
+		assert.is_not_nil(gloves["explicit.stat_681332047"].tiers)
+		assert.is_nil(gloves["rune.stat_681332047"].tiers)
+		assert.is_nil(search("Allocates Burnout", "--category", "Amulet")[1].tiers)
+		assert.is_nil(by_id(search("melee strike range", "--category", "Quarterstaff"))["implicit.stat_548198834"].tiers)
+	end)
+
+	it("tells every line of a tier, and the kinds of base when only some have it", function()
+		local text = "(21-26)% increased Evasion Rating\n+(20-25) to maximum Life"
+		local expected = { text = text, affix = "prefix", origin = "normal", level = 33, bases = { "Evasion" } }
+		local gloves = by_id(search("maximum life", "--category", "Gloves"))["explicit.stat_3299347043"]
+		assert.are.same(expected, (tier_of(gloves, text)))
+		local evasion = by_id(search("increased evasion rating (local)", "--category", "Gloves"))
+		assert.are.same(expected, (tier_of(evasion["explicit.stat_124859000"], text)))
+	end)
+
+	-- Only this kind of body armour has the tag of rings, and only some bases of that kind.
+	it("tells the names of the bases when their kind does not tell them apart", function()
+		local chests = by_id(search("lightning damage to attacks", "--category", "Chest"))
+		local tiers = chests["explicit.stat_1754445556"].tiers
+		assert.is_true(#tiers > 0)
+		for _, tier in ipairs(tiers) do
+			assert.are.same({ "Grasping Mail", "Runefather's Grasping Mail", "Runeforged Grasping Mail" }, tier.bases)
+		end
+	end)
+
+	-- PoB leaves out which passives a mod of a radius jewel changes.
+	it("tells the whole line of the mods of radius jewels", function()
+		local text = "Notable Passive Skills in Radius also grant (2-3)% increased Area of Effect"
+		local jewel = by_id(search("radius also grant increased area of effect", "--category", "RadiusJewel"))
+		assert.are.equal("normal", tier_of(jewel["explicit.stat_3391917254"], text).origin)
+	end)
+
+	it("tells the affix of each tier of a mod that is a prefix in some and a suffix in others", function()
+		local mod = by_id(search("rarity of items found", "--category", "Ring"))["explicit.stat_3917489142"]
+		assert.are.equal("prefix", tier_of(mod, "(16-19)% increased Rarity of Items found").affix)
+		assert.are.equal("suffix", tier_of(mod, "(15-18)% increased Rarity of Items found").affix)
+	end)
+
+	-- PoB has the Golden Shield, a prize of old races, among the bases of tower shields.
+	it("does not split the bases by a prize that nobody can roll", function()
+		local shield = by_id(search("maximum life", "--category", "TowerShield"))["explicit.stat_3299347043"]
+		for _, tier in ipairs(shield.tiers) do
+			assert.is_nil(tier.bases, tier.text)
+		end
+	end)
+
+	it("tells the type of the weapons that have a tier, on a category with several", function()
+		local spells = by_id(search("critical hit chance for spells", "--category", "1HWeapon"))
+		assert.are.same({ "Wand" }, tier_of(spells["explicit.stat_737908626"],
+			"(60-73)% increased Critical Hit Chance for Spells").bases)
+	end)
+
+	it("tells the mods of desecrated, bloodmarked and corrupted items by their origin", function()
+		local wand = by_id(search("damage as extra physical", "--category", "Wand"))["explicit.stat_4019237939"]
+		assert.are.same({
+			text = "Gain (21-25)% of Damage as Extra Physical Damage",
+			affix = "prefix",
+			origin = "desecrated",
+			level = 65,
+		}, (tier_of(wand, "Gain (21-25)% of Damage as Extra Physical Damage")))
+
+		local ring = by_id(search("level of all wind skill", "--category", "Ring"))["explicit.stat_653358410"]
+		assert.are.same({
+			{ text = "+1 to Level of all Wind Skill Gems", affix = "suffix", origin = "bloodmarked", level = 65 },
+		}, ring.tiers)
+
+		local belt = by_id(search("maximum life", "--category", "Belt"))["enchant.stat_3299347043"]
+		assert.are.same({
+			{ text = "+(30-40) to maximum Life", origin = "corrupted", level = 1 },
+		}, belt.tiers)
+	end)
+
+	it("knows the mods that only an essence puts on a category", function()
+		local gloves = by_id(search("increased critical damage bonus", "--category", "Gloves"))
+		local mod = gloves["explicit.stat_3556824919"]
+		assert.are.same({
+			{
+				text = "(25-29)% increased Critical Damage Bonus",
+				affix = "suffix",
+				origin = "essence",
+				essence = "Essence of Hysteria",
+				level = 45,
+			},
+		}, mod.tiers)
+		assert.is_truthy(tablex.find(mod.categories, "Gloves"))
+		local all = by_id(search("increased critical damage bonus"))["explicit.stat_3556824919"]
+		assert.are.same(mod.categories, all.categories)
+	end)
+
+	it("lists the essence beside the tier that the category also rolls by itself", function()
+		local belt = by_id(search("maximum life", "--category", "Belt"))["explicit.stat_3299347043"]
+		local origins = {}
+		for _, tier in ipairs(belt.tiers) do
+			if tier.text == "+(30-39) to maximum Life" then
+				origins[tier.origin] = tier.essence or true
+			end
+		end
+		assert.are.same({ normal = true, essence = "Lesser Essence of the Body" }, origins)
+	end)
+
+	-- PoB names some types of base in another way in the file of essences.
+	it("knows the essences of the types that PoB names in another way", function()
+		for _, category in ipairs({ "Quarterstaff", "Trap", "TowerShield", "CrestShield" }) do
+			local found = {}
+			for _, mod in ipairs(search("e", "--category", category)) do
+				for _, tier in ipairs(mod.tiers or {}) do
+					found[tier.essence or ""] = true
+				end
+			end
+			local name = category:find("Shield") and "Lesser Essence of the Body" or "Lesser Essence of Haste"
+			assert.is_true(found[name], category)
+		end
+	end)
+
+	-- PoB describes what this essence may give, not the mods, so the trade site does not have it.
+	it("leaves out the affix and the trade id that PoB does not tell", function()
+		local found
+		for _, mod in ipairs(search("armour, evasion and energy shield", "--category", "Gloves")) do
+			if not mod.tradeId then
+				assert.is_nil(found)
+				found = mod
+			end
+		end
+		assert.are.equal("#% increased Armour, Evasion and Energy Shield", found.text)
+		assert.are.equal("explicit", found.kind)
+		assert.are.same({
+			text = "(27-42)% increased Armour, Evasion and Energy Shield",
+			origin = "essence",
+			essence = "Lesser Essence of Enhancement",
+			level = 1,
+		}, (tier_of(found, "(27-42)% increased Armour, Evasion and Energy Shield")))
+	end)
+
+	it("skips an essence whose mod is in none of PoB's files", function()
+		local dir = support.temp_dir(finally)
+		local exe = with_data(dir, {
+			Essence = function(text)
+				return (text:gsub('"CriticalMultiplier4"', '"NoSuchMod"'))
+			end,
+		})
+		local args = { "mods", "increased critical damage bonus", "--category", "Gloves" }
+		local result = support.run(args, { cwd = dir, exe = exe })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		assert.is_nil(by_id(decode(result.stdout).mods)["explicit.stat_3556824919"])
+	end)
+
+	it("tells the names that the trade site has for one mod, each with its tier", function()
+		local belt = by_id(search("legacy of", "--category", "Belt"))
+		assert.are.same({
+			tradeId = "explicit.stat_264262054|4",
+			text = "Legacy of Diamond",
+			kind = "explicit",
+			categories = { "Belt" },
+			tiers = { { text = "Legacy of Diamond", affix = "suffix", origin = "bloodmarked", level = 65 } },
+		}, belt["explicit.stat_264262054|4"])
+	end)
+
+	it("finds the mods that only the trade site lists, after the others", function()
+		local found = by_id(search("level of all fire skills"))
+		assert.are.same({
+			tradeId = "explicit.stat_599749213",
+			text = "# to Level of all Fire Skills",
+			kind = "explicit",
+			categories = {},
+		}, found["explicit.stat_599749213"])
+		assert.are.same({}, search("level of all fire skills", "--category", "Amulet"))
+
+		local site_only, last_other
+		for position, mod in ipairs(search("level of all")) do
+			if mod.tradeId == "explicit.stat_599749213" then
+				site_only = position
+			elseif #mod.categories > 0 then
+				last_other = position
+			end
+		end
+		assert.is_true(site_only > last_other)
 	end)
 
 	-- PoB's own table lacks the mods that roll on these bases, and lists the runes
@@ -144,7 +357,7 @@ describe("pob-agent mods", function()
 				for _, mod in ipairs(all) do
 					if tablex.find(mod.categories, member) then
 						count = count + 1
-						assert.is_truthy(tablex.find(mod.categories, group), mod.tradeId .. ": " .. member)
+						assert.is_truthy(tablex.find(mod.categories, group), mod.text .. ": " .. member)
 					end
 				end
 				assert.is_true(count > 0, member)
@@ -206,7 +419,8 @@ describe("pob-agent mods", function()
 			kind = "anoint",
 			categories = { "Amulet", "Chest", "Gloves", "Helmet" },
 		}, by_id(found)["enchant.stat_2954116742|35324"])
-		assert.are.same(found, search("allocates burnout", "--category", "Amulet"))
+		assert.are.same({ by_id(found)["enchant.stat_2954116742|35324"] },
+			search("allocates burnout", "--category", "Amulet"))
 		assert.are.same({}, search("Allocates Burnout", "--category", "Ring"))
 	end)
 
