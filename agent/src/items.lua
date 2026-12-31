@@ -18,12 +18,12 @@ function items.read(text)
 end
 
 -- The slot that the request names, as `trade` names them, or nil and the error. `place` is the
--- name of the field in the request, such as "slot" or "changes[0].slot". `is_known(slot)` tells the
--- slots that it may name, those that PoB shows when it is not given.
-function items.find_slot(items_tab, name, place, is_known)
+-- name of the field in the request, such as "slot" or "changes[0].slot". `is_selectable(slot)` tells
+-- the slots that it may name, those that PoB shows when it is not given.
+function items.find_slot(items_tab, name, place, is_selectable)
 	local names = {}
 	for _, slot in ipairs(items_tab.orderedSlots) do
-		if (is_known or slot.shown)(slot) then
+		if (is_selectable or slot.shown)(slot) then
 			if slot.slotName == name then
 				return slot
 			end

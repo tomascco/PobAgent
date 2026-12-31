@@ -358,6 +358,31 @@ describe("pob-agent show", function()
 		assert.are.equal(2, bow.freeSuffixes)
 	end)
 
+	it("tells the origin of a bloodmarked mod that PoB writes with a name", function()
+		local belt_text = "Rarity: RARE\nDoom Cord\nDouble Belt\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{fractured}{custom}Legacy of Amethyst"
+		local belt = item_of(show({ build_file(with_item("Belt", belt_text)) }), "Belt")
+		local legacy = mod_of(belt, "Legacy of Amethyst")
+		assert.are.equal("suffix", legacy.affix)
+		assert.are.equal("bloodmarked", legacy.origin)
+		assert.are.equal(2, belt.freeSuffixes)
+	end)
+
+	it("leaves out free affixes when marked lines that fit no affix may be of the same one", function()
+		local text = "Rarity: RARE\nDoom Bow\nGemini Bow\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{desecrated}{custom}11% increased Attack Speed"
+		local runs = support.run_all(tablex.imap(function(rest)
+			return { { "show", build_file(with_item("Weapon 1", text .. rest)) } }
+		end, { "", "\n{suffix}{desecrated}{custom}10% increased Attack Speed while your Companion is in your Presence" }))
+		for _, result in ipairs(runs) do
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		end
+		assert.are.equal(2, item_of(support.decode(runs[1].stdout), "Weapon 1").freeSuffixes)
+		local bow = item_of(support.decode(runs[2].stdout), "Weapon 1")
+		assert.is_nil(bow.freePrefixes)
+		assert.is_nil(bow.freeSuffixes)
+	end)
+
 	it("adds what the item changes of the affix limits to the usual ones", function()
 		local text = "Rarity: RARE\nDoom Loop\nDusk Ring\n%sItem Level: 80\nImplicits: 2\n"
 			.. "+1 Prefix Modifier allowed\n-1 Suffix Modifier allowed\n{prefix}{range:0.5}+(60-79) to maximum Life"

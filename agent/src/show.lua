@@ -58,8 +58,9 @@ local function lines_given(affix, by_line)
 	return given
 end
 
--- The affix that gives the first of the mod lines, the one with the most lines among them, and those
--- that it gives. The affix is nil when it is not known, or when others fit as well.
+-- The affix that gives the first of the mod lines, the one with the most lines among them, those that
+-- it gives, and whether any affix fits. The affix is nil when none fits, or when others with as many
+-- lines do as well.
 local function affix_of_first(affixes, side, mod_lines)
 	local by_line = {}
 	for index = #mod_lines, 1, -1 do
@@ -77,15 +78,17 @@ local function affix_of_first(affixes, side, mod_lines)
 			end
 		end
 	end
-	return is_certain and best or nil, given
+	return is_certain and best or nil, given, best ~= nil
 end
 
 -- Finds the affixes of the mod lines that no entry of the item has, as PoB leaves the desecrated and
--- the bloodmarked ones, and adds them to the assignments. Returns how many affixes the lines are.
+-- the bloodmarked ones, and adds them to the assignments. Returns how many affixes the lines are, or
+-- nil when it is not known: two lines that fit no affix may be of the same one.
 local function assign_unlisted(affixes, side, mod_lines, assignments)
-	local count = 0
+	local count, unknown = 0, 0
 	while #mod_lines > 0 do
-		local affix, given = affix_of_first(affixes, side, mod_lines)
+		local affix, given, fits = affix_of_first(affixes, side, mod_lines)
+		unknown = unknown + (fits and 0 or 1)
 		for _, mod_line in ipairs(given) do
 			assignments[mod_line] = affix
 		end
@@ -94,13 +97,26 @@ local function assign_unlisted(affixes, side, mod_lines, assignments)
 			return not tablex.find(given, mod_line)
 		end)
 	end
-	return count
+	return unknown < 2 and count or nil
+end
+
+-- The affixes of the base, as mod_sources.affixes_on_base() gives them. One whose value PoB shows as a
+-- name, such as "Legacy of (1-14)", is there once for each name, as PoB writes it on the item.
+local function affixes_of(data, base)
+	local affixes = {}
+	for _, affix in ipairs(mod_sources.affixes_on_base(data, base)) do
+		affixes[#affixes + 1] = affix
+		for _, option in ipairs(#affix.lines == 1 and itemLib.getLookupOptions(affix.lines[1]) or {}) do
+			affixes[#affixes + 1] = tablex.merge(affix, { lines = { option.line } }, true)
+		end
+	end
+	return affixes
 end
 
 -- Which affix, with its `def` and `origin`, each explicit mod line of the item belongs to, and how
--- many prefixes and suffixes it uses, by matching its lines with the affix entries of the item, and
--- the others with the affixes of its base. A line whose affix is not certain is left out of the
--- assignments.
+-- many prefixes and suffixes it uses, nil for a side when it is not known. It matches the lines with
+-- the affix entries of the item, and the others with the affixes of its base. A line whose affix is
+-- not certain is left out of the assignments.
 local function analyze_explicit(item, context)
 	local definitions = context.definitions
 	local entries = { prefix = item.prefixes or {}, suffix = item.suffixes or {} }
@@ -192,7 +208,7 @@ local function analyze_explicit(item, context)
 		end
 		if #uncovered[side] > 0 then
 			local count = assign_unlisted(context.affixes(item.base), side, uncovered[side], assignments)
-			used[side] = used[side] + math.max(0, count - unmatched_headers)
+			used[side] = count and used[side] + math.max(0, count - unmatched_headers)
 		end
 	end
 	return assignments, used
@@ -209,9 +225,9 @@ local function mod_kind(item, mod)
 end
 
 -- The limits of the free prefixes and suffixes of a magic or rare item, or nil when the affix of
--- one of its explicit mods is not known.
+-- one of its explicit mods, or how many affixes its mods are, is not known.
 local function free_affixes(item, used)
-	if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" then
+	if item.rarity ~= "MAGIC" and item.rarity ~= "RARE" or not (used.prefix and used.suffix) then
 		return nil
 	end
 	for _, mod in ipairs(items.mods_of(item)) do
@@ -360,7 +376,7 @@ local function gem_groups(build)
 end
 
 -- Whether the slot is of a weapon set that the build has but that is not the active one.
-local function is_inactive(items_tab, slot)
+local function is_in_other_set(items_tab, slot)
 	return slot.weaponSet ~= nil and slot.weaponSet ~= items_tab.activeItemSet.weaponSet
 		and slot.weaponSet <= items_tab:GetWeaponSetCount() and not slot.inactive
 end
@@ -380,21 +396,21 @@ local function run(build, slot_name, mod_files)
 			return cached_tiers[category] or nil
 		end,
 		affixes = utils.memoize(function(base)
-			return mod_sources.affixes_on_base(mod_files, base)
+			return affixes_of(mod_files, base)
 		end),
 	}
 	local items_tab = build.itemsTab
-	local function is_known(slot)
-		return slot.shown() or is_inactive(items_tab, slot)
+	local function is_selectable(slot)
+		return slot.shown() or is_in_other_set(items_tab, slot)
 	end
 	local function entry_of(slot, item)
 		local entry = item_entry(item, slot.slotName, context)
-		entry.inactive = is_inactive(items_tab, slot) or nil
+		entry.inactive = is_in_other_set(items_tab, slot) or nil
 		return entry
 	end
 	local found = {}
 	if slot_name then
-		local slot, slot_err = items.find_slot(items_tab, slot_name, "slot", is_known)
+		local slot, slot_err = items.find_slot(items_tab, slot_name, "slot", is_selectable)
 		if not slot then
 			return nil, slot_err
 		end
@@ -409,7 +425,7 @@ local function run(build, slot_name, mod_files)
 	end
 	for _, slot in ipairs(items_tab.orderedSlots) do
 		local item = items_tab.items[slot.selItemId]
-		if item and is_known(slot) then
+		if item and is_selectable(slot) then
 			found[#found + 1] = entry_of(slot, item)
 		end
 	end

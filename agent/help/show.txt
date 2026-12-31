@@ -14,11 +14,12 @@ ARGUMENTS
 OUTPUT
   {"build", "items", "gemGroups"} without --slot, {"build", "items"} with it. "build" is {"name"}.
   items       one entry for each slot that has an item, in PoB's order; jewels in their sockets
-              and the weapons of the other weapon set are entries too, and empty slots are left
+              and the weapons of the other weapon sets are entries too, and empty slots are left
               out. Each with:
     slot      the name of the slot, as `simulate` takes it, but for the inactive ones
     inactive  true for what is in a weapon set that is not the active one, such as "Weapon 1
-              Swap". `simulate` does not take these slots.
+              Swap". `simulate` does not take these slots. The third set is there only when
+              the build has it.
     name, base, rarity, itemLevel, quality, corrupted
     runes     the runes in its sockets, as `mods` prints them
     mods      one entry for each mod, in the order rune, enchant, implicit, explicit. Each with:
@@ -35,9 +36,11 @@ OUTPUT
       range   the text of its tier, with the ranges of every line of it
     freePrefixes, freeSuffixes
               on a magic or rare item, how many prefixes and suffixes it can still take. Absent
-              when the affix of one of its explicit mods is not known.
+              when the affix of one of its explicit mods is not known, or when some of their
+              lines may be of the same affix.
     text      only with --slot: the item as `simulate` takes it in `item`. Given back to
-              `simulate` in the same slot, it changes no stat.
+              `simulate` in the same slot, it changes no stat. That of an inactive slot can be
+              tried only in an active one.
   gemGroups   one entry for each group of the active skill set, in PoB's order; disabled groups
               are included and marked. Each with:
     enabled   false when the group is disabled
