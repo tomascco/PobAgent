@@ -306,9 +306,86 @@ describe("pob-agent show", function()
 			.. "{suffix}{desecrated}{custom}{range:0.25}+(13-17)% to Fire and Chaos Resistances"
 		local output = show({ build_file(with_item("Ring 1", ring_text)) })
 		local ring = item_of(output, "Ring 1")
-		assert.is_truthy(mod_of(ring, "+14% to Fire and Chaos Resistances"))
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "desecrated",
+			range = "+(13-17)% to Fire and Chaos Resistances",
+			text = "+14% to Fire and Chaos Resistances",
+			tier = 1,
+			tiers = 1,
+		}, mod_of(ring, "+14% to Fire and Chaos Resistances"))
 		assert.are.equal(2, ring.freePrefixes)
 		assert.are.equal(0, ring.freeSuffixes)
+	end)
+
+	it("tells the bloodmarked origin of a mod that is not in the item's headers", function()
+		local ring_text = "Rarity: RARE\nDoom Loop\nSapphire Ring\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{fractured}{custom}+1 to Level of all Wind Skill Gems"
+		local ring = item_of(show({ build_file(with_item("Ring 1", ring_text)) }), "Ring 1")
+		assert.are.same({ {
+			affix = "suffix",
+			kind = "explicit",
+			origin = "bloodmarked",
+			range = "+1 to Level of all Wind Skill Gems",
+			text = "+1 to Level of all Wind Skill Gems",
+			tier = 1,
+			tiers = 1,
+		} }, ring.mods)
+		assert.are.equal(3, ring.freePrefixes)
+		assert.are.equal(2, ring.freeSuffixes)
+	end)
+
+	it("counts an affix of two lines once when it is not in the item's headers", function()
+		local range = "(8-13)% increased Attack Speed\n"
+			.. "(8-13)% increased Attack Speed while your Companion is in your Presence"
+		local bow_text = "Rarity: RARE\nDoom Bow\nGemini Bow\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{desecrated}{custom}{range:0}(8-13)% increased Attack Speed\n"
+			.. "{suffix}{desecrated}{custom}{range:0}(8-13)% increased Attack Speed while your Companion is in your "
+			.. "Presence"
+		local bow = item_of(show({ build_file(with_item("Weapon 1", bow_text)) }), "Weapon 1")
+		local explicit = tablex.filter(bow.mods, function(mod)
+			return mod.kind == "explicit"
+		end)
+		assert.are.equal(2, #explicit)
+		for _, mod in ipairs(explicit) do
+			assert.are.equal("suffix", mod.affix)
+			assert.are.equal("desecrated", mod.origin)
+			assert.are.equal(range, mod.range)
+			assert.are.equal(1, mod.tier)
+		end
+		assert.are.equal(3, bow.freePrefixes)
+		assert.are.equal(2, bow.freeSuffixes)
+	end)
+
+	it("adds what the item changes of the affix limits to the usual ones", function()
+		local text = "Rarity: RARE\nDoom Loop\nDusk Ring\n%sItem Level: 80\nImplicits: 2\n"
+			.. "+1 Prefix Modifier allowed\n-1 Suffix Modifier allowed\n{prefix}{range:0.5}+(60-79) to maximum Life"
+		local runs = support.run_all(tablex.imap(function(header)
+			return { { "show", build_file(with_item("Ring 1", text:format(header))) } }
+		end, { "", "Crafted: true\nPrefix: {range:0.5}IncreasedLife5\n" }))
+		for _, result in ipairs(runs) do
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+			local ring = item_of(support.decode(result.stdout), "Ring 1")
+			assert.are.equal(3, ring.freePrefixes)
+			assert.are.equal(2, ring.freeSuffixes)
+		end
+	end)
+
+	it("includes the weapons of the inactive weapon set, marked so", function()
+		local bow_text = "Rarity: RARE\nDoom Bow\nGemini Bow\nItem Level: 80\nImplicits: 0"
+		local file = build_file(with_item("Weapon 1 Swap", bow_text))
+		local output = show({ file })
+		assert.are.equal(15, #output.items)
+		local bow = item_of(output, "Weapon 1 Swap")
+		assert.are.equal("Doom Bow, Gemini Bow", bow.name)
+		assert.is_true(bow.inactive)
+		assert.is_nil(item_of(output, "Weapon 1").inactive)
+
+		local only = show({ file, "--slot", "Weapon 1 Swap" })
+		assert.are.equal(1, #only.items)
+		assert.is_true(only.items[1].inactive)
+		assert.is_truthy(only.items[1].text:find("Gemini Bow", 1, true))
 	end)
 
 	it("counts only normal tiers, as on a ring's life mod, and prints free affixes", function()
@@ -461,6 +538,18 @@ describe("pob-agent show", function()
 		assert.is_false(drain.support)
 	end)
 
+	it("leaves PoB's internal support effects out of what a gem grants", function()
+		local xml = support.replace(support.fixture_xml,
+			'gemId="Metadata/Items/Gem/SkillGemElementalWeakness" level="18" nameSpec="Elemental Weakness" quality="0" '
+				.. 'skillId="ElementalWeaknessPlayer" variantId="ElementalWeakness"/>',
+			'gemId="Metadata/Items/Gems/SkillGemBlasphemy" level="18" nameSpec="Blasphemy" quality="0" '
+				.. 'skillId="BlasphemyPlayer" variantId="Blasphemy"/>')
+		local blasphemy = select(1, gem_of(show({ build_file(xml) }), "Blasphemy"))
+		assert.is_false(blasphemy.support)
+		assert.is_truthy(blasphemy.description)
+		assert.is_nil(blasphemy.grants)
+	end)
+
 	it("keeps disabled groups and gems, and prints an unknown gem without error", function()
 		local disabled = support.replace(support.fixture_xml,
 			'<Skill enabled="true" includeInFullDPS="nil" label="" mainActiveSkill="2" '
@@ -555,7 +644,8 @@ describe("pob-agent show", function()
 		local unknown = support.run({ "show", support.fixture, "--slot", "Nope" })
 		local err = support.error_of(unknown)
 		assert.are.equal("invalid_request", err.code)
-		assert.is_truthy(err.message:find("slots: Weapon 1, Weapon 2, Helmet,", 1, true), err.message)
+		local slots = "slots: Weapon 1, Weapon 1 Swap, Weapon 2, Weapon 2 Swap, Helmet,"
+		assert.is_truthy(err.message:find(slots, 1, true), err.message)
 		assert.is_truthy(err.message:find("Jewel 32763, Jewel 61419", 1, true), err.message)
 
 		local empty = support.run({ "show", support.fixture, "--slot", "Jewel 32763" })

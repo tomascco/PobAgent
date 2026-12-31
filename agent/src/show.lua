@@ -2,6 +2,7 @@
 -- It only reads the build; nothing is changed or saved.
 -- luacheck: globals itemLib
 local tablex = require("pl.tablex")
+local utils = require("pl.utils")
 local checks = require("checks")
 local gems = require("gems")
 local items = require("items")
@@ -40,10 +41,68 @@ local function side_of(mod_line)
 	end
 end
 
--- Which definition each explicit mod line of the item belongs to, and how many prefixes and
--- suffixes it uses, by matching its lines with the affix entries of the item. A line whose entry
--- is not certain is left out of the assignments.
-local function analyze_explicit(item, definitions)
+-- The mod lines that have all the lines of the affix, or nil when some are missing. `by_line` has the
+-- mod lines to look among, by their line. PoB may have joined the lines of a mod in one.
+local function lines_given(affix, by_line)
+	local joined = by_line[table.concat(affix.lines, "\n")]
+	if joined then
+		return { joined }
+	end
+	local given = {}
+	for index, line in ipairs(affix.lines) do
+		given[index] = by_line[line]
+		if not given[index] then
+			return nil
+		end
+	end
+	return given
+end
+
+-- The affix that gives the first of the mod lines, the one with the most lines among them, and those
+-- that it gives. The affix is nil when it is not known, or when others fit as well.
+local function affix_of_first(affixes, side, mod_lines)
+	local by_line = {}
+	for index = #mod_lines, 1, -1 do
+		by_line[mod_lines[index].line] = mod_lines[index]
+	end
+	local best, given, is_certain = nil, { mod_lines[1] }, false
+	for _, affix in ipairs(affixes) do
+		local lines = affix.side == side and lines_given(affix, by_line)
+		if lines and tablex.find(lines, mod_lines[1]) then
+			if not best or #affix.lines > #best.lines then
+				best, given, is_certain = affix, lines, true
+			elseif #affix.lines == #best.lines
+				and (affix.origin ~= best.origin or not tablex.deepcompare(affix.lines, best.lines)) then
+				is_certain = false
+			end
+		end
+	end
+	return is_certain and best or nil, given
+end
+
+-- Finds the affixes of the mod lines that no entry of the item has, as PoB leaves the desecrated and
+-- the bloodmarked ones, and adds them to the assignments. Returns how many affixes the lines are.
+local function assign_unlisted(affixes, side, mod_lines, assignments)
+	local count = 0
+	while #mod_lines > 0 do
+		local affix, given = affix_of_first(affixes, side, mod_lines)
+		for _, mod_line in ipairs(given) do
+			assignments[mod_line] = affix
+		end
+		count = count + 1
+		mod_lines = tablex.filter(mod_lines, function(mod_line)
+			return not tablex.find(given, mod_line)
+		end)
+	end
+	return count
+end
+
+-- Which affix, with its `def` and `origin`, each explicit mod line of the item belongs to, and how
+-- many prefixes and suffixes it uses, by matching its lines with the affix entries of the item, and
+-- the others with the affixes of its base. A line whose affix is not certain is left out of the
+-- assignments.
+local function analyze_explicit(item, context)
+	local definitions = context.definitions
 	local entries = { prefix = item.prefixes or {}, suffix = item.suffixes or {} }
 	local candidates = {}
 	for _, side in ipairs({ "prefix", "suffix" }) do
@@ -72,7 +131,7 @@ local function analyze_explicit(item, definitions)
 		end
 	end
 
-	local assignments, covered, uncovered = {}, {}, { prefix = 0, suffix = 0 }
+	local assignments, covered, uncovered = {}, {}, { prefix = {}, suffix = {} }
 	for _, mod in ipairs(items.mods_of(item)) do
 		if mod.list == item.explicitModLines then
 			local side = side_of(mod.mod_line)
@@ -108,10 +167,13 @@ local function analyze_explicit(item, definitions)
 						end
 					end
 					if only then
-						assignments[mod.mod_line] = best[1]
+						assignments[mod.mod_line] = {
+							def = best[1].def,
+							origin = mod_sources.origin_on_base(context.data, best[1].id, item.base),
+						}
 					end
 				else
-					uncovered[side] = uncovered[side] + 1
+					table.insert(uncovered[side], mod.mod_line)
 				end
 			end
 		end
@@ -128,7 +190,10 @@ local function analyze_explicit(item, definitions)
 				end
 			end
 		end
-		used[side] = used[side] + math.max(0, uncovered[side] - unmatched_headers)
+		if #uncovered[side] > 0 then
+			local count = assign_unlisted(context.affixes(item.base), side, uncovered[side], assignments)
+			used[side] = used[side] + math.max(0, count - unmatched_headers)
+		end
 	end
 	return assignments, used
 end
@@ -154,7 +219,9 @@ local function free_affixes(item, used)
 			return nil
 		end
 	end
-	local total = item.affixLimit
+	local total, base_limit = item.affixLimit, 0
+	-- PoB works out the limits only of an item with affix entries. In the others, the limit of each
+	-- side is only what the item adds to the usual one.
 	if not total or total == 0 then
 		if item.rarity == "MAGIC" then
 			total = 2
@@ -163,16 +230,17 @@ local function free_affixes(item, used)
 		else
 			total = 6
 		end
+		base_limit = total / 2
 	end
 	local function count(list, side)
-		local limit = list.limit or total / 2
+		local limit = list.limit and math.max(0, math.min(base_limit + list.limit, total)) or total / 2
 		return math.max(0, limit - used[side])
 	end
 	return count(item.prefixes or {}, "prefix"), count(item.suffixes or {}, "suffix")
 end
 
 local function item_entry(item, slot_name, context)
-	local assignments, used = analyze_explicit(item, context.definitions)
+	local assignments, used = analyze_explicit(item, context)
 	local mods = {}
 	local function add_mod(mod, kind)
 		local entry = { text = mod.line, kind = kind }
@@ -182,7 +250,7 @@ local function item_entry(item, slot_name, context)
 			entry.affix = affix
 			local assignment = kind == "explicit" and assignments[mod_line]
 			if assignment then
-				local origin = mod_sources.origin_on_base(context.data, assignment.id, item.base)
+				local origin = assignment.origin
 				if origin then
 					entry.origin = origin
 					local category = mod_sources.category_of(item.base)
@@ -224,6 +292,8 @@ local function item_entry(item, slot_name, context)
 	return entry
 end
 
+-- The other skills that the gem grants. PoB also has there the supports by which a gem works on
+-- others, such as that of Blasphemy, which are no skills.
 local function grants_of(gem)
 	local grants = {}
 	local data = gem.gemData
@@ -231,7 +301,7 @@ local function grants_of(gem)
 		return grants
 	end
 	for _, effect in ipairs(data.additionalGrantedEffects or {}) do
-		local name = type(effect) == "table" and text_of(effect.name)
+		local name = type(effect) == "table" and not effect.support and text_of(effect.name)
 		if name then
 			local grant = { name = name }
 			local description = text_of(effect.description)
@@ -289,6 +359,12 @@ local function gem_groups(build)
 	return groups
 end
 
+-- Whether the slot is of a weapon set that the build has but that is not the active one.
+local function is_inactive(items_tab, slot)
+	return slot.weaponSet ~= nil and slot.weaponSet ~= items_tab.activeItemSet.weaponSet
+		and slot.weaponSet <= items_tab:GetWeaponSetCount() and not slot.inactive
+end
+
 local function run(build, slot_name, mod_files)
 	local definitions = mod_sources.definitions(mod_files)
 	local texts = mod_sources.site_texts(mod_files.TradeSiteStats)
@@ -303,11 +379,22 @@ local function run(build, slot_name, mod_files)
 			end
 			return cached_tiers[category] or nil
 		end,
+		affixes = utils.memoize(function(base)
+			return mod_sources.affixes_on_base(mod_files, base)
+		end),
 	}
 	local items_tab = build.itemsTab
+	local function is_known(slot)
+		return slot.shown() or is_inactive(items_tab, slot)
+	end
+	local function entry_of(slot, item)
+		local entry = item_entry(item, slot.slotName, context)
+		entry.inactive = is_inactive(items_tab, slot) or nil
+		return entry
+	end
 	local found = {}
 	if slot_name then
-		local slot, slot_err = items.find_slot(items_tab, slot_name, "slot")
+		local slot, slot_err = items.find_slot(items_tab, slot_name, "slot", is_known)
 		if not slot then
 			return nil, slot_err
 		end
@@ -315,15 +402,15 @@ local function run(build, slot_name, mod_files)
 		if not item then
 			return invalid("'slot' '" .. slot_name .. "' has no item")
 		end
-		local entry = item_entry(item, slot.slotName, context)
+		local entry = entry_of(slot, item)
 		entry.text = item:BuildRaw()
 		found[1] = entry
 		return { items = found }
 	end
 	for _, slot in ipairs(items_tab.orderedSlots) do
 		local item = items_tab.items[slot.selItemId]
-		if item and slot.shown() then
-			found[#found + 1] = item_entry(item, slot.slotName, context)
+		if item and is_known(slot) then
+			found[#found + 1] = entry_of(slot, item)
 		end
 	end
 	return { items = found, gemGroups = gem_groups(build) }

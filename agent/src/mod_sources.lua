@@ -484,6 +484,30 @@ function mod_sources.each_essence_mod(data, add)
 	end)
 end
 
+-- The affixes that an item of the base can have, each with its `def`, `side`, `origin` and `lines`. One
+-- that an essence gives too is there only as the one that the base rolls. `data` holds the files, by
+-- name, with mod_sources.essence_file.
+function mod_sources.affixes_on_base(data, base)
+	local affixes, seen = {}, {}
+	local function add(def, origin)
+		local side, lines = mod_sources.affix_of(def), mod_sources.definition_lines(def)
+		local key = side and lines and side .. "\0" .. table.concat(lines, "\n")
+		if key and not (origin == "essence" and seen[key]) then
+			seen[key] = true
+			affixes[#affixes + 1] = { def = def, side = side, origin = origin, lines = lines }
+		end
+	end
+	mod_sources.each_on_base(data, base, function(_, def, origin)
+		add(def, origin)
+	end)
+	mod_sources.each_essence_mod(data, function(def, _, base_type)
+		if base_type == base.type then
+			add(def, "essence")
+		end
+	end)
+	return affixes
+end
+
 -- The mods that the trade site has for a stat of a mod, each with its `id` and `text`: none when
 -- it does not have the stat. It has a stat shown as a name, such as "Legacy of (1-14)", as one mod
 -- for each name, and those have `is_named` too. `texts` are those of site_texts().
