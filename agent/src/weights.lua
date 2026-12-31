@@ -73,6 +73,11 @@ local function text_of(kind, mod, lines)
 	end, lines), "\n")
 end
 
+-- The text without the tags that text_of() puts in it.
+local function without_tags(text)
+	return (text:gsub("{tags:[^}]*}", ""))
+end
+
 -- What tells which of two mods with the same text is easier to get: normal before the other
 -- origins, then the lowest level. An unknown level goes after a known one.
 local function is_easier(a, b)
@@ -91,8 +96,8 @@ local function is_easier(a, b)
 end
 
 -- The mods that can roll on the base, as the trade site tells them: by trade id, with the `kind`
--- and the `texts` to try, each with the `affix`, `origin` and `level` of its tier. These are of
--- the best tier at its best roll. There is more than one when the tiers do not have the same
+-- and the `entries` to try, each a `text` with the `affix`, `origin` and `level` of its tier. These
+-- are of the best tier at its best roll. There is more than one when the tiers do not have the same
 -- words, as "an additional Arrow" and "2 additional Arrows", or the best ones do not have the
 -- same tags.
 local function candidates_of(base, mod_files, texts)
@@ -106,7 +111,7 @@ local function candidates_of(base, mod_files, texts)
 				candidates[site_mod.id] = candidate
 				local best = candidate.tiers[pattern]
 				if not best or sum > best.sum then
-					best = { sum = sum, texts = {} }
+					best = { sum = sum, entries = {} }
 					candidate.tiers[pattern] = best
 				end
 				if sum == best.sum then
@@ -117,9 +122,9 @@ local function candidates_of(base, mod_files, texts)
 						origin = origin,
 						level = mod.level,
 					}
-					local old = best.texts[text]
+					local old = best.entries[text]
 					if not old or is_easier(entry, old) then
-						best.texts[text] = entry
+						best.entries[text] = entry
 					end
 				end
 			end
@@ -128,15 +133,25 @@ local function candidates_of(base, mod_files, texts)
 	return tablex.map(function(candidate)
 		local found = {}
 		for _, tier in pairs(candidate.tiers) do
-			for _, entry in pairs(tier.texts) do
+			for _, entry in pairs(tier.entries) do
 				found[#found + 1] = entry
 			end
 		end
 		table.sort(found, function(a, b)
 			return a.text < b.text
 		end)
-		return { kind = candidate.kind, texts = found }
+		return { kind = candidate.kind, entries = found }
 	end, candidates)
+end
+
+-- Whether the entry is a better choice than the best one so far: it gains more or, when only the tags
+-- tell them apart and these change nothing, it is easier to get.
+local function is_better(entry, gain, best)
+	if not best then
+		return gain > 0
+	end
+	return gain > best.gainPercent
+		or gain == best.gainPercent and without_tags(entry.text) == without_tags(best.text) and is_easier(entry, best)
 end
 
 -- The gain of adding each mod that can roll on the base of the item, best first, without those
@@ -147,10 +162,10 @@ local function gains_of(item, gain_of, mod_files)
 	local entries = {}
 	for id, candidate in pairs(candidates) do
 		local best
-		for _, entry in ipairs(candidate.texts) do
+		for _, entry in ipairs(candidate.entries) do
 			local changed = items.with_mod(item, entry.text)
 			local gain = changed and gain_of(changed) or 0
-			if gain > (best and best.gainPercent or 0) then
+			if is_better(entry, gain, best) then
 				entry.tradeId = id
 				entry.kind = candidate.kind
 				entry.gainPercent = gain

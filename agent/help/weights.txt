@@ -30,8 +30,8 @@ OUTPUT
     affix    prefix or suffix. Absent for a corrupted mod.
     origin   how the mod gets on an item: normal (any base that rolls it), desecrated,
              bloodmarked or corrupted. Essences are not candidates. When more than one mod gives
-             the same text, these fields are those of the easiest to get: normal before the other
-             origins, then the lowest level.
+             the same text, or one with other tags but the same gain, these fields are those of the
+             easiest to get: normal before the other origins, then the lowest level.
     level    the item level that the tier needs. Absent when PoB does not tell it.
   equipped   [{"text", "lossPercent"}], largest first: what the build loses without each implicit
              and explicit mod of the item. Not its anoint, enchantments or runes. `text` goes in
@@ -47,8 +47,10 @@ PITFALLS
     build needs, a defence outside of the weights, Runic Ward, or something that PoB does not
     understand. Before saying that it can go, take it out with `simulate` and read `changes` and
     `unmet`.
-  - `affix`, `origin` and `level` are those of the best tier and roll in `text`. For every tier
-    of the mod on the category, use `pob-agent mods <text> --category <category>`.
+  - A rare item takes up to 3 prefixes and 3 suffixes, a jewel 2 of each.
+  - `affix`, `origin` and `level` are those of the best tier and roll in `text`. For every tier of
+    the mod, search for its words only, without the tags and the numbers of `text`, which find
+    nothing: `pob-agent mods "to maximum Life" --category Ring`.
   - A mod that PoB does not understand is absent from `gains`, without a warning.
 
 ERRORS

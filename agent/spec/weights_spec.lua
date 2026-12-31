@@ -179,6 +179,33 @@ describe("pob-agent weights", function()
 		assert.are.equal(30, cold_chaos.level)
 	end)
 
+	it("picks the easiest mod also when the same line has other tags and the same gain", function()
+		local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
+			-- Their tags come first in alphabetical order.
+			local harder = table.concat({
+				'["TestTaggedLife"] = { type = "Prefix", "+(120-139) to maximum Life", level = 1,'
+					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
+					.. ' tradeHashes = { [3299347043] = { "+(120-139) to maximum Life" } } },',
+				'["TestTaggedColdChaos"] = { type = "Suffix",'
+					.. ' "+(13-17)% to Cold and Chaos Resistances", level = 80,'
+					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
+					.. ' tradeHashes = { [3393628375] = { "+(13-17)% to Cold and Chaos Resistances" } } },',
+			}, "\n")
+			return support.replace(text, "return {", "return {\n" .. harder)
+		end)
+		local result = support.run({ "weights", support.fixture, "Ring 1", "--request",
+			request_file({ limit = 50 }) }, { exe = exe })
+		local gains = support.by_id(output_of(result).gains)
+		local life = gains["explicit.stat_3299347043"]
+		assert.are.equal("{tags:resource,life}+139 to maximum Life", life.text)
+		assert.are.equal("normal", life.origin)
+		assert.are.equal(54, life.level)
+		local cold_chaos = gains["explicit.stat_3393628375"]
+		assert.is_nil(cold_chaos.text:find("{tags:attack}", 1, true))
+		assert.are.equal("desecrated", cold_chaos.origin)
+		assert.are.equal(65, cold_chaos.level)
+	end)
+
 	it("adds the best tier of each mod at its best roll, once by trade id", function()
 		local output = weights("Ring 1", { limit = 50 })
 		local gains = support.by_id(output.gains)
