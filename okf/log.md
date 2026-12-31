@@ -1,5 +1,8 @@
 # 2026-12-30
 
+- `pob-agent --help` passa a existir, geral e por comando, e vira a única casa da referência da CLI
+  ([decisão](design/cli-first.md#help)). O manual do `AGENTS.md` fica só com o jeito de atender o
+  dono, e saem do bundle as listas de campos e de códigos de erro.
 - `pob-agent trade` busca um item único pelo nome, com `unique`
   ([pedido](design/trade-search-defaults.md)), do mais barato para o mais caro. O
   [link do anúncio](pob/trade-pipeline.md#link-de-um-anúncio) sem pesos filtra pelo que o item
