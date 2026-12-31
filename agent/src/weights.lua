@@ -73,13 +73,37 @@ local function text_of(kind, mod, lines)
 	end, lines), "\n")
 end
 
+-- The text without the tags that text_of() puts in it.
+local function without_tags(text)
+	return (text:gsub("{tags:[^}]*}", ""))
+end
+
+-- What tells which of two mods with the same text, but for its tags, is easier to get: normal before
+-- the other origins, then the lowest level. An unknown level goes after a known one. The rest only
+-- keeps the choice the same in every run.
+local function is_easier(a, b)
+	local a_normal, b_normal = a.origin == "normal", b.origin == "normal"
+	if a_normal ~= b_normal then
+		return a_normal
+	end
+	local a_level, b_level = a.level or math.huge, b.level or math.huge
+	if a_level ~= b_level then
+		return a_level < b_level
+	end
+	if a.origin ~= b.origin then
+		return a.origin < b.origin
+	end
+	return (a.affix or "") < (b.affix or "")
+end
+
 -- The mods that can roll on the base, as the trade site tells them: by trade id, with the `kind`
--- and the `texts` to try. These are of the best tier at its best roll. There is more than one when
--- the tiers do not have the same words, as "an additional Arrow" and "2 additional Arrows", or
--- the best ones do not have the same tags.
+-- and the `entries` to try, each a `text` with the `affix`, `origin` and `level` of its tier. These
+-- are of the best tier at its best roll. There is more than one when the tiers do not have the same
+-- words, as "an additional Arrow" and "2 additional Arrows", or the best ones do not have the
+-- same tags.
 local function candidates_of(base, mod_files, texts)
 	local candidates = {}
-	mod_sources.each_on_base(mod_files, base, function(kind, mod)
+	mod_sources.each_on_base(mod_files, base, function(kind, mod, origin)
 		for hash, lines in pairs(mod.tradeHashes) do
 			for _, site_mod in ipairs(site_mods(kind, hash, lines, texts)) do
 				local rolled = tablex.imap(best_roll, site_mod.lines)
@@ -88,11 +112,21 @@ local function candidates_of(base, mod_files, texts)
 				candidates[site_mod.id] = candidate
 				local best = candidate.tiers[pattern]
 				if not best or sum > best.sum then
-					best = { sum = sum, texts = {} }
+					best = { sum = sum, entries = {} }
 					candidate.tiers[pattern] = best
 				end
 				if sum == best.sum then
-					best.texts[text_of(kind, mod, rolled)] = true
+					local text = text_of(kind, mod, rolled)
+					local entry = {
+						text = text,
+						affix = mod_sources.affix_of(mod),
+						origin = origin,
+						level = mod.level,
+					}
+					local old = best.entries[text]
+					if not old or is_easier(entry, old) then
+						best.entries[text] = entry
+					end
 				end
 			end
 		end
@@ -100,25 +134,43 @@ local function candidates_of(base, mod_files, texts)
 	return tablex.map(function(candidate)
 		local found = {}
 		for _, tier in pairs(candidate.tiers) do
-			tablex.insertvalues(found, tablex.keys(tier.texts))
+			for _, entry in pairs(tier.entries) do
+				found[#found + 1] = entry
+			end
 		end
-		table.sort(found)
-		return { kind = candidate.kind, texts = found }
+		table.sort(found, function(a, b)
+			return a.text < b.text
+		end)
+		return { kind = candidate.kind, entries = found }
 	end, candidates)
+end
+
+-- Whether the entry is a better choice than the best one so far: it gains more or, when only the tags
+-- tell them apart and these change nothing, it is easier to get.
+local function is_better(entry, gain, best)
+	if not best then
+		return gain > 0
+	end
+	return gain > best.gainPercent
+		or gain == best.gainPercent and without_tags(entry.text) == without_tags(best.text) and is_easier(entry, best)
 end
 
 -- The gain of adding each mod that can roll on the base of the item, best first, without those
 -- that add nothing. A mod that PoB does not understand adds nothing.
 local function gains_of(item, gain_of, mod_files)
 	local texts = mod_sources.site_texts(LoadModule("Classes/TradeHelpers").getTradeStats())
+	local candidates = candidates_of(item.base, mod_files, texts)
 	local entries = {}
-	for id, candidate in pairs(candidates_of(item.base, mod_files, texts)) do
+	for id, candidate in pairs(candidates) do
 		local best
-		for _, text in ipairs(candidate.texts) do
-			local changed = items.with_mod(item, text)
+		for _, entry in ipairs(candidate.entries) do
+			local changed = items.with_mod(item, entry.text)
 			local gain = changed and gain_of(changed) or 0
-			if gain > (best and best.gainPercent or 0) then
-				best = { text = text, tradeId = id, kind = candidate.kind, gainPercent = gain }
+			if is_better(entry, gain, best) then
+				entry.tradeId = id
+				entry.kind = candidate.kind
+				entry.gainPercent = gain
+				best = entry
 			end
 		end
 		entries[#entries + 1] = best

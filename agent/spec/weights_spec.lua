@@ -127,6 +127,85 @@ describe("pob-agent weights", function()
 		end
 	end)
 
+	it("tells the affix, the origin and the level of the tier of each gain", function()
+		local gains = support.by_id(weights("Ring 1", { limit = 50 }).gains)
+		local life = gains["explicit.stat_3299347043"]
+		assert.are.equal("prefix", life.affix)
+		assert.are.equal("normal", life.origin)
+		assert.are.equal(54, life.level)
+		local spell_crit = gains["explicit.stat_737908626"]
+		assert.are.equal("suffix", spell_crit.affix)
+		assert.are.equal("normal", spell_crit.origin)
+		assert.are.equal(81, spell_crit.level)
+		local unveiled = gains["explicit.stat_3393628375"]
+		assert.are.equal("suffix", unveiled.affix)
+		assert.are.equal("desecrated", unveiled.origin)
+		assert.are.equal(65, unveiled.level)
+		-- A corruption has no affix.
+		local corrupted = gains["enchant.stat_2923486259"]
+		assert.are.equal("corrupted", corrupted.origin)
+		assert.are.equal(1, corrupted.level)
+		assert.is_nil(corrupted.affix)
+	end)
+
+	it("picks the easiest origin and level when more than one mod gives the same text", function()
+		local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
+			local duplicates = table.concat({
+				'["TestDuplicateLife"] = { type = "Prefix", "+(120-139) to maximum Life", level = 1,'
+					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 },'
+					.. ' modTags = { "resource", "life" },'
+					.. ' tradeHashes = { [3299347043] = { "+(120-139) to maximum Life" } } },',
+				'["TestDuplicateColdChaos"] = { type = "Suffix",'
+					.. ' "+(13-17)% to Cold and Chaos Resistances", level = 30,'
+					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 },'
+					.. ' modTags = { "chaos_resistance", "cold_resistance", "elemental_resistance",'
+					.. ' "unveiled_mod", "kurgal_mod", "elemental", "cold", "chaos", "resistance" },'
+					.. ' tradeHashes = { [3393628375] = { "+(13-17)% to Cold and Chaos Resistances" } } },',
+			}, "\n")
+			return support.replace(text, "return {", "return {\n" .. duplicates)
+		end)
+		local result = support.run({ "weights", support.fixture, "Ring 1", "--request",
+			request_file({ limit = 50 }) }, { exe = exe })
+		local gains = support.by_id(output_of(result).gains)
+		-- Normal comes before a desecrated mod of a lower level.
+		local life = gains["explicit.stat_3299347043"]
+		assert.are.equal("prefix", life.affix)
+		assert.are.equal("normal", life.origin)
+		assert.are.equal(54, life.level)
+		-- Among the others, the lowest level wins.
+		local cold_chaos = gains["explicit.stat_3393628375"]
+		assert.are.equal("suffix", cold_chaos.affix)
+		assert.are.equal("desecrated", cold_chaos.origin)
+		assert.are.equal(30, cold_chaos.level)
+	end)
+
+	it("picks the easiest mod also when the same line has other tags and the same gain", function()
+		local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
+			-- Their tags come first in alphabetical order.
+			local harder = table.concat({
+				'["TestTaggedLife"] = { type = "Prefix", "+(120-139) to maximum Life", level = 1,'
+					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
+					.. ' tradeHashes = { [3299347043] = { "+(120-139) to maximum Life" } } },',
+				'["TestTaggedColdChaos"] = { type = "Suffix",'
+					.. ' "+(13-17)% to Cold and Chaos Resistances", level = 80,'
+					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
+					.. ' tradeHashes = { [3393628375] = { "+(13-17)% to Cold and Chaos Resistances" } } },',
+			}, "\n")
+			return support.replace(text, "return {", "return {\n" .. harder)
+		end)
+		local result = support.run({ "weights", support.fixture, "Ring 1", "--request",
+			request_file({ limit = 50 }) }, { exe = exe })
+		local gains = support.by_id(output_of(result).gains)
+		local life = gains["explicit.stat_3299347043"]
+		assert.are.equal("{tags:resource,life}+139 to maximum Life", life.text)
+		assert.are.equal("normal", life.origin)
+		assert.are.equal(54, life.level)
+		local cold_chaos = gains["explicit.stat_3393628375"]
+		assert.is_nil(cold_chaos.text:find("{tags:attack}", 1, true))
+		assert.are.equal("desecrated", cold_chaos.origin)
+		assert.are.equal(65, cold_chaos.level)
+	end)
+
 	it("adds the best tier of each mod at its best roll, once by trade id", function()
 		local output = weights("Ring 1", { limit = 50 })
 		local gains = support.by_id(output.gains)

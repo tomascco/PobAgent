@@ -123,6 +123,12 @@ local kind_of_type = {
 	Corrupted = "corrupted",
 	SpecialCorrupted = "corrupted",
 }
+local affix_of_type = { Prefix = "prefix", Suffix = "suffix" }
+
+-- Whether the mod is a prefix or a suffix, or nil when PoB does not tell, as for a corruption.
+function mod_sources.affix_of(mod)
+	return affix_of_type[mod.type]
+end
 
 local base_files = tablex.imap(function(name)
 	return "Bases/" .. name
@@ -168,13 +174,12 @@ local function each_rolled_mod(data, add)
 	end
 end
 
--- Calls add(kind, mod) for each mod that can roll on the base, one of PoB's, but those that
--- each_rolled_mod() skips.
--- `data` holds the files, by name.
+-- Calls add(kind, mod, origin) for each mod that can roll on the base, one of PoB's, but those
+-- that each_rolled_mod() skips. `data` holds the files, by name.
 function mod_sources.each_on_base(data, base, add)
-	each_rolled_mod(data, function(kind, mod, base_type)
+	each_rolled_mod(data, function(kind, mod, base_type, origin)
 		if can_roll(mod, base, base_type) then
-			add(kind, mod)
+			add(kind, mod, origin)
 		end
 	end)
 end
