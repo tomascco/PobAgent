@@ -39,16 +39,16 @@ describe("pob-agent errors", function()
 			assert.are.equal(2, result.code, result.stdout)
 			assert.are.same({
 				code = "usage",
-				message = case[2] .. "; usage: pob-agent stats <build> [--check]",
+				message = case[2] .. "; usage: pob-agent stats <build> [--check]; see `pob-agent stats --help`",
 			}, error_of(result))
 		end
 	end)
 
 	it("names the whole of an unknown argument with a single dash", function()
 		local cases = {
-			{ { "stats", "-foo.xml" }, "pob-agent stats <build> [--check]" },
-			{ { "stats", "a.xml", "-foo.xml" }, "pob-agent stats <build> [--check]" },
-			{ { "mods", "-foo.xml" }, "pob-agent mods <text> [--category <category>]" },
+			{ { "stats", "-foo.xml" }, "pob-agent stats <build> [--check]; see `pob-agent stats --help`" },
+			{ { "stats", "a.xml", "-foo.xml" }, "pob-agent stats <build> [--check]; see `pob-agent stats --help`" },
+			{ { "mods", "-foo.xml" }, "pob-agent mods <text> [--category <category>]; see `pob-agent mods --help`" },
 		}
 		for _, case in ipairs(cases) do
 			local result = support.run(case[1])

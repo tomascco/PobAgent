@@ -114,7 +114,7 @@ describe("pob-agent open", function()
 	end)
 
 	it("refuses wrong arguments and lists the command", function()
-		local usage = "; usage: pob-agent open <result> <position>"
+		local usage = "; usage: pob-agent open <result> <position>; see `pob-agent open --help`"
 		local cases = {
 			{ {}, "missing result" },
 			{ { "r.json" }, "missing position" },

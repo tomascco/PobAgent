@@ -1,0 +1,26 @@
+pob-agent login - signs in to the trade site.
+
+Usage: pob-agent login [--status]
+
+Only a search with `trade` needs a session. The sign-in happens in a browser, so the user has to
+run it: it prints an address on standard error and waits up to 300 s for the browser.
+
+OPTIONS
+  --status   Only tells the state of the saved session, without network.
+
+OUTPUT
+  {"session", "expiresAt"}
+  session   valid     ready to search
+            expired   ready too: the next search renews it by itself
+            none      the user has to run `pob-agent login`; there is no expiresAt
+
+The token is never printed. Do not read the files where it is stored.
+
+ERRORS
+  authorization_refused    the site or the user said no
+  state_mismatch           the browser came back from another sign-in; try again
+  login_timeout            nobody finished the sign-in in time
+  no_callback_port         the three local ports for the answer are in use
+  token_request_failed     the site gave no token
+  token_not_stored         the token could not be saved, or another pob-agent is saving one
+  no_home, no_random_source, pob_library_failed    the system or PoB lacks what the sign-in needs

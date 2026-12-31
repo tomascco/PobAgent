@@ -118,7 +118,8 @@ describe("pob-agent trade", function()
 		for index, name in ipairs({ "Nowhere", "Old League" }) do
 			local err = error_of(results[index + 1])
 			assert.are.equal("invalid_request", err.code)
-			assert.are.equal("unknown 'league' '" .. name .. "'; leagues: Rise of Tests, Standard", err.message)
+			assert.are.equal("unknown 'league' '" .. name .. "'; leagues: Rise of Tests, Standard"
+				.. "; see `pob-agent trade --help`", err.message)
 		end
 		assert.are.equal(1, #paths(unknown))
 	end)
