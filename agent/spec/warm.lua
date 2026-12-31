@@ -42,7 +42,7 @@ local lfs = require("lfs")
 local loader = require("loader")
 local fixture_path = root .. "/agent/spec/fixtures/gui-build.xml"
 local fixture = require("build_input").load(fixture_path)
-local mod_files = require("trade_query").files
+local mod_files = require("show").files
 local pob, boot_err = loader.boot(root)
 assert(pob, boot_err and boot_err.message)
 local loaded_in = lfs.currentdir()

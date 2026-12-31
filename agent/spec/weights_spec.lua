@@ -26,6 +26,17 @@ local function weights(slot, fields, build)
 	return weights_all({ { slot, fields = fields, build = build } })[1]
 end
 
+-- The gains of the first ring, by trade id, with these mods added to those of desecration. Each is a
+-- line of PoB's file.
+local function gains_with_mods(mods)
+	local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
+		return support.replace(text, "return {", "return {\n" .. table.concat(mods, "\n"))
+	end)
+	local request = request_file({ limit = 50 })
+	local result = support.run({ "weights", support.fixture, "Ring 1", "--request", request }, { exe = exe })
+	return support.by_id(output_of(result).gains)
+end
+
 -- What `simulate` prints for each change of the item in the slot.
 local function simulate_all(slot, changes, build)
 	return tablex.imap(output_of, support.run_all(tablex.imap(function(change)
@@ -149,24 +160,18 @@ describe("pob-agent weights", function()
 	end)
 
 	it("picks the easiest origin and level when more than one mod gives the same text", function()
-		local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
-			local duplicates = table.concat({
-				'["TestDuplicateLife"] = { type = "Prefix", "+(120-139) to maximum Life", level = 1,'
-					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 },'
-					.. ' modTags = { "resource", "life" },'
-					.. ' tradeHashes = { [3299347043] = { "+(120-139) to maximum Life" } } },',
-				'["TestDuplicateColdChaos"] = { type = "Suffix",'
-					.. ' "+(13-17)% to Cold and Chaos Resistances", level = 30,'
-					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 },'
-					.. ' modTags = { "chaos_resistance", "cold_resistance", "elemental_resistance",'
-					.. ' "unveiled_mod", "kurgal_mod", "elemental", "cold", "chaos", "resistance" },'
-					.. ' tradeHashes = { [3393628375] = { "+(13-17)% to Cold and Chaos Resistances" } } },',
-			}, "\n")
-			return support.replace(text, "return {", "return {\n" .. duplicates)
-		end)
-		local result = support.run({ "weights", support.fixture, "Ring 1", "--request",
-			request_file({ limit = 50 }) }, { exe = exe })
-		local gains = support.by_id(output_of(result).gains)
+		local gains = gains_with_mods({
+			'["TestDuplicateLife"] = { type = "Prefix", "+(120-139) to maximum Life", level = 1,'
+				.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 },'
+				.. ' modTags = { "resource", "life" },'
+				.. ' tradeHashes = { [3299347043] = { "+(120-139) to maximum Life" } } },',
+			'["TestDuplicateColdChaos"] = { type = "Suffix",'
+				.. ' "+(13-17)% to Cold and Chaos Resistances", level = 30,'
+				.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 },'
+				.. ' modTags = { "chaos_resistance", "cold_resistance", "elemental_resistance",'
+				.. ' "unveiled_mod", "kurgal_mod", "elemental", "cold", "chaos", "resistance" },'
+				.. ' tradeHashes = { [3393628375] = { "+(13-17)% to Cold and Chaos Resistances" } } },',
+		})
 		-- Normal comes before a desecrated mod of a lower level.
 		local life = gains["explicit.stat_3299347043"]
 		assert.are.equal("prefix", life.affix)
@@ -180,22 +185,16 @@ describe("pob-agent weights", function()
 	end)
 
 	it("picks the easiest mod also when the same line has other tags and the same gain", function()
-		local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
-			-- Their tags come first in alphabetical order.
-			local harder = table.concat({
-				'["TestTaggedLife"] = { type = "Prefix", "+(120-139) to maximum Life", level = 1,'
-					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
-					.. ' tradeHashes = { [3299347043] = { "+(120-139) to maximum Life" } } },',
-				'["TestTaggedColdChaos"] = { type = "Suffix",'
-					.. ' "+(13-17)% to Cold and Chaos Resistances", level = 80,'
-					.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
-					.. ' tradeHashes = { [3393628375] = { "+(13-17)% to Cold and Chaos Resistances" } } },',
-			}, "\n")
-			return support.replace(text, "return {", "return {\n" .. harder)
-		end)
-		local result = support.run({ "weights", support.fixture, "Ring 1", "--request",
-			request_file({ limit = 50 }) }, { exe = exe })
-		local gains = support.by_id(output_of(result).gains)
+		-- Their tags come first in alphabetical order.
+		local gains = gains_with_mods({
+			'["TestTaggedLife"] = { type = "Prefix", "+(120-139) to maximum Life", level = 1,'
+				.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
+				.. ' tradeHashes = { [3299347043] = { "+(120-139) to maximum Life" } } },',
+			'["TestTaggedColdChaos"] = { type = "Suffix",'
+				.. ' "+(13-17)% to Cold and Chaos Resistances", level = 80,'
+				.. ' weightKey = { "ring", "default" }, weightVal = { 1, 0 }, modTags = { "attack" },'
+				.. ' tradeHashes = { [3393628375] = { "+(13-17)% to Cold and Chaos Resistances" } } },',
+		})
 		local life = gains["explicit.stat_3299347043"]
 		assert.are.equal("{tags:resource,life}+139 to maximum Life", life.text)
 		assert.are.equal("normal", life.origin)

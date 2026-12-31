@@ -7,6 +7,7 @@ Usage: pob-agent <command> [arguments]
 Read the help of a command before its first use: most take a JSON request.
 
 COMMANDS
+  show <build> [--slot <slot>]        What are the build's items, their mods and its gems?
   stats <build>                       What are the build's DPS, life, resistances...?
   weights <build> <slot>              What to look for in this slot? Which of its mods do nothing?
   anoints <build>                     Which anoint is best, and what is its recipe?
@@ -20,8 +21,7 @@ BUILD
   The name of a build in the builds folder, without .xml (a wrong name lists them all), or the path
   of an .xml file saved by PoB. POB_AGENT_BUILDS_DIR changes the folder.
   The tool reads what was last saved in PoB (Ctrl+S) and never writes to a build.
-  No command prints the equipped items or the gem groups: read them in the .xml, as <Item> and
-  <Skill>. Without POB_AGENT_BUILDS_DIR it is in
+  Without POB_AGENT_BUILDS_DIR the builds folder is
   "$HOME/Downloads/PathOfBuildingCommunity-PoE2-Portable (2)/Builds". Never write there.
 
 REQUEST

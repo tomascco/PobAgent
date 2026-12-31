@@ -89,6 +89,39 @@ local function sort_tiers(tiers)
 	table.sort(tiers, is_better)
 end
 
+-- What makes two affixes tiers of the same mod: the stats that they change, as the trade site knows
+-- them, their side and how they get on the item. Their words may differ: "an additional Arrow" is a
+-- tier of "2 additional Arrows".
+local function family_of(affix)
+	local hashes = tablex.imap(tostring, tablex.keys(affix.def.tradeHashes or {}))
+	table.sort(hashes)
+	return table.concat({ affix.side, affix.origin, unpack(hashes) }, "\0")
+end
+
+-- The place of an affix among the tiers of its mod on a base, 1 for the best, and how many they are.
+-- `affixes` are those of the base, as mod_sources.affixes_on_base() gives them. Nil when the affix is
+-- not one of them.
+function mod_tiers.of_affix(affixes, affix)
+	local family, tiers = family_of(affix), {}
+	local function key_of(def)
+		return table.concat(mod_sources.definition_lines(def), "\n") .. "\0" .. (def.level or "")
+	end
+	for _, other in ipairs(affixes) do
+		if family_of(other) == family then
+			local key = key_of(other.def)
+			tiers[key] = { key = key, size = size_of(mod_sources.definition_lines(other.def)),
+				level = other.def.level, origin = other.origin }
+		end
+	end
+	tiers = tablex.values(tiers)
+	sort_tiers(tiers)
+	local wanted = key_of(affix.def)
+	local place = tablex.find_if(tiers, function(tier)
+		return tier.key == wanted
+	end)
+	return place, place and #tiers
+end
+
 -- The tiers of each mod on the items of the category, best first, by the `key` that
 -- mod_sources.site_mods() gives to the mod. `data` holds the files, by name, and `texts` are those
 -- of mod_sources.site_texts().

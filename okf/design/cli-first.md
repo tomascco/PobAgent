@@ -110,6 +110,12 @@ só no `pob-agent <comando> --help`, escrito em `agent/help/`. Decisão do dono,
     afinidades. O de uma corrupção é `{enchant}`, cujas tags o PoB não conta.
   - Os mods sem id no site faltam em `gains`.
   - Pesar `Ward` sem `includeRunicWard` é erro, porque tudo valeria 0 e pareceria um resultado.
+- **`show`**: existe para ninguém abrir o `.xml`. O que os dados do PoB não dizem com certeza fica fora
+  da saída, sem palpite ([de onde sai cada afixo](../pob/build-model.md#afixos-de-um-item)).
+  - Os tiers são os que a base do item pode ter com os mesmos stats, o mesmo lado e a mesma origem. O
+    texto pode mudar de um para outro, como "+1 Cooldown Use" e "+2 Cooldown Uses".
+  - As armas dos conjuntos inativos entram com `inactive`, e o `--slot` as aceita. O `simulate`, o
+    `trade`, o `weights` e o `anoints` continuam só com o conjunto ativo.
 - **`open`**: existe porque a `url` é longa, e copiada à mão ela quebra; por isso a saída também não
   a traz. O `name` é a primeira linha depois de `Rarity:`, então um raro mostra o nome dele, não a
   base. Um `xdg-open` que ainda roda depois de 5 s conta como aberto e continua sozinho, na própria

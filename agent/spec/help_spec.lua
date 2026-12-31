@@ -3,7 +3,7 @@
 local dkjson = require("dkjson")
 local support = require("support")
 
-local commands = { "stats", "mods", "trade", "simulate", "anoints", "weights", "open", "login" }
+local commands = { "show", "stats", "mods", "trade", "simulate", "anoints", "weights", "open", "login" }
 
 local function help_of(command)
 	return support.read(support.root .. "/agent/help/" .. command .. ".txt")

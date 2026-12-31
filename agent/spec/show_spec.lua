@@ -1,0 +1,720 @@
+local tablex = require("pl.tablex")
+local support = require("support")
+local with_item, with_jewel, build_file = support.with_item, support.with_jewel, support.build_file
+
+after_each(support.clean_up)
+
+-- The output of `show`, which must have succeeded.
+local function show(args, options)
+	local result = support.run(tablex.insertvalues({ "show" }, args), options)
+	assert.are.equal(0, result.code, result.stdout .. result.stderr)
+	return support.decode(result.stdout)
+end
+
+local function item_of(output, slot)
+	for _, item in ipairs(output.items) do
+		if item.slot == slot then
+			return item
+		end
+	end
+	error("no item in slot " .. slot)
+end
+
+local function mod_of(item, text)
+	for _, mod in ipairs(item.mods) do
+		if mod.text == text then
+			return mod
+		end
+	end
+end
+
+local function gem_of(output, name)
+	for _, group in ipairs(output.gemGroups) do
+		for _, gem in ipairs(group.gems) do
+			if gem.name == name then
+				return gem, group
+			end
+		end
+	end
+end
+
+describe("pob-agent show", function()
+	it("prints every shown slot with an item, and leaves out the empty ones", function()
+		local output = show({ support.fixture })
+		assert.are.same({ name = "gui-build" }, output.build)
+		assert.are.same({
+			"Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1",
+			"Ring 2", "Belt", "Charm 1", "Charm 2", "Flask 1", "Flask 2",
+		}, tablex.imap(function(item)
+			return item.slot
+		end, output.items))
+
+		local ring = item_of(output, "Ring 1")
+		assert.are.same("Sorrow Twirl, Sapphire Ring", ring.name)
+		assert.are.same("Sapphire Ring", ring.base)
+		assert.are.same("RARE", ring.rarity)
+		assert.are.equal(77, ring.itemLevel)
+		assert.are.equal(0, ring.quality)
+		assert.is_false(ring.corrupted)
+		assert.are.same({}, ring.runes)
+		assert.are.equal(0, ring.freePrefixes)
+		assert.are.equal(0, ring.freeSuffixes)
+		assert.is_nil(ring.text)
+
+		local helmet = item_of(output, "Helmet")
+		assert.are.same("Horror Corona, Ancestral Tiara", helmet.name)
+		assert.are.same("Ancestral Tiara", helmet.base)
+		assert.are.equal(80, helmet.itemLevel)
+		assert.are.equal(20, helmet.quality)
+		assert.is_true(helmet.corrupted)
+		assert.are.same({ "Greater Storm Rune" }, helmet.runes)
+
+		local body = item_of(output, "Body Armour")
+		assert.are.same({ "Greater Iron Rune", "Greater Iron Rune" }, body.runes)
+
+		local weapon = item_of(output, "Weapon 1")
+		assert.are.same({ "Hedgewitch Assandra's Rune of Wisdom" }, weapon.runes)
+
+		local magic = item_of(output, "Charm 1")
+		assert.are.same("MAGIC", magic.rarity)
+		assert.are.equal(0, magic.freePrefixes)
+		assert.are.equal(0, magic.freeSuffixes)
+
+		local unique = item_of(output, "Weapon 2")
+		assert.are.same("UNIQUE", unique.rarity)
+		assert.is_nil(unique.freePrefixes)
+		assert.is_nil(unique.freeSuffixes)
+	end)
+
+	it("prints each mod with its kind, as PoB shows it, and leaves out bonded rune lines", function()
+		local output = show({ support.fixture })
+
+		local weapon = item_of(output, "Weapon 1")
+		assert.are.same({
+			kind = "rune",
+			text = "+1 to Level of all Spell Skills",
+		}, mod_of(weapon, "+1 to Level of all Spell Skills"))
+		assert.are.same({
+			kind = "corrupted",
+			text = "+1 to Level of all Fire Spell Skills",
+		}, mod_of(weapon, "+1 to Level of all Fire Spell Skills"))
+		assert.are.same({
+			kind = "implicit",
+			text = "Grants Skill: Level 18 Shard of Winter",
+		}, mod_of(weapon, "Grants Skill: Level 18 Shard of Winter"))
+
+		local body = item_of(output, "Body Armour")
+		assert.are.same({
+			kind = "rune",
+			text = "36% increased Armour, Evasion and Energy Shield",
+		}, mod_of(body, "36% increased Armour, Evasion and Energy Shield"))
+		assert.are.equal(8, #body.mods)
+		for _, mod in ipairs(body.mods) do
+			assert.is_nil(mod.text:find("Bonded", 1, true), mod.text)
+		end
+
+		local amulet = item_of(output, "Amulet")
+		assert.are.same({
+			kind = "anoint",
+			text = "Allocates Chakra of Sight",
+		}, mod_of(amulet, "Allocates Chakra of Sight"))
+		assert.are.same({
+			kind = "implicit",
+			text = "+12 to Spirit",
+		}, mod_of(amulet, "+12 to Spirit"))
+
+		local unique = item_of(output, "Weapon 2")
+		for _, mod in ipairs(unique.mods) do
+			assert.is_nil(mod.affix, mod.text)
+			assert.is_nil(mod.origin, mod.text)
+			assert.is_nil(mod.tier, mod.text)
+			assert.is_nil(mod.tiers, mod.text)
+			assert.is_nil(mod.range, mod.text)
+		end
+	end)
+
+	it("tells the affix, origin, tier and range of item mods from PoB's data", function()
+		local output = show({ support.fixture })
+
+		local ring = item_of(output, "Ring 1")
+		assert.are.same({ "implicit", "explicit", "explicit", "explicit", "explicit", "explicit", "explicit" },
+			tablex.imap(function(mod)
+				return mod.kind
+			end, ring.mods))
+		assert.are.same({
+			kind = "implicit",
+			text = "+25% to Cold Resistance",
+		}, ring.mods[1])
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "(29-34)% increased Chaos Damage",
+			text = "31% increased Chaos Damage",
+			tier = 2,
+			tiers = 6,
+		}, ring.mods[2])
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "+(20-29) to maximum Life",
+			text = "+29 to maximum Life",
+			tier = 7,
+			tiers = 8,
+		}, mod_of(ring, "+29 to maximum Life"))
+
+		local ring2 = item_of(output, "Ring 2")
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "Adds (4-6) to (8-11) Physical Damage to Attacks",
+			text = "Adds 6 to 9 Physical Damage to Attacks",
+			tier = 6,
+			tiers = 9,
+		}, mod_of(ring2, "Adds 6 to 9 Physical Damage to Attacks"))
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "Adds (14-15) to (22-24) Cold damage to Attacks",
+			text = "Adds 15 to 23 Cold damage to Attacks",
+			tier = 3,
+			tiers = 9,
+		}, mod_of(ring2, "Adds 15 to 23 Cold damage to Attacks"))
+
+		local body = item_of(output, "Body Armour")
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "(39-42)% increased Energy Shield\n+(42-49) to maximum Life",
+			text = "39% increased Energy Shield",
+			tier = 1,
+			tiers = 6,
+		}, mod_of(body, "39% increased Energy Shield"))
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "(39-42)% increased Energy Shield\n+(42-49) to maximum Life",
+			text = "+47 to maximum Life",
+			tier = 1,
+			tiers = 6,
+		}, mod_of(body, "+47 to maximum Life"))
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "normal",
+			range = "35% reduced Attribute Requirements",
+			text = "35% reduced Attribute Requirements",
+			tier = 1,
+			tiers = 5,
+		}, mod_of(body, "35% reduced Attribute Requirements"))
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "(101-110)% increased Energy Shield",
+			text = "102% increased Energy Shield",
+			tier = 1,
+			tiers = 8,
+		}, mod_of(body, "102% increased Energy Shield"))
+		-- ColdResist7 is marked as desecrated in the fixture, but PoB's data only has it as a
+		-- normal mod, so its origin is normal.
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "normal",
+			range = "+(36-40)% to Cold Resistance",
+			text = "+39% to Cold Resistance",
+			tier = 2,
+			tiers = 8,
+		}, mod_of(body, "+39% to Cold Resistance"))
+		-- The essence of insulation gives this same mod; its copy does not count in the tiers.
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "normal",
+			range = "+(31-35)% to Fire Resistance",
+			text = "+32% to Fire Resistance",
+			tier = 3,
+			tiers = 8,
+		}, mod_of(body, "+32% to Fire Resistance"))
+
+		local helmet = item_of(output, "Helmet")
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "(80-91)% increased Energy Shield",
+			text = "81% increased Energy Shield",
+			tier = 2,
+			tiers = 7,
+		}, mod_of(helmet, "81% increased Energy Shield"))
+
+		local flask = item_of(output, "Flask 1")
+		local flask_range = "(85-92)% increased Life Recovered\n"
+			.. "Removes 15% of Life Recovered from Mana when used"
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = flask_range,
+			text = "85% increased Life Recovered",
+			tier = 2,
+			tiers = 5,
+		}, mod_of(flask, "85% increased Life Recovered"))
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = flask_range,
+			text = "Removes 15% of Life Recovered from Mana when used",
+			tier = 2,
+			tiers = 5,
+		}, mod_of(flask, "Removes 15% of Life Recovered from Mana when used"))
+	end)
+
+	it("tells the essence origin of a mod that only an essence gives on the base", function()
+		local gloves_text = "Rarity: RARE\nDoom Grasp\nBound Cuffs\nCrafted: true\n"
+			.. "Suffix: {range:0.5}CriticalMultiplier4\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{range:0.5}(25-29)% increased Critical Damage Bonus"
+		local output = show({ build_file(with_item("Gloves", gloves_text)) })
+		local gloves = item_of(output, "Gloves")
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "essence",
+			range = "(25-29)% increased Critical Damage Bonus",
+			text = "27% increased Critical Damage Bonus",
+			tier = 1,
+			tiers = 1,
+		}, gloves.mods[1])
+	end)
+
+	it("counts explicit affixes that are not in the item's prefix or suffix headers", function()
+		local ring_text = "Rarity: RARE\nDoom Loop\nSapphire Ring\nCrafted: true\n"
+			.. "Prefix: {range:0.5}IncreasedLife5\n"
+			.. "Suffix: {range:0.5}FireResist6\n"
+			.. "Suffix: {range:0}ColdResist4\n"
+			.. "Item Level: 80\nImplicits: 0\n"
+			.. "{prefix}{range:0.5}+(60-79) to maximum Life\n"
+			.. "{suffix}{range:0.5}+(31-35)% to Fire Resistance\n"
+			.. "{suffix}{range:0}+(21-25)% to Cold Resistance\n"
+			.. "{suffix}{desecrated}{custom}{range:0.25}+(13-17)% to Fire and Chaos Resistances"
+		local output = show({ build_file(with_item("Ring 1", ring_text)) })
+		local ring = item_of(output, "Ring 1")
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "desecrated",
+			range = "+(13-17)% to Fire and Chaos Resistances",
+			text = "+14% to Fire and Chaos Resistances",
+			tier = 1,
+			tiers = 1,
+		}, mod_of(ring, "+14% to Fire and Chaos Resistances"))
+		assert.are.equal(2, ring.freePrefixes)
+		assert.are.equal(0, ring.freeSuffixes)
+	end)
+
+	it("tells the bloodmarked origin of a mod that is not in the item's headers", function()
+		local ring_text = "Rarity: RARE\nDoom Loop\nSapphire Ring\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{fractured}{custom}+1 to Level of all Wind Skill Gems"
+		local ring = item_of(show({ build_file(with_item("Ring 1", ring_text)) }), "Ring 1")
+		assert.are.same({ {
+			affix = "suffix",
+			kind = "explicit",
+			origin = "bloodmarked",
+			range = "+1 to Level of all Wind Skill Gems",
+			text = "+1 to Level of all Wind Skill Gems",
+			tier = 1,
+			tiers = 1,
+		} }, ring.mods)
+		assert.are.equal(3, ring.freePrefixes)
+		assert.are.equal(2, ring.freeSuffixes)
+	end)
+
+	it("counts an affix of two lines once when it is not in the item's headers", function()
+		local range = "(8-13)% increased Attack Speed\n"
+			.. "(8-13)% increased Attack Speed while your Companion is in your Presence"
+		local bow_text = "Rarity: RARE\nDoom Bow\nGemini Bow\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{desecrated}{custom}{range:0}(8-13)% increased Attack Speed\n"
+			.. "{suffix}{desecrated}{custom}{range:0}(8-13)% increased Attack Speed while your Companion is in your "
+			.. "Presence"
+		local bow = item_of(show({ build_file(with_item("Weapon 1", bow_text)) }), "Weapon 1")
+		local explicit = tablex.filter(bow.mods, function(mod)
+			return mod.kind == "explicit"
+		end)
+		assert.are.equal(2, #explicit)
+		for _, mod in ipairs(explicit) do
+			assert.are.equal("suffix", mod.affix)
+			assert.are.equal("desecrated", mod.origin)
+			assert.are.equal(range, mod.range)
+			assert.are.equal(1, mod.tier)
+		end
+		assert.are.equal(3, bow.freePrefixes)
+		assert.are.equal(2, bow.freeSuffixes)
+	end)
+
+	it("tells the origin of a bloodmarked mod that PoB writes with a name", function()
+		local belt_text = "Rarity: RARE\nDoom Cord\nDouble Belt\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{fractured}{custom}Legacy of Amethyst"
+		local belt = item_of(show({ build_file(with_item("Belt", belt_text)) }), "Belt")
+		local legacy = mod_of(belt, "Legacy of Amethyst")
+		assert.are.equal("suffix", legacy.affix)
+		assert.are.equal("bloodmarked", legacy.origin)
+		assert.are.equal("Legacy of Amethyst", legacy.range)
+		assert.are.equal(1, legacy.tier)
+		assert.are.equal(1, legacy.tiers)
+		assert.are.equal(2, belt.freeSuffixes)
+	end)
+
+	it("counts together the tiers that say the same in other words", function()
+		local crossbow_text = "Rarity: RARE\nDoom Bolt\nMakeshift Crossbow\nCrafted: true\n"
+			.. "Suffix: GrenadeSkillAdditionalCooldownUse1\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}Grenade Skills have +1 Cooldown Use"
+		local crossbow = item_of(show({ build_file(with_item("Weapon 1", crossbow_text)) }), "Weapon 1")
+		-- The other one is "Grenade Skills have +2 Cooldown Uses".
+		assert.are.same({
+			affix = "suffix",
+			kind = "explicit",
+			origin = "normal",
+			range = "Grenade Skills have +1 Cooldown Use",
+			text = "Grenade Skills have +1 Cooldown Use",
+			tier = 2,
+			tiers = 2,
+		}, mod_of(crossbow, "Grenade Skills have +1 Cooldown Use"))
+	end)
+
+	it("leaves out the origin of a mod that an essence and a desecration give", function()
+		local line = "(25-29)% increased Critical Damage Bonus"
+		local exe = support.patched_pob("Data/ModVeiled.lua", function(text)
+			return support.replace(text, "return {", 'return {\n["TestCriticalMultiplier"] = { type = "Suffix", '
+				.. 'affix = "", "' .. line .. '", statOrder = { 1 }, level = 65, group = "Test", '
+				.. 'weightKey = { "gloves" }, weightVal = { 1 }, modTags = {}, '
+				.. 'tradeHashes = { [3556824919] = { "' .. line .. '" } } },')
+		end)
+		local gloves_text = "Rarity: RARE\nDoom Grasp\nBound Cuffs\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{custom}{range:0.5}" .. line
+		local file = build_file(with_item("Gloves", gloves_text))
+		assert.are.equal("essence", item_of(show({ file }), "Gloves").mods[1].origin)
+		assert.are.same({ {
+			affix = "suffix",
+			kind = "explicit",
+			text = "27% increased Critical Damage Bonus",
+		} }, item_of(show({ file }, { exe = exe }), "Gloves").mods)
+	end)
+
+	it("leaves out free affixes when marked lines that fit no affix may be of the same one", function()
+		local text = "Rarity: RARE\nDoom Bow\nGemini Bow\nCrafted: true\nItem Level: 80\nImplicits: 0\n"
+			.. "{suffix}{desecrated}{custom}11% increased Attack Speed"
+		local runs = support.run_all(tablex.imap(function(rest)
+			return { { "show", build_file(with_item("Weapon 1", text .. rest)) } }
+		end, { "", "\n{suffix}{desecrated}{custom}10% increased Attack Speed while your Companion is in your Presence" }))
+		for _, result in ipairs(runs) do
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		end
+		assert.are.equal(2, item_of(support.decode(runs[1].stdout), "Weapon 1").freeSuffixes)
+		local bow = item_of(support.decode(runs[2].stdout), "Weapon 1")
+		assert.is_nil(bow.freePrefixes)
+		assert.is_nil(bow.freeSuffixes)
+	end)
+
+	it("adds what the item changes of the affix limits to the usual ones", function()
+		local text = "Rarity: RARE\nDoom Loop\nDusk Ring\n%sItem Level: 80\nImplicits: 2\n"
+			.. "+1 Prefix Modifier allowed\n-1 Suffix Modifier allowed\n{prefix}{range:0.5}+(60-79) to maximum Life"
+		local runs = support.run_all(tablex.imap(function(header)
+			return { { "show", build_file(with_item("Ring 1", text:format(header))) } }
+		end, { "", "Crafted: true\nPrefix: {range:0.5}IncreasedLife5\n" }))
+		for _, result in ipairs(runs) do
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+			local ring = item_of(support.decode(result.stdout), "Ring 1")
+			assert.are.equal(3, ring.freePrefixes)
+			assert.are.equal(2, ring.freeSuffixes)
+		end
+	end)
+
+	it("includes the weapons of the inactive weapon set, marked so", function()
+		local bow_text = "Rarity: RARE\nDoom Bow\nGemini Bow\nItem Level: 80\nImplicits: 0"
+		local file = build_file(with_item("Weapon 1 Swap", bow_text))
+		local output = show({ file })
+		assert.are.equal(15, #output.items)
+		local bow = item_of(output, "Weapon 1 Swap")
+		assert.are.equal("Doom Bow, Gemini Bow", bow.name)
+		assert.is_true(bow.inactive)
+		assert.is_nil(item_of(output, "Weapon 1").inactive)
+
+		local only = show({ file, "--slot", "Weapon 1 Swap" })
+		assert.are.equal(1, #only.items)
+		assert.is_true(only.items[1].inactive)
+		assert.is_truthy(only.items[1].text:find("Gemini Bow", 1, true))
+	end)
+
+	it("counts only normal tiers, as on a ring's life mod, and prints free affixes", function()
+		local ring_text = "Rarity: RARE\nDoom Loop\nSapphire Ring\nCrafted: true\n"
+			.. "Prefix: {range:0.5}IncreasedLife5\nItem Level: 77\nImplicits: 0\n"
+			.. "{tags:resource,life}{prefix}{range:0.5}+(60-79) to maximum Life"
+		local xml = with_item("Ring 1", ring_text)
+		local file = build_file(xml)
+		local result = support.run({ "show", file })
+		assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		local output = support.decode(result.stdout)
+		local ring = item_of(output, "Ring 1")
+		assert.are.same({
+			affix = "prefix",
+			kind = "explicit",
+			origin = "normal",
+			range = "+(60-79) to maximum Life",
+			text = "+70 to maximum Life",
+			tier = 4,
+			tiers = 8,
+		}, ring.mods[1])
+		assert.are.equal(1, #ring.mods)
+		assert.are.equal(2, ring.freePrefixes)
+		assert.are.equal(3, ring.freeSuffixes)
+		assert.are.same(xml, support.read(file))
+	end)
+
+	it("leaves out free affixes when the affix of an explicit mod is not known", function()
+		local ring_text = "Rarity: RARE\nDoom Loop\nSapphire Ring\nItem Level: 77\nImplicits: 0\n"
+			.. "+65 to maximum Life"
+		local output = show({ build_file(with_item("Ring 1", ring_text)) })
+		local ring = item_of(output, "Ring 1")
+		assert.are.same({ { kind = "explicit", text = "+65 to maximum Life" } }, ring.mods)
+		assert.is_nil(ring.freePrefixes)
+		assert.is_nil(ring.freeSuffixes)
+	end)
+
+	it("includes a jewel in its socket among the items", function()
+		local jewel = "Rarity: RARE\nDoom Eye\nDiamond\nImplicits: 0\n+30 to maximum Life"
+		local output = show({ build_file(with_jewel("32763", jewel)) })
+		assert.are.equal(15, #output.items)
+		local found = item_of(output, "Jewel 32763")
+		assert.are.same("Doom Eye, Diamond", found.name)
+		assert.are.same("Diamond", found.base)
+		assert.are.same("RARE", found.rarity)
+		assert.are.same({ { kind = "explicit", text = "+30 to maximum Life" } }, found.mods)
+	end)
+
+	it("prints the gem groups in PoB's order, with descriptions, supports and grants", function()
+		local output = show({ support.fixture })
+		assert.are.equal(9, #output.gemGroups)
+		for index, group in ipairs(output.gemGroups) do
+			assert.is_true(group.enabled, "group " .. index)
+			if index == 4 then
+				assert.is_true(group.mainSkill)
+			else
+				assert.is_nil(group.mainSkill)
+			end
+		end
+
+		assert.are.same("Tree:8415", output.gemGroups[1].source)
+		assert.is_nil(output.gemGroups[1].slot)
+		assert.are.same("Weapon 1", output.gemGroups[2].slot)
+		assert.are.same("Item:8:Golem Spell, Frigid Wand", output.gemGroups[2].source)
+		assert.are.same("Weapon 2", output.gemGroups[3].slot)
+		assert.are.same("Default Attack", output.gemGroups[3].source)
+		assert.is_nil(output.gemGroups[4].slot)
+		assert.is_nil(output.gemGroups[4].source)
+		assert.are.same({
+			"Life Remnants", "Harmonic Remnants II", "Abundant Remnants II", "Remnant Potency",
+		}, tablex.imap(function(gem)
+			return gem.name
+		end, output.gemGroups[1].gems))
+		assert.are.same({
+			"Elemental Weakness", "Doedre's Undoing", "Imminent Doom", "Efficiency II", "Spell Cascade",
+			"Lifetap",
+		}, tablex.imap(function(gem)
+			return gem.name
+		end, output.gemGroups[4].gems))
+
+		local weakness = select(1, gem_of(output, "Elemental Weakness"))
+		assert.are.same({
+			enabled = true,
+			level = 18,
+			quality = 0,
+			name = "Elemental Weakness",
+			support = false,
+			description = "Curse all targets in an area after a short delay, lowering their Elemental Resistances.",
+		}, weakness)
+		assert.is_nil(weakness.grants)
+
+		local shard = select(1, gem_of(output, "Shard of Winter"))
+		assert.are.same({
+			enabled = true,
+			level = 18,
+			quality = 0,
+			name = "Shard of Winter",
+			support = false,
+			description = "Conjure a Frozen Shard that hovers above you and grows each time you recast this spell. "
+				.. "After a short duration, the Shard launches at an enemy, dealing Cold damage in an area on impact "
+				.. "and prioritising the last enemy targeted. The area of the impact grows the larger the Shard "
+				.. "becomes. Consumes a Cold Infusion if possible to create Chilled Ground and Trigger Ice Fragments. "
+				.. "The Frozen Shard does not collide with enemies.",
+			grants = { {
+				name = "Ice Fragments",
+				description = "Projectiles which explode to deal Spell Cold Damage in an area after a short delay.",
+			} },
+		}, shard)
+
+		local doedre = select(1, gem_of(output, "Doedre's Undoing"))
+		assert.are.same({
+			enabled = true,
+			level = 1,
+			quality = 0,
+			name = "Doedre's Undoing",
+			support = true,
+			description = "Supports Curse Skills. Supported Skills create an area which Curses targets within it, "
+				.. "and spawns Witchtoads in that area. Witchtoads leap at targets that get close, and seek out "
+				.. "Cursed targets with higher aggression. Witchtoads violently explode when they land on a target, "
+				.. "Triggering Dark Consequences.",
+			grants = { {
+				name = "Dark Consequences",
+				description = "Explodes a Witchtoad to deal spell damage in an area.",
+			} },
+		}, doedre)
+
+		local imminent = select(1, gem_of(output, "Imminent Doom"))
+		assert.are.same({
+			enabled = true,
+			level = 1,
+			quality = 0,
+			name = "Imminent Doom",
+			support = true,
+			description = "Supports Curse Skills you cast yourself, causing them to trigger Doom Blast shortly "
+				.. "after their Curses are removed from targets.",
+			grants = { {
+				name = "Doom Blast",
+				description = "Deal Chaos damage in an area around the previously Cursed enemy.",
+			} },
+		}, imminent)
+
+		local harmonic = select(1, gem_of(output, "Harmonic Remnants II"))
+		assert.are.same("Supports Skills which create Remnants, allowing those Remnants to be collected from "
+			.. "further away. ", harmonic.description)
+		assert.is_true(harmonic.support)
+
+		local drain = select(1, gem_of(output, "Essence Drain"))
+		assert.are.equal(18, drain.level)
+		assert.are.equal(20, drain.quality)
+		assert.is_false(drain.support)
+	end)
+
+	it("leaves PoB's internal support effects out of what a gem grants", function()
+		local xml = support.replace(support.fixture_xml,
+			'gemId="Metadata/Items/Gem/SkillGemElementalWeakness" level="18" nameSpec="Elemental Weakness" quality="0" '
+				.. 'skillId="ElementalWeaknessPlayer" variantId="ElementalWeakness"/>',
+			'gemId="Metadata/Items/Gems/SkillGemBlasphemy" level="18" nameSpec="Blasphemy" quality="0" '
+				.. 'skillId="BlasphemyPlayer" variantId="Blasphemy"/>')
+		local blasphemy = select(1, gem_of(show({ build_file(xml) }), "Blasphemy"))
+		assert.is_false(blasphemy.support)
+		assert.is_truthy(blasphemy.description)
+		assert.is_nil(blasphemy.grants)
+	end)
+
+	it("keeps disabled groups and gems, and prints an unknown gem without error", function()
+		local disabled = support.replace(support.fixture_xml,
+			'<Skill enabled="true" includeInFullDPS="nil" label="" mainActiveSkill="2" '
+				.. 'mainActiveSkillCalcs="2" set1="true" set2="true" set3="true">',
+			'<Skill enabled="false" includeInFullDPS="nil" label="" mainActiveSkill="2" '
+				.. 'mainActiveSkillCalcs="2" set1="true" set2="true" set3="true">')
+		disabled = support.replace(disabled,
+			'<Gem corruptLevel="0" corrupted="nil" count="1" enableGlobal1="true" enableGlobal2="true" '
+				.. 'enabled="true" gemId="Metadata/Items/Gem/SkillGemElementalWeakness"',
+			'<Gem corruptLevel="0" corrupted="nil" count="1" enableGlobal1="true" enableGlobal2="true" '
+				.. 'enabled="false" gemId="Metadata/Items/Gem/SkillGemElementalWeakness"')
+		local unknown = support.replace(support.fixture_xml,
+			'<Gem corruptLevel="0" corrupted="nil" count="1" enableGlobal1="true" enableGlobal2="true" '
+				.. 'enabled="true" gemId="Metadata/Items/Gem/SkillGemElementalWeakness" level="18" '
+				.. 'nameSpec="Elemental Weakness" quality="0" skillId="ElementalWeaknessPlayer" '
+				.. 'variantId="ElementalWeakness"/>',
+			'<Gem corruptLevel="0" corrupted="nil" count="1" enableGlobal1="true" enableGlobal2="true" '
+				.. 'enabled="true" gemId="Metadata/Items/Gem/SkillGemMadeUp" level="18" '
+				.. 'nameSpec="Made Up Gem" quality="7" skillId="MadeUpPlayer" variantId="MadeUp"/>')
+
+		local runs = support.run_all({
+			{ { "show", build_file(disabled) } },
+			{ { "show", build_file(unknown) } },
+		})
+		for _, result in ipairs(runs) do
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		end
+		local disabled_out = support.decode(runs[1].stdout)
+		local group = disabled_out.gemGroups[4]
+		assert.are.equal(6, #group.gems)
+		assert.is_false(group.enabled)
+		assert.is_true(group.mainSkill)
+		local weakness = group.gems[1]
+		assert.are.same("Elemental Weakness", weakness.name)
+		assert.is_false(weakness.enabled)
+
+		local unknown_out = support.decode(runs[2].stdout)
+		local unknown_group = unknown_out.gemGroups[4]
+		assert.are.equal(6, #unknown_group.gems)
+		assert.are.same({
+			enabled = true,
+			level = 18,
+			quality = 7,
+			name = "Made Up Gem",
+		}, unknown_group.gems[1])
+	end)
+
+	it("prints one slot with --slot, whose text changes no stat in simulate", function()
+		local output = show({ support.fixture, "--slot", "Ring 1" })
+		assert.are.same({ name = "gui-build" }, output.build)
+		assert.is_nil(output.gemGroups)
+		assert.are.equal(1, #output.items)
+		local ring = output.items[1]
+		assert.are.same("Ring 1", ring.slot)
+		assert.are.same("Sorrow Twirl, Sapphire Ring", ring.name)
+		assert.is_truthy(ring.text)
+		assert.is_truthy(ring.text:find("Sapphire Ring", 1, true))
+		assert.is_truthy(ring.text:find("+(20-29) to maximum Life", 1, true))
+
+		local request = support.request_file({ changes = { { slot = "Ring 1", item = ring.text } } })
+		local simulated = support.run({ "simulate", support.fixture, "--request", request })
+		assert.are.equal(0, simulated.code, simulated.stdout .. simulated.stderr)
+		local simulated_out = support.decode(simulated.stdout)
+		assert.are.same({}, simulated_out.changes)
+		assert.is_nil(simulated_out.warnings)
+		assert.are.same({ {
+			item = "Sorrow Twirl, Sapphire Ring",
+			replaced = "Sorrow Twirl, Sapphire Ring",
+			slot = "Ring 1",
+		} }, simulated_out.applied)
+	end)
+
+	it("shows the same level and quality of gems as simulate", function()
+		local request = support.request_file({ changes = { { gem = "Elemental Weakness", level = 19, quality = 25 } } })
+		local results = support.run_all({
+			{ { "show", support.fixture } },
+			{ { "simulate", support.fixture, "--request", request } },
+		})
+		for _, result in ipairs(results) do
+			assert.are.equal(0, result.code, result.stdout .. result.stderr)
+		end
+		local shown = select(1, gem_of(support.decode(results[1].stdout), "Elemental Weakness"))
+		local applied = support.decode(results[2].stdout).applied[1]
+		assert.are.same("Elemental Weakness", applied.gem)
+		assert.are.same(shown.level, applied.level.before)
+		assert.are.same(shown.quality, applied.quality.before)
+		assert.are.equal(19, applied.level.after)
+		assert.are.equal(25, applied.quality.after)
+	end)
+
+	it("refuses an unknown or empty slot, listing the valid slots", function()
+		local unknown = support.run({ "show", support.fixture, "--slot", "Nope" })
+		local err = support.error_of(unknown)
+		assert.are.equal("invalid_request", err.code)
+		local slots = "slots: Weapon 1, Weapon 1 Swap, Weapon 2, Weapon 2 Swap, Helmet,"
+		assert.is_truthy(err.message:find(slots, 1, true), err.message)
+		assert.is_truthy(err.message:find("Jewel 32763, Jewel 61419", 1, true), err.message)
+
+		local empty = support.run({ "show", support.fixture, "--slot", "Jewel 32763" })
+		local empty_err = support.error_of(empty)
+		assert.are.equal("invalid_request", empty_err.code)
+		assert.is_truthy(empty_err.message:find("has no item", 1, true), empty_err.message)
+	end)
+end)
