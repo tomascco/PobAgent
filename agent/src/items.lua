@@ -45,18 +45,18 @@ function items.reread(item)
 end
 
 -- The line as PoB shows it, with the value that it rolled.
-local function shown(mod_line)
+function items.shown(mod_line)
 	return StripEscapes(itemLib.formatModLine(mod_line, false, true) or mod_line.line)
 end
 
 -- The mods that count in the item, but those of its runes: each with its `line`, as PoB shows it,
 -- PoB's `mod_line` and the `list` that has it.
-local function mods_of(item)
+function items.mods_of(item)
 	local mods = {}
 	for _, name in ipairs(mod_lists) do
 		for _, mod_line in ipairs(item[name]) do
 			if not mod_line.disabled and item:CheckModLineVariant(mod_line) then
-				mods[#mods + 1] = { line = shown(mod_line), mod_line = mod_line, list = item[name] }
+				mods[#mods + 1] = { line = items.shown(mod_line), mod_line = mod_line, list = item[name] }
 			end
 		end
 	end
@@ -65,9 +65,9 @@ end
 
 -- The mods of its runes, in the same form but without a `list`: they go with the rune. Those of
 -- the bonded kind, which PoB shows even when they do nothing, are left out.
-local function rune_mods_of(item)
+function items.rune_mods_of(item)
 	return tablex.imap(function(mod_line)
-		return { line = shown(mod_line), mod_line = mod_line }
+		return { line = items.shown(mod_line), mod_line = mod_line }
 	end, tablex.filter(item.runeModLines, function(mod_line)
 		return not mod_line.bonded and not mod_line.line:find("^Bonded: ")
 	end))
@@ -81,7 +81,7 @@ end
 
 -- The lines of the mods that PoB does not understand, and so does not count.
 local function unread_lines(item)
-	return lines_of(tablex.filter(mods_of(item), function(mod)
+	return lines_of(tablex.filter(items.mods_of(item), function(mod)
 		return mod.mod_line.extra
 	end))
 end
@@ -100,7 +100,7 @@ end
 -- a rune counts as one that has the text, but it is not taken out. Returns the line, or nil and
 -- why not. The item has to be read again to count the change.
 function items.remove_mod(item, text)
-	local mods = tablex.insertvalues(mods_of(item), rune_mods_of(item))
+	local mods = tablex.insertvalues(items.mods_of(item), items.rune_mods_of(item))
 	local found = tablex.filter(mods, function(mod)
 		return mod.line:lower():find(text:lower(), 1, true) or mod.mod_line.line:lower():find(text:lower(), 1, true)
 	end)
@@ -121,7 +121,7 @@ end
 -- the `item` without it. The item given stays as it is.
 function items.without_each_mod(item)
 	local work = items.reread(item)
-	local mods = tablex.filter(mods_of(work), function(mod)
+	local mods = tablex.filter(items.mods_of(work), function(mod)
 		return mod.list ~= work.enchantModLines
 	end)
 	return tablex.imap(function(mod)
@@ -144,7 +144,7 @@ end
 -- or nil when PoB does not understand it. The item has to be read again to count the change.
 function items.add_mod(item, text)
 	local sample = items.read("Rarity: RARE\nSample\n" .. item.baseName .. "\nImplicits: 0\n" .. text)
-	local mods = sample and mods_of(sample) or {}
+	local mods = sample and items.mods_of(sample) or {}
 	-- What PoB takes for something else, such as "Corrupted", is not in the mods.
 	local count = 0
 	for _, mod in ipairs(mods) do

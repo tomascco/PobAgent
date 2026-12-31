@@ -51,7 +51,7 @@ local category_of_type = {
 	Wand = "Wand",
 }
 
-local function category_of(base)
+function mod_sources.category_of(base)
 	local category = category_of_type[base.type .. ": " .. (base.subType or "")]
 	if category == nil then
 		category = category_of_type[base.type]
@@ -95,7 +95,7 @@ mod_sources.members_of_category = {
 
 -- Whether an item of the base is of the category or of one that it contains.
 function mod_sources.is_in_category(base, category)
-	local found = category_of(base)
+	local found = mod_sources.category_of(base)
 	return found == category or tablex.find(mod_sources.members_of_category[category] or {}, found) ~= nil
 end
 
@@ -205,7 +205,7 @@ local function bases_by_category(data, wanted)
 	local bases = all_bases(data)
 	local by_category = {}
 	for _, base in pairs(bases) do
-		local category = category_of(base)
+		local category = mod_sources.category_of(base)
 		if wanted[category] then
 			by_category[category] = by_category[category] or {}
 			table.insert(by_category[category], base)
@@ -404,7 +404,7 @@ function mod_sources.each_essence_mod(data, add)
 		for key, id in pairs(essence.mods) do
 			local mod = find(id)
 			local base_type = type_of_essence_key[key] or key
-			local category = category_of({ type = base_type })
+			local category = mod_sources.category_of({ type = base_type })
 			if category and mod and mod.tradeHashes then
 				add(mod, essence.name, base_type, category)
 			end

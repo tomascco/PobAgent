@@ -17,6 +17,7 @@ local mods = require("mods")
 local recorder = require("recorder")
 local saved_result = require("saved_result")
 local session = require("session")
+local show = require("show")
 local simulate_request = require("simulate_request")
 local simulation = require("simulation")
 local stats = require("stats")
@@ -45,6 +46,7 @@ local usage = {
 	simulate = "pob-agent simulate <build> --request <file>",
 	anoints = "pob-agent anoints <build> [--request <file>]",
 	weights = "pob-agent weights <build> <slot> [--request <file>]",
+	show = "pob-agent show <build> [--slot <slot>]",
 	open = "pob-agent open <result> <position>",
 	login = "pob-agent login [--status]",
 }
@@ -59,7 +61,7 @@ end
 
 local function usage_error(message, command)
 	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.anoints, usage.weights,
-		usage.open, usage.login }, " | ")
+		usage.show, usage.open, usage.login }, " | ")
 	return fail("usage", message .. "; usage: " .. (usage[command] or all) .. "; " .. see_help(command), 2)
 end
 
@@ -120,6 +122,7 @@ local function build_parser()
 	add_command(parser, "simulate", "build"):option("--request"):count(1):overwrite(false)
 	add_command(parser, "anoints", "build"):option("--request"):overwrite(false)
 	add_command(parser, "weights", "build", "slot"):option("--request"):overwrite(false)
+	add_command(parser, "show", "build"):option("--slot"):overwrite(false)
 	add_command(parser, "open", "result", "position")
 	add_command(parser, "login"):flag("--status")
 	return parser
@@ -359,6 +362,29 @@ local function run_anoints(args, root)
 	return run_with_request(args, root, anoints_request.load, anoints.run)
 end
 
+local function run_show(args, root)
+	local opened, open_err = open_build(args.build, root)
+	if not opened then
+		return fail(open_err.code, open_err.message, 1)
+	end
+	local input = opened.input
+	local build, load_err = opened.pob.load(input.xml, input.name)
+	if not build then
+		return fail(load_err.code, load_err.message, 1)
+	end
+	local mod_files, files_err = loader.data(root, show.files)
+	if not mod_files then
+		return fail(files_err.code, files_err.message, 1)
+	end
+	local result, show_err = show.run(build, args.slot, mod_files)
+	if not result then
+		return command_error(show_err, args.command)
+	end
+	result.build = { name = input.name }
+	write_json(result)
+	return 0
+end
+
 local function run_weights(args, root)
 	return run_with_request(args, root, weights_request.load, function(build, request)
 		local mod_files, files_err = loader.data(root, weights.files)
@@ -428,6 +454,7 @@ local commands = {
 	simulate = run_simulate,
 	anoints = run_anoints,
 	weights = run_weights,
+	show = run_show,
 	open = run_open,
 	login = run_login,
 }

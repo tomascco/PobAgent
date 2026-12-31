@@ -1,0 +1,64 @@
+pob-agent show - prints the equipped items with their mods and the gem groups with what each gem
+does.
+
+Usage: pob-agent show <build> [--slot <slot>]
+
+Use it to read a build without opening its .xml: the items, their mods with what PoB knows of
+their affixes and tiers, and the gems with their descriptions and the skills they grant. Takes
+about 2 s; no network. It only reads the build and never writes to it.
+
+ARGUMENTS
+  --slot <slot>    Only this slot, such as "Ring 1", "Helmet" or "Jewel 61419", with its `text`.
+                   An unknown slot lists them all; one without an item says so.
+
+OUTPUT
+  {"build", "items", "gemGroups"} without --slot, {"build", "items"} with it. "build" is {"name"}.
+  items       one entry for each shown slot that has an item, in PoB's order; jewels in their
+              sockets are entries too, and empty slots are left out. Each with:
+    slot      the name of the slot, as `simulate` takes it
+    name, base, rarity, itemLevel, quality, corrupted
+    runes     the runes in its sockets, as `mods` prints them
+    mods      one entry for each mod, in the order rune, enchant, implicit, explicit. Each with:
+      text    the mod as PoB shows it, with its rolled value
+      kind    explicit, implicit, rune, corrupted or anoint. A rune's bonded mods that do
+              nothing are left out, as in `simulate`.
+      affix   prefix or suffix, for an explicit mod that the item marks as one
+      origin  normal, desecrated, bloodmarked or corrupted. Absent for an implicit, rune,
+              corrupted or anoint mod, and when PoB does not tell it.
+      tier    the tier of the mod, 1 best, and `tiers`, how many there are for that base.
+              Normal tiers count only the normal ones: the copy that an essence gives does not
+              count, and a tier that is both normal and of an essence is normal. Absent along
+              with `range` when PoB does not tell them for certain.
+      range   the text of its tier, with the ranges of every line of it
+    freePrefixes, freeSuffixes
+              on a magic or rare item, how many prefixes and suffixes it can still take. Absent
+              when the affix of one of its explicit mods is not known.
+    text        only with --slot: the item as `simulate` takes it in `item`. Given back to
+                `simulate` in the same slot, it changes no stat.
+  gemGroups   one entry for each group of the active skill set, in PoB's order; disabled groups
+              are included and marked. Each with:
+    enabled   false when the group is disabled
+    mainSkill true in the group of the main skill
+    slot, source
+              which slot or passive or item grants the group, when it has one
+    gems      each with:
+      name    the name that `simulate` takes in `gem`
+      level, quality, enabled, support
+      description   what the gem does, as PoB writes it. Absent when PoB has none or does not
+                    know the gem.
+      grants  the other skills that the gem grants, each with `name` and `description`.
+  A gem that PoB does not know is still printed with what the build says of it, without an
+  error: its name, level, quality and whether it is enabled.
+
+PITFALLS
+  - The output can be large, mostly the descriptions of gems: save it and read it with jq.
+  - A mod whose affix, origin, tier or range is absent may have it in PoB, but not in what PoB's
+    data tells for certain: for example a mod of a unique item, or one that more than one tier
+    shares the text of. `mods` searches the trade ids and tiers of a mod by its text.
+  - A gem's level and quality are those that PoB loads and `simulate` changes; the same values
+    appear in `simulate`'s `applied`.
+
+ERRORS
+  invalid_request    the slot is unknown (the message lists them) or has no item
+  show_failed        PoB failed while loading the build
+  The errors of every command that reads a build (`build_not_found`, `empty_build`, ...).

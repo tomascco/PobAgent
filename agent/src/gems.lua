@@ -7,7 +7,7 @@ local gems = {}
 local invalid = checks.invalid
 
 -- The name of a gem as PoB writes it, skipping names that are empty.
-local function gem_name(gem)
+function gems.gem_name(gem)
 	local name = gem.nameSpec
 	if name and name:match("%S") then
 		return name
@@ -29,7 +29,7 @@ local function gem_names(skills_tab)
 	local seen, names = {}, {}
 	for _, group in ipairs(skills_tab.socketGroupList) do
 		for _, gem in ipairs(group.gemList or {}) do
-			local name = gem_name(gem)
+			local name = gems.gem_name(gem)
 			if name:match("%S") and not seen[name:lower()] then
 				seen[name:lower()] = true
 				names[#names + 1] = name
@@ -46,7 +46,7 @@ end
 local function group_text(group)
 	local names = {}
 	for _, gem in ipairs(group.gemList or {}) do
-		names[#names + 1] = gem_name(gem)
+		names[#names + 1] = gems.gem_name(gem)
 	end
 	return table.concat(names, ", ")
 end
@@ -59,7 +59,7 @@ end
 local function groups_with(groups, name)
 	return tablex.filter(groups, function(group)
 		return tablex.find_if(group.gemList or {}, function(gem)
-			return same_gem_name(gem_name(gem), name)
+			return same_gem_name(gems.gem_name(gem), name)
 		end) ~= nil
 	end)
 end
@@ -89,7 +89,7 @@ local function find_gem(skills_tab, change, place)
 	end
 	local group, found = groups[1], nil
 	for _, gem in ipairs(group.gemList or {}) do
-		if same_gem_name(gem_name(gem), wanted) then
+		if same_gem_name(gems.gem_name(gem), wanted) then
 			if found then
 				return invalid("'" .. place .. ".gem' '" .. wanted .. "' is in the same group more than once: "
 					.. group_text(group))
@@ -113,14 +113,14 @@ local function granted_by(group, gem)
 end
 
 -- What PoB knows of what the gem does, or nil when it does not know the gem.
-local function effect_of(gem)
+function gems.effect_of(gem)
 	return gem.grantedEffect or gem.gemData and gem.gemData.grantedEffect
 end
 
 -- What is wrong with a level for the gem, if anything: PoB would use the nearest one that it has.
 -- A gem that PoB does not know has no levels to check.
 local function level_problem(gem, level)
-	local effect = effect_of(gem)
+	local effect = gems.effect_of(gem)
 	if not effect or effect.levels[level] then
 		return nil
 	end
@@ -135,7 +135,7 @@ end
 -- Why PoB does not count the gem, whatever its own state is, or nil when it does. The group of the
 -- main skill counts also when it is disabled.
 local function idle_reason(skills_tab, group, gem)
-	if not effect_of(gem) then
+	if not gems.effect_of(gem) then
 		return "PoB does not know it"
 	elseif not group.enabled and group ~= skills_tab.socketGroupList[skills_tab.build.mainSocketGroup] then
 		return "its group is disabled in the build"
@@ -164,7 +164,7 @@ function gems.apply(skills_tab, change, place, warnings)
 	end
 	local problem = change.level and level_problem(gem, change.level)
 	if problem then
-		return invalid("'" .. place .. ".level' " .. change.level .. " does not go with '" .. gem_name(gem) .. "': "
+		return invalid("'" .. place .. ".level' " .. change.level .. " does not go with '" .. gems.gem_name(gem) .. "': "
 			.. problem)
 	end
 	local before = details_of(gem)
@@ -180,10 +180,10 @@ function gems.apply(skills_tab, change, place, warnings)
 	skills_tab:ProcessSocketGroup(group)
 	local reason = idle_reason(skills_tab, group, gem)
 	if reason then
-		table.insert(warnings, gem_name(gem) .. " does not count: " .. reason)
+		table.insert(warnings, gems.gem_name(gem) .. " does not count: " .. reason)
 	end
 	-- Also what is the same, since a change to a gem that is disabled makes no difference.
-	local entry = { gem = gem_name(gem) }
+	local entry = { gem = gems.gem_name(gem) }
 	for name, value in pairs(details_of(gem)) do
 		entry[name] = { before = before[name], after = value }
 	end
