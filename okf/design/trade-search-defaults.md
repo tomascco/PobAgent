@@ -8,6 +8,9 @@ timestamp: 2026-12-28T00:00:00Z
 
 # Entrada
 
+Aqui está o porquê de cada escolha. Os campos, um a um, estão no
+[`pob-agent trade --help`](cli-first.md#help).
+
 - O dono fala em linguagem natural; o Claude monta um JSON no formato das opções
   que `TradeQueryGenerator:StartQuery(slot, options)` já aceita
   ([pipeline de trade](../pob/trade-pipeline.md)): `statWeights`, `maxPrice`,
@@ -73,7 +76,7 @@ timestamp: 2026-12-28T00:00:00Z
   `includeRunicWard: true`; o do item substituído não conta como perda. A lista de stats
   que mudaram mostra o que o PoB calcula, com ele.
 - **Anoint e qualidade** (decisão do dono): o anúncio é avaliado como vai ficar depois da
-  compra, e o campo `adjusted` diz o que mudou ([CLI](cli-first.md)). Corrompido, mirrored
+  compra, e o campo `adjusted` diz o que mudou. Corrompido, mirrored
   ou sanctified não aceita mudança, então é avaliado como está à venda.
   - Anoint: amuleto, ou outro item que aceite anoint, recebe o do item equipado no lugar do
     seu. Se o equipado não tem, o anúncio fica com o próprio. Quando o equipado tem mais

@@ -1,6 +1,8 @@
 -- The command line: parses arguments, calls the modules and prints one JSON
--- document. A future MCP server would be another layer at this same level.
+-- document, or the plain text of the help. A future MCP server would be another
+-- layer at this same level.
 local argparse = require("argparse")
+local file = require("pl.file")
 local anoints = require("anoints")
 local anoints_request = require("anoints_request")
 local browser = require("browser")
@@ -50,10 +52,43 @@ local usage = {
 -- How long the login waits for the browser, in seconds.
 local login_timeout = 300
 
+-- Where the help of the command is, or the general one when it is not a command.
+local function see_help(command)
+	return "see `pob-agent " .. (usage[command] and command .. " " or "") .. "--help`"
+end
+
 local function usage_error(message, command)
 	local all = table.concat({ usage.stats, usage.mods, usage.trade, usage.simulate, usage.anoints, usage.weights,
 		usage.open, usage.login }, " | ")
-	return fail("usage", message .. "; usage: " .. (usage[command] or all), 2)
+	return fail("usage", message .. "; usage: " .. (usage[command] or all) .. "; " .. see_help(command), 2)
+end
+
+-- Prints the error of a command. That of a wrong request says where its fields are described.
+local function command_error(err, command)
+	local message = err.message
+	if err.code == "invalid_request" then
+		message = message .. "; " .. see_help(command)
+	end
+	return fail(err.code, message, 1)
+end
+
+-- Whether the arguments ask for help, in any position. After "--" they are plain text.
+local function asks_for_help(argv)
+	for _, argument in ipairs(argv) do
+		if argument == "--" then
+			return false
+		elseif argument == "--help" or argument == "-h" then
+			return true
+		end
+	end
+	return false
+end
+
+-- Prints the help of the command, or the general one. It is written by hand in agent/help, for an
+-- agent to read: argparse's own has only the names of the arguments.
+local function print_help(root, command)
+	io.write(assert(file.read(root .. "/agent/help/" .. (command or "overview") .. ".txt")))
+	return 0
 end
 
 -- A command that takes exactly the named arguments. argparse answers to one too many only
@@ -74,8 +109,7 @@ local function add_command(parser, name, ...)
 	return command
 end
 
--- argparse's own help is plain text and would break the promise that standard
--- output is always one JSON document, so it stays off.
+-- argparse's own help stays off: print_help() takes its place.
 local function build_parser()
 	local parser = argparse("pob-agent"):add_help(false):require_command(false):command_target("command")
 	add_command(parser, "stats", "build"):flag("--check")
@@ -251,7 +285,7 @@ end
 local function run_trade(args, root)
 	local request, request_err = trade_request.load(args.request)
 	if not request then
-		return fail(request_err.code, request_err.message, 1)
+		return command_error(request_err, args.command)
 	end
 	local record, record_err
 	if not args.query_only then
@@ -275,13 +309,13 @@ local function run_trade(args, root)
 	end
 	local result, query_err = trade_query.build(build, request, mod_files)
 	if not result then
-		return fail(query_err.code, query_err.message, 1)
+		return command_error(query_err, args.command)
 	end
 	if not args.query_only then
 		local search_err
 		result, search_err = search_trade(build, result, request, open_network(root, record), mod_files)
 		if not result then
-			return fail(search_err.code, search_err.message, 1)
+			return command_error(search_err, args.command)
 		end
 	end
 	result.build = { name = input.name }
@@ -295,7 +329,7 @@ end
 local function run_with_request(args, root, load_request, command)
 	local request, request_err = load_request(args.request)
 	if not request then
-		return fail(request_err.code, request_err.message, 1)
+		return command_error(request_err, args.command)
 	end
 	local opened, open_err = open_build(args.build, root)
 	if not opened then
@@ -308,7 +342,7 @@ local function run_with_request(args, root, load_request, command)
 	end
 	local result, command_err = command(build, request)
 	if not result then
-		return fail(command_err.code, command_err.message, 1)
+		return command_error(command_err, args.command)
 	end
 	result.build = { name = input.name }
 	write_json(result)
@@ -399,6 +433,9 @@ local commands = {
 }
 
 function cli.main(argv, root)
+	if asks_for_help(argv) and (usage[argv[1]] or argv[1] == "--help" or argv[1] == "-h") then
+		return print_help(root, usage[argv[1]] and argv[1])
+	end
 	local refused = refused_dash(argv)
 	if refused then
 		return usage_error(refused, argv[1])

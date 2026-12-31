@@ -43,7 +43,7 @@ elementais não. A de caos também pode cair.
 - Para cada anúncio descartado, por qualquer motivo, a ferramenta busca outros da mesma
   busca, 10 por vez, até completar o `limit`, respeitando o limite de requisições. Só há os
   ids que o site devolveu, [50 no máximo](../pob/trade-pipeline.md); quando acabam, a saída
-  [avisa](cli-first.md).
+  avisa, em `searchWarnings`.
 - A query não muda com a restrição. Exigir na busca os mods correspondentes (stats pseudo de
   total de resistência, por exemplo), para vir menos lixo, continua sendo só uma ideia.
 

@@ -1,0 +1,49 @@
+pob-agent weights - what each mod is worth in a slot of the build.
+
+Usage: pob-agent weights <build> <slot> [--request <file>]
+
+Use it to know what to look for in a slot, whether a mod is of any use, or which slot is the
+weakest. Takes about 2 s; no network. The slot must have an item: its base says what can roll.
+
+ARGUMENTS
+  <slot>   A slot of the build, such as "Ring 1", "Body Armour", "Weapon 1", "Charm 1" or
+           "Jewel 61419". An unknown one lists them all.
+
+REQUEST, all optional; without --request, the defaults
+  statWeights       list of {"stat", "weightMult"}: what counts as a gain. `stat` is a PoB name
+                    (FullDPS, TotalEHP, Life, FireMaximumHitTaken...) and `weightMult` a number
+                    above 0. Default: FullDPS x1 and TotalEHP x0.5.
+  includeRunicWard  true to count Runic Ward. Default false: its mods are then worth 0. Needed to
+                    weigh the stat Ward.
+  limit             how many `gains` to print, from 1 on. Default 20.
+
+EXAMPLE
+  echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' \
+    | pob-agent weights mybuild "Ring 1" --request -
+
+OUTPUT
+  {"build", "slot", "gains", "equipped"}
+  gains      [{"text", "tradeId", "kind", "gainPercent"}], best first: each mod that can roll on the
+             base, at its best tier and roll, and only those that help. `tradeId` goes in
+             `requiredMods` of `trade`; `text` goes in `addMods` of `simulate`.
+  equipped   [{"text", "lossPercent"}], largest first: what the build loses without each implicit
+             and explicit mod of the item. Not its anoint, enchantments or runes. `text` goes in
+             `removeMods` of `simulate`.
+
+PITFALLS
+  - Each gain is that of adding the mod to the item as it is, even when it already has that mod or
+    has no room for another. To upgrade a mod, take the old one out and add the new one in the same
+    `simulate`.
+  - Values do not add up. Use `simulate` for a set of mods.
+  - "kind": "corrupted" only comes from corrupting the item. Do not count on it.
+  - lossPercent 0 does not prove that a mod is useless: it may give Spirit or an attribute that the
+    build needs, a defence outside of the weights, Runic Ward, or something that PoB does not
+    understand. Before saying that it can go, take it out with `simulate` and read `changes` and
+    `unmet`.
+  - The output does not tell prefixes from suffixes. A rare item takes up to 3 of each, a jewel 2.
+    To know which one a mod is: grep "Level of all Spell Skills" pob/src/Data/ModItem.lua
+  - A mod that PoB does not understand is absent from `gains`, without a warning.
+
+ERRORS
+  invalid_request   also for an empty slot, and for the stat Ward without includeRunicWard
+  weights_failed    PoB failed while measuring

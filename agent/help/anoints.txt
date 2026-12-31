@@ -1,0 +1,47 @@
+pob-agent anoints - ranks every anoint by what it adds to the build, with its recipe.
+
+Usage: pob-agent anoints <build> [--request <file>]
+
+Use it to choose an anoint or to know whether the current one is worth changing. Takes about 5 s;
+no network.
+
+REQUEST, all optional; without --request, the defaults
+  slot          Default "Amulet". Another slot works when its item takes an anoint.
+  statWeights   list of {"stat", "weightMult"}: what counts as a gain. `stat` is a PoB name
+                (FullDPS, TotalEHP, Life...) and `weightMult` a number above 0. Default: FullDPS x1
+                and TotalEHP x0.5.
+  constraints   "cap", "aggregate" or "strict": leaves out the anoints that break the defences.
+                See `pob-agent trade --help`. Default: none.
+  limit         how many to print, 1 to 50. Default 10.
+  item          the text of another item, to rank the anoints on it instead.
+  listing       {"result", "position"}: a listing of a saved search, to rank on it instead.
+                `result` is the file and `position` counts from 1.
+  With `item` or `listing` (not both), the gain includes the change of the item.
+
+EXAMPLE
+  echo '{"statWeights": [{"stat": "FullDPS", "weightMult": 1}], "constraints": "cap"}' \
+    | pob-agent anoints mybuild --request -
+
+OUTPUT
+  {"build", "slot", "anoints", "warnings"}
+  anoints    [{"name", "recipe", "stats", "gainPercent", "changes"}], best first. `recipe` has the
+             three distilled emotions, `stats` the text of the passive.
+  warnings   only when there are any; read them.
+
+PITFALLS
+  - Each anoint is judged in place of the current one. The current one is in the ranking with gain
+    0 on the equipped item: when it comes first, keep it.
+  - Passives already allocated in the tree are left out.
+  - The price of the emotions is not in the result.
+  - A corrupted, mirrored or sanctified item is ranked, but the game does not let it be anointed. A
+    warning says so.
+  - On an item that takes several anoints, each is judged alone in place of all of them. Test sets
+    with `anoints` in `simulate`.
+  - A passive whose effect PoB does not count ranks about the same as no anoint. Its text is in
+    `stats`.
+  - Runic Ward does not count in the gain.
+
+ERRORS
+  invalid_request   also for a slot that is empty or whose item takes no anoint
+  anoints_failed    PoB failed while ranking
+  The errors of `open` for a bad saved search.

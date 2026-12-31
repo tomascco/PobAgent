@@ -679,8 +679,8 @@ describe("pob-agent trade request errors", function()
 		local socket = unknown.message:gsub("Jewel 32763", ""):gsub("Jewel 61419", ""):match("in the build: .*(Jewel %d+)")
 		local result = run_all({ { '{"slot": "' .. socket .. '", ' .. special, sinister } })[1]
 		assert.are.same({ code = "invalid_request", message = "'slot' '" .. socket
-			.. "' does not take the 'special' 'Megalomaniac'; sockets that do: Jewel 32763, Jewel 61419" },
-			support.error_of(result))
+			.. "' does not take the 'special' 'Megalomaniac'; sockets that do: Jewel 32763, Jewel 61419"
+			.. "; see `pob-agent trade --help`" }, support.error_of(result))
 	end)
 
 	it("lists the allocated jewel sockets for one that is not", function()
@@ -697,7 +697,8 @@ describe("pob-agent trade request errors", function()
 			"'slot' 'Jewel 61419' is not an allocated jewel socket; those in the build: none",
 		}
 		for index, result in ipairs(results) do
-			assert.are.same({ code = "invalid_request", message = expected[index] }, support.error_of(result))
+			assert.are.same({ code = "invalid_request", message = expected[index] .. "; see `pob-agent trade --help`" },
+				support.error_of(result))
 		end
 	end)
 
@@ -709,7 +710,7 @@ describe("pob-agent trade request errors", function()
 		end, { "ITEMS", "IMPORT", "TREE" }))
 		for _, result in ipairs(results) do
 			assert.are.same({ code = "invalid_request", message = "'slot' 'Jewel 21984' is not an allocated jewel socket; "
-				.. "those in the build: Jewel 32763, Jewel 61419" }, support.error_of(result))
+				.. "those in the build: Jewel 32763, Jewel 61419; see `pob-agent trade --help`" }, support.error_of(result))
 		end
 	end)
 

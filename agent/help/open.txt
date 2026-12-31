@@ -1,0 +1,24 @@
+pob-agent open - opens a listing of a saved search in the browser.
+
+Usage: pob-agent open <result> <position>
+
+Use it to show a listing to the user. Do not copy its `url` by hand: it has hundreds of characters
+and one wrong letter breaks it. No login; waits at most 5 s for the browser.
+
+ARGUMENTS
+  <result>     A file with the output of `trade` (not of --query-only).
+  <position>   The place of the listing in `listings`, from 1 on. jq counts from 0, so add 1:
+                 jq '[.listings[].seller] | index("Seller#1234") + 1' ring1.out.json
+
+OUTPUT
+  {"opened": {"position", "name", "price", "seller"}}
+  Check that it is the listing you meant. It may have been sold since the search.
+
+EXAMPLE
+  pob-agent open ring1.out.json 4
+
+ERRORS
+  result_unreadable    the file is not there or cannot be read
+  invalid_result       not the saved output of a search, or the address is not of the trade site
+  listing_not_found    the message says how many listings there are
+  open_failed          no browser could be opened; the message says why

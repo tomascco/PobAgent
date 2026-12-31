@@ -1,0 +1,34 @@
+pob-agent mods - finds the trade id of a mod by its text.
+
+Usage: pob-agent mods <text> [--category <category>]
+
+Use it to fill `requiredMods` and `blockedMods` of `trade`. Fast; no build and no network.
+
+ARGUMENTS
+  <text>                   Every word must be in the text of the mod, in any order, also as part of
+                           a longer word. Numbers are written as #. For a text that starts with a
+                           dash: pob-agent mods -- "-#"
+  --category <category>    Only the mods that can be on that kind of item, such as Gloves, Ring,
+                           Amulet, Chest or 1HWeapon. An unknown one lists them all. 1HWeapon,
+                           2HWeapon, Shield and AnyJewel include the categories within them.
+
+OUTPUT
+  {"mods": [{"tradeId", "text", "kind", "categories"}]}
+  kind   explicit, implicit, rune, corrupted or anoint. The same text can have one id for each
+         kind: for a normal mod of the item, take the explicit one.
+  An empty list with --category means that the mod does not roll on that kind of item. Search
+  without it: `categories` has the ones where it does. Only a unique item, a corrupted essence or an
+  item from an older version may still have it.
+
+EXAMPLES
+  pob-agent mods "critical damage bonus" --category Helmet 2>/dev/null | jq -c '.mods[]'
+  pob-agent mods "Allocates Burnout"          the id of an anoint
+
+NOT HERE
+  - Mods that only one unique item has. Their ids are in pob/src/Data/TradeSiteStats.lua:
+      grep -B1 "Level of all Fire Skills" pob/src/Data/TradeSiteStats.lua
+  - The category of mods that only a corrupted essence gives: they are listed without it.
+
+ERRORS
+  unknown_category   the message lists the valid ones
+  pob_data_failed    PoB's data files could not be read

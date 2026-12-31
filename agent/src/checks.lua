@@ -2,6 +2,7 @@
 -- the tool is given. What only PoB can tell, such as whether a slot exists, is checked where the
 -- request is used.
 local file = require("pl.file")
+local tablex = require("pl.tablex")
 local json = require("json")
 
 local checks = {}
@@ -58,7 +59,7 @@ function checks.one_of(options)
 end
 
 -- An object with only the given fields. `prefix` goes before their names, and
--- `unknown_suffix` after the name of one that does not belong.
+-- `unknown_suffix` after the name of one that does not belong, before the list of those that do.
 local function check_fields(object, fields, required, prefix, unknown_suffix)
 	local names = {}
 	for name in pairs(object) do
@@ -67,7 +68,10 @@ local function check_fields(object, fields, required, prefix, unknown_suffix)
 	table.sort(names)
 	for _, name in ipairs(names) do
 		if not fields[name] then
-			return "unknown field '" .. prefix .. name .. "'" .. (unknown_suffix or "")
+			local known = tablex.keys(fields)
+			table.sort(known)
+			return "unknown field '" .. prefix .. name .. "'" .. (unknown_suffix or "") .. "; fields: "
+				.. table.concat(known, ", ")
 		end
 		local message = fields[name](object[name], prefix .. name)
 		if message then

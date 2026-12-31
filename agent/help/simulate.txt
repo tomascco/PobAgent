@@ -1,0 +1,76 @@
+pob-agent simulate - makes a list of changes to items and gems, all together, and tells what
+changes in the stats.
+
+Usage: pob-agent simulate <build> --request <file>
+
+Use it for any "what if": another item, a mod, runes, an anoint, a gem level, or several items at
+once. Takes about 2 s; no network. The build is not saved. It does not change the passive tree or
+the configuration, and does not add gems.
+
+REQUEST
+  {"changes": [...]}, made in order. Each change is about one item (`slot`) or one gem (`gem`) and
+  needs at least one other field.
+
+  Item change
+  slot         required. A slot of the build, such as "Helmet", "Ring 1", "Charm 1" or
+               "Jewel 61419". An unknown one lists them all.
+  What to equip, at most one of these. Without any, the change is to the equipped item:
+  item         the text of an item, equipped as it is written
+  listing      {"result", "position"}: a listing of a saved search of `trade`, equipped with what
+               its `adjusted` says. `result` is a path from the current folder; `position` counts
+               from 1.
+  empty        true: takes the item out. Goes with no other field.
+  What to edit, in the equipped item or in the new one:
+  removeMods   list of texts. Each must be part of exactly one line of the item.
+  addMods      list of mods as the game writes them, with the value: "+10% to Chaos Resistance"
+  quality      0 to 100
+  anoints      list of passive names: all the anoints that the item ends with. [] takes them out.
+  runes        list of rune names: all the runes that the item ends with. [] takes them out. Missing
+               sockets are added up to the limit of the base.
+
+  Gem change, for gems that the build already has
+  gem          required. The name in PoB, in English. An unknown one lists those in the build.
+  level        from 1 on, as far as the gem goes
+  quality      0 to 100
+  enabled      true or false
+  in           the name of another gem in the same group, to choose one when `gem` is in more than
+               one group
+
+EXAMPLES
+  A gem level, a disabled support and a new mod, together:
+  echo '{"changes": [
+    {"gem": "Elemental Weakness", "level": 21},
+    {"gem": "Heightened Curse", "enabled": false},
+    {"slot": "Belt", "addMods": ["{tags:chaos,resistance}+10% to Chaos Resistance"]}
+  ]}' | pob-agent simulate mybuild --request -
+
+  A listing of a saved search:
+  echo '{"changes": [{"slot": "Ring 1", "listing": {"result": "ring1.out.json", "position": 1}}]}' \
+    | pob-agent simulate mybuild --request -
+
+  What a support is worth: disable it with "enabled": false and read what falls.
+
+OUTPUT
+  {"build", "changes", "unmet", "applied", "warnings"}
+  changes    [{"kind", "stat", "before", "after"}]: only the stats that change. `kind` is player,
+             minion or fullDps; the last also has `skillPart` and `source`.
+  unmet      requirements that the build stops meeting: Spirit, Strength, Dexterity, Intelligence.
+             The build cannot use the change until that is solved. Absent when there are none.
+  applied    what each change found and did. For an item: slot, item, replaced, listing, addedMods,
+             removedMods and, with `before` and `after`, what changed of quality, runes, sockets and
+             anoints. For a gem: gem, level, quality and enabled, with `before` and `after`. Check
+             that it is the right one. Added sockets are expensive in the game.
+  warnings   what PoB calculates but may not be real: a change that the game does not allow, an item
+             or gem that does not count, lines that PoB does not understand. Absent when there are
+             none. Read them: a line not understood counts as 0 here but may matter in the game.
+
+PITFALLS
+  - A new mod counts for effects that look at tags, such as Pale Sovereign's Demand, only when its
+    tags are written before it, as in the example. `weights` prints its `text` with them.
+  - A support that changes nothing is not proved useless: PoB may not count its effect.
+  - Gems that an item, the tree or PoB itself grants cannot be changed; their supports can.
+
+ERRORS
+  invalid_request      the message says where, as changes[1].slot, and what is valid
+  simulation_failed    PoB failed while changing the build
+  The errors of `open` for a bad saved search.

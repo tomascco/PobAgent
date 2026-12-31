@@ -1,0 +1,30 @@
+pob-agent stats - the stats of a build, as PoB calculates them.
+
+Usage: pob-agent stats <build> [--check]
+
+Use it first, to have the numbers that a change is compared with. Takes about 2 s; no network.
+
+OPTIONS
+  --check   Compares the result with the stats that PoB saved in the file, to tell whether this
+            tool agrees with PoB's window. Exits 3 when something differs.
+
+OUTPUT
+  {"build", "stats", "minionStats", "fullDpsSkills", "check"}
+  stats           every player stat, by PoB's name. The usual ones:
+                    damage       FullDPS or, when it is 0, CombinedDPS: that of the main skill
+                    pools        Life, EnergyShield, Mana, Spirit, Ward (Runic Ward)
+                    defence      TotalEHP, Armour, Evasion, PhysicalMaximumHitTaken and the same
+                                 for Fire, Cold, Lightning and Chaos
+                    resistances  FireResist (what counts), FireResistOverCap (the excess over the
+                                 maximum) and the same for Cold, Lightning and Chaos
+  minionStats     the same for minions, only when the build has them
+  fullDpsSkills   the skills that count in Full DPS, only when there are any
+  check           only with --check: {"compared", "mismatches": [{"kind", "stat", "gui", "ours"}]}
+
+EXAMPLE
+  pob-agent stats mybuild 2>/dev/null | jq '.stats | {FullDPS, TotalDPS, Life, TotalEHP}'
+
+ERRORS
+  no_saved_stats        --check needs a file that PoB's window saved; save the build there first
+  invalid_saved_stats   the saved stats in the file are broken
+  stats_failed          PoB failed to give the stats

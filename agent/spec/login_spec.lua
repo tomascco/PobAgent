@@ -462,7 +462,7 @@ describe("pob-agent login", function()
 	end)
 
 	it("exits 2 on wrong usage", function()
-		local usage = "; usage: pob-agent login [--status]"
+		local usage = "; usage: pob-agent login [--status]; see `pob-agent login --help`"
 		local cases = {
 			{ { "login", "now" }, "unexpected argument 'now'" },
 			{ { "login", "--" }, "unknown option '--'" },

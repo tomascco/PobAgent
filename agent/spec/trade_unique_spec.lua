@@ -110,8 +110,8 @@ describe("the query for a unique item", function()
 			'"slot": "Jewel 61419", "jewelType": "Base", "unique": "Fireflower"',
 		})) do
 			assert.are.same({ code = "invalid_request", message = "'unique' is not for a jewel socket; use 'special', "
-				.. "with one of: Megalomaniac, Heart of the Well, Against the Darkness, Pale Sovereign's Demand" },
-				error_of(result))
+				.. "with one of: Megalomaniac, Heart of the Well, Against the Darkness, Pale Sovereign's Demand"
+				.. "; see `pob-agent trade --help`" }, error_of(result))
 		end
 	end)
 end)

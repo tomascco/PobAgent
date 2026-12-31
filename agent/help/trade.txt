@@ -1,0 +1,139 @@
+pob-agent trade - searches the trade site for the items that most improve one slot of the build,
+and judges each one in the build.
+
+Usage: pob-agent trade <build> --request <file> [--query-only]
+
+OPTIONS
+  --query-only   Checks the request and prints the query, without network or login. Takes about 3 s.
+                 Use it before a real search. `limit` and `league` have no effect on it.
+
+A search needs a session: see `pob-agent login --help`.
+
+REQUEST
+  slot              required. "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots",
+                    "Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1"... or a socket: see JEWELS. An
+                    unknown one lists those of the build.
+  What to look for
+  statWeights       list of {"stat", "weightMult"}: what counts as a gain. `stat` is a PoB name
+                    (FullDPS, TotalEHP, Life, FireMaximumHitTaken...) and `weightMult` a number
+                    above 0. Default: FullDPS x1 and TotalEHP x0.5. For damage only, FullDPS alone.
+  constraints       drops the listings that lower the defences of the whole build. Default: none.
+                      "cap"        a resistance at its maximum keeps at least the value it has now;
+                                   the rest may fall, also a resistance already below its maximum
+                      "aggregate"  TotalEHP and the five *MaximumHitTaken do not fall
+                      "strict"     no resistance, Life, EnergyShield, Armour, Evasion or TotalEHP
+                                   falls
+  requiredMods      list of {"tradeId", "value"}: only items with all of these mods. `value` is the
+                    minimum and is optional. Get the id from `pob-agent mods <text>`.
+  blockedMods       the same, for items without these mods. With `value`, blocks from it on.
+  unique            the name of a unique item that fits the slot, such as "Fireflower". Gives the
+                    `limit` cheapest ones, by gain. Not for jewels: use `special`.
+  Price and item
+  maxPrice          a number above 0: the most to pay. Without maxPriceType it is the equivalent in
+                    exalted, for listings in any currency.
+  maxPriceType      only listings priced in this currency: exalted, chaos, divine, aug, transmute,
+                    regal, vaal, annul, alch or mirror. Needs maxPrice.
+  maxLevel          the highest level that the item may require, 1 to 100
+  sockets           the fewest rune sockets, 1 to 10
+  includeCorrupted  false leaves corrupted items out. Default true.
+  includeMirrored   false leaves mirrored items out. Default true.
+  How to judge
+  runes             the runes that each listing is judged with:
+                      "best"       default: the best of its own, those of the equipped item, and
+                                   common ones (Greater runes)
+                      "listed"     as it is for sale
+                      [names]      these ones, such as ["Greater Storm Rune"]
+  includeRunes      true also weighs rune mods in the query. Default false.
+  includeRunicWard  true counts Runic Ward in the weights and constraints. Default false, since it
+                    inflates TotalEHP.
+  Other
+  limit             how many listings, 1 to 50. Default 10.
+  league            Default: the current one. An unknown one lists them.
+
+JEWELS
+  slot is "Jewel <node id>", or "<slot> Jewel Socket <n>" for a socket of an item, with one of:
+  jewelType         "Base" (common) or "Radius" (Time-Lost)
+  special           {"itemName": "Megalomaniac"}, or "Heart of the Well", "Against the Darkness" or
+                    "Pale Sovereign's Demand". The first and the last only exist corrupted.
+  A socket has to be allocated. "Jewel 1" is refused with the list of those in the build.
+
+EXAMPLES
+  More damage, up to 400 exalted, keeping the resistances at their maximum:
+  echo '{"slot": "Ring 1", "constraints": "cap", "maxPrice": 400,
+    "statWeights": [{"stat": "FullDPS", "weightMult": 1}]}' > ring1.json
+  pob-agent trade mybuild --request ring1.json --query-only 2>/dev/null
+  pob-agent trade mybuild --request ring1.json > ring1.out.json 2> ring1.err
+
+  With a mod of at least 28:
+  echo '{"slot": "Helmet",
+    "requiredMods": [{"tradeId": "explicit.stat_3556824919", "value": 28}]}' \
+    | pob-agent trade mybuild --request - --query-only
+
+  A unique with a good roll (the cheapest ones usually have bad rolls):
+  echo '{"slot": "Amulet", "unique": "Fireflower",
+    "requiredMods": [{"tradeId": "explicit.stat_599749213", "value": 4}]}' \
+    | pob-agent trade mybuild --request - --query-only
+
+OUTPUT
+  {"build", "slot", "league", "url", "counts", "listings", "fullDpsSource", "searchWarnings",
+   "priceWarnings"}
+  url               the whole search on the site
+  counts            {"found", "fetched", "dropped", "complete"}
+                    complete: false means that the site cut the list and better items may be
+                    missing: narrow the request, by price or requiredMods. With `unique`, it only
+                    means that dearer ones were not judged.
+                    dropped: how many listings are out, by reason: unparsed (PoB cannot read the
+                    item), wrongSlot and, with constraints, constraint (breaks it) and overLimit
+                    (kept it, but `limit` was full).
+  fullDpsSource     "mainSkill" when no skill counts in Full DPS and the main one was used
+  searchWarnings    there were fewer listings than `limit`
+  priceWarnings     some price could not be converted
+  listings          best gain first, also negative ones. Each has:
+    item            the text of the item as it is for sale
+    price, seller   as listed: price has amount and currency
+    url             opens only this listing. To open it, use `pob-agent open`.
+    gainPercent     the weighted gain
+    changes         [{"kind", "stat", "before", "after"}]: every stat that changes
+    unmet           requirements that the build stops meeting: Spirit, Strength, Dexterity,
+                    Intelligence. It cannot use the item until that is solved.
+    adjusted        what was changed in the item before judging it, only if anything: see below
+    withoutRunes    gainPercent with the runes and sockets for sale and, with constraints,
+                    keepsConstraint: false means that without the new runes the constraint breaks
+    prices, gainPer the price in exalted, chaos and divine, and gainPercent for each orb
+                    of them. The ratio between two `prices` is the exchange rate of the day.
+  With --query-only: {"build", "slot", "query", "mods", "statWeights", "fullDpsSource"}. `mods` are
+  the ones weighed, with the contribution of each.
+
+ADJUSTED
+  A listing is judged as it would be after the purchase, unless it is corrupted, mirrored or
+  sanctified. All of this costs money or work besides the price:
+  anoint    that of the equipped item, in place of its own. Not when requiredMods has an anoint:
+            then each keeps its own.
+  quality   weapons and armour below 20% count as 20%
+  runes     {"before", "after"}: `after` are the ones to put in. Those in `before` are lost. A good
+            rune of the item beside a common one is not tried: try it with `simulate`.
+  sockets   {"before", "after"}: the item for sale has fewer than were counted. Adding them is
+            expensive.
+
+PITFALLS
+  - The best listing is the best of those judged. The site gives up to 50 for each search, chosen by
+    approximate weights.
+  - Gains of different items do not add up, and two items that each keep a constraint can break it
+    together. Equip them together with `simulate`, using `listing`.
+  - `unique` finds only the current base of the item, not old copies or those with another base.
+
+TIME AND LIMITS OF THE SITE
+  A slot takes 1 search, up to 5 when the list is cut or short, and 1 fetch for each 10 listings;
+  with constraints, up to 5 fetches, and each cut list can add 1 more, up to 4. A slot with 10
+  listings takes about 15 s; a whole build with 50 for each slot takes minutes.
+  The site allows 15 searches a minute, 60 searches or 100 fetches in 5 minutes, and 600 searches or
+  1000 fetches in 3 hours. Going over blocks for up to 1 hour.
+  Run one search at a time: each process only counts its own requests.
+
+ERRORS
+  login_required       the user has to run `pob-agent login`
+  rate_limited         stop searching and try again later
+  no_weighted_mods     no mod in this slot improves the stats in statWeights: change the weights
+  network_failed, site_error, invalid_response    the site failed; try again later
+  query_failed, evaluation_failed                 PoB failed; the message has its reason
+  record_failed        the folder in POB_AGENT_RECORD_DIR, which is for tests, cannot be written

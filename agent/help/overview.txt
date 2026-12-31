@@ -1,0 +1,57 @@
+pob-agent - Path of Building (PoE2) without its window: read a build, try changes on it and
+search the trade site for upgrades.
+
+Usage: pob-agent <command> [arguments]
+       pob-agent <command> --help     the request fields, output and pitfalls of the command
+
+Read the help of a command before its first use: most take a JSON request.
+
+COMMANDS
+  stats <build>                       What are the build's DPS, life, resistances...?
+  weights <build> <slot>              What to look for in this slot? Which of its mods do nothing?
+  anoints <build>                     Which anoint is best, and what is its recipe?
+  simulate <build> --request <file>   What if I change these items or gems, all together?
+  mods <text>                         What is the trade id of this mod, to require or block it?
+  trade <build> --request <file>      Which items for sale improve this slot the most?
+  open <result> <position>            Open a listing of a saved search in the browser.
+  login                               Sign in to the trade site (only `trade` needs it).
+
+BUILD
+  The name of a build in the builds folder, without .xml (a wrong name lists them all), or the path
+  of an .xml file saved by PoB. POB_AGENT_BUILDS_DIR changes the folder.
+  The tool reads what was last saved in PoB (Ctrl+S) and never writes to a build.
+  No command prints the equipped items or the gem groups: read them in the .xml, as <Item> and
+  <Skill>. Without POB_AGENT_BUILDS_DIR it is in
+  "$HOME/Downloads/PathOfBuildingCommunity-PoE2-Portable (2)/Builds". Never write there.
+
+REQUEST
+  --request takes a file, or - for standard input:
+    echo '{"slot": "Ring 1"}' | pob-agent trade mybuild --request - --query-only
+  An unknown field, slot, stat, rune, gem or league is refused, and the message lists the valid
+  ones. Positions in messages count from 0, as in changes[0].slot.
+
+OUTPUT
+  One JSON document on standard output; only this help is plain text. PoB's log goes to standard
+  error, so keep them apart: `2>/dev/null` or `2>file`. The output of `trade` is large: save it to
+  a file and read it with jq.
+  An error is {"error": {"code", "message"}}. Exit code: 0 success, 1 error, 2 wrong usage,
+  3 differences found by `stats --check`.
+  "inf", "-inf" and "nan" are printed as text.
+
+READING THE RESULTS
+  - gainPercent is a score: the weighted gain of the stats in statWeights. By default it mixes DPS
+    and defence (FullDPS x1, TotalEHP x0.5). For the real effect, read `changes`.
+  - `changes` has only the stats that change, each with `before` and `after`. One that is absent
+    stays the same.
+  - Gains do not add up. To know what two changes do together, put both in one `simulate`.
+  - TotalEHP jumps, and Runic Ward (Ward) inflates it. When it moves a lot while Life and the
+    *MaximumHitTaken stats barely do, trust these.
+  - FullDPS is 0 when no skill counts in Full DPS. The damage is then CombinedDPS, that of the main
+    skill: read it in `stats` and `changes`. A FullDPS weight uses it by itself, in every command.
+
+COMMON ERRORS, of every command that reads a build
+  build_not_found, file_not_found, file_unreadable, builds_dir_unavailable   fix the build argument
+  empty_build, invalid_xml, not_a_poe2_build     the file is not a PoE2 build saved by PoB
+  pob_missing                                    run `git submodule update --init`
+  pob_start_failed, build_load_failed            PoB itself failed; the message has its reason
+  invalid_request, request_unreadable            fix the request; the message names the field
