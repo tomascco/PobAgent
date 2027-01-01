@@ -3,7 +3,7 @@ type: Decision
 title: Escopo da v1 — busca no trade com what-if, só leitura
 description: A v1 só faz a busca ponderada no trade e ranqueia cada anúncio pelo que muda no build; não edita nada.
 tags: [scope, trade]
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2027-01-01T00:00:00Z
 ---
 
 # Contexto
@@ -39,5 +39,8 @@ interface visual; não há UI nova.
 - Importar personagem da conta GGG.
 - Otimização ativa (o agente testar muitas variações sozinho).
 
-Análise de stats, what-if livre, edição e consulta de dados do jogo continuam no
-plano depois da v1.
+# Depois da v1
+
+Já existem, sempre sem escrever no build: análise de stats (`stats`, `show`, `weights`), what-if livre
+(`simulate`, `anoints`) e consulta de mods (`mods`). Como cada um funciona está na [CLI](cli-first.md).
+Continuam no plano a edição do build e o resto da lista acima.

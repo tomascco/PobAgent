@@ -52,6 +52,7 @@ campos do pedido, a saída, as pegadinhas e os erros, e dispensa ler o código o
 | "como está meu build?" | `stats` |
 | "o que eu tenho equipado?", "cabe mais um mod nesse item?", "o que essa gema faz?", "de onde vem esse bônus?", "o que está marcado na configuração?" | `show` |
 | "o que procurar nesse slot?", "esse mod serve para algo?", "qual é meu slot mais fraco?" | `weights` |
+| "esse mod é prefixo ou sufixo?", "que tiers existem?", "como consigo esse mod?" | `mods`, com `--category` |
 | "qual anoint eu ponho?", "vale trocar o meu?" | `anoints` |
 | "e se eu trocar X?", "quanto vale esse support?", vários itens juntos | `simulate` |
 | "acha um item melhor", "acha um Fireflower" | `trade`, com ids do `mods` |

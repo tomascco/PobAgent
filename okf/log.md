@@ -1,5 +1,11 @@
 # 2027-01-01
 
+- Revisão das notas da esteira em todos os tickets, atrás do que não tinha chegado ao bundle:
+  - O [link de um anúncio](pob/trade-pipeline.md#link-de-um-anúncio) é um só para toda busca, sem os
+    pesos, desde 2026-12-30. O bundle ainda descrevia o link pelo peso, e o `WINDOWS.md`, o defeito dele.
+  - O `mods` e o `weights` dizem o afixo, a origem e o nível dos mods, e o `mods`, também os
+    [tiers](pob/trade-pipeline.md#tiers-e-origem-de-um-mod), desde 2026-12-31.
+  - O [escopo](design/v1-scope.md) diz o que já veio depois da v1.
 - `pob-agent stats` diz a versão do PoB que a ferramenta roda e a do portable do dono, e avisa quando
   diferem ([entrada do build](design/build-input.md#cuidado)).
 - `pob-agent show` mostra também as opções da configuração que diferem do padrão do PoB, e os notáveis e
