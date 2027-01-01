@@ -50,6 +50,9 @@ local function slope_of(mod, other, text_number)
 	return slope ~= 0 and slope or nil
 end
 
+-- A number of a text, after its position.
+local number_pattern = "()(%d*%.?%d+)"
+
 -- The text, whose mods PoB reads as `mods`, with the numbers that give the `counted` ones. PoB may
 -- keep a number in another form, as "Defend with 120% of Armour" is 20, and a text may have others
 -- that are not of the mod, as in "1% increased Damage per 1% Chance to Block". So PoB reads the text
@@ -67,8 +70,8 @@ local function text_with(text, mods, counted)
 	end
 	-- PoB reads in one line what the tree breaks in two.
 	local line = text:gsub("\n", " ")
-	local numbers, of_all = {}, nil
-	for first, digits, next_position in line:gmatch("()(%d*%.?%d+)()") do
+	local numbers, common = {}, nil
+	for first, digits, next_position in line:gmatch(number_pattern .. "()") do
 		local number = tonumber(digits)
 		local other, extra = modLib.parseMod(line:sub(1, first - 1) .. number + 1 .. line:sub(next_position))
 		local followed = 0
@@ -83,11 +86,11 @@ local function text_with(text, mods, counted)
 		-- One number that all the mods follow is the one that changes: in "10% chance to Defend with
 		-- 200% of Armour", the armour and not the chance, which is only in the average.
 		if followed == #changed then
-			of_all = of_all or first
+			common = common or first
 		end
 	end
-	return (text:gsub("()(%d*%.?%d+)", function(first)
-		return (not of_all or first == of_all) and numbers[first] and tostring(numbers[first]) or nil
+	return (text:gsub(number_pattern, function(first)
+		return (not common or first == common) and numbers[first] and tostring(numbers[first]) or nil
 	end))
 end
 
@@ -128,8 +131,8 @@ local function counts_with(build, mod, weapon_set)
 	return not set or set == weapon_set
 end
 
--- Whether PoB has applied the mod in its calculation, which is with the weapon set.
-local function is_applied(mod, weapon_set)
+-- Whether the weapon set is one that PoB counts the mod with, by the condition that it gives the mod.
+local function counts_in_set(mod, weapon_set)
 	for _, tag in ipairs(mod) do
 		local set = tag.type == "Condition" and tostring(tag.var):match("^WeaponSet(%d)")
 		if set and tonumber(set) ~= weapon_set then
@@ -146,35 +149,40 @@ local function scale_of(node, effect)
 	return is_scaled and effect > 0 and 1 + effect / 100 or 1
 end
 
+-- The line of a jewel whose first mod is at the index: its `text`, the `mods` that PoB reads in it and
+-- the `counted` ones of the passive. Each stat of the line is one mod, one after the other. The
+-- Adorned raises them, and PoB then puts the number of each in the place of the first of the line.
+local function jewel_line(list, index)
+	local text = list[index].parsedLine
+	local mods = modLib.parseMod(text) or {}
+	return { text = text, mods = mods, counted = tablex.sub(list, index, index + math.max(#mods, 1) - 1) }
+end
+
 -- The text of the passive as it counts with the weapon set: its lines and those that the jewels
 -- around it add, with the numbers that a jewel raises.
 local function stats_of(build, node, weapon_set)
+	local active_set = build.calcsTab.mainEnv.weaponSet
 	-- PoB has raised the mods of the jewels too, except in a passive of another weapon set.
 	local added, effect, pending_effect = {}, 0, 0
-	local all = node.finalModList or {}
+	local list = node.finalModList or {}
 	local index = 1
-	while all[index] do
-		local mod = all[index]
-		local count = 1
-		if mod.parsedLine then
-			local counts = counts_with(build, mod, weapon_set)
-			if mod.name == "JewelNotablePassiveSkillEffect" then
-				if counts then
-					effect = effect + mod.value
-					pending_effect = pending_effect + (is_applied(mod, build.calcsTab.mainEnv.weaponSet) and 0 or mod.value)
-				end
-			elseif mod.name ~= "JewelSmallPassiveSkillEffect" then
-				-- Each stat of a jewel's line is one mod, one after the other. The Adorned raises them,
-				-- and PoB then puts the number of each in the place of the first one of its line.
-				local mods = modLib.parseMod(mod.parsedLine) or {}
-				count = math.max(#mods, 1)
-				if counts then
-					added[#added + 1] = { text = mod.parsedLine, mods = mods,
-						counted = tablex.sub(all, index, index + count - 1) }
-				end
+	while list[index] do
+		local mod = list[index]
+		local counts = mod.parsedLine and counts_with(build, mod, weapon_set)
+		local step = 1
+		if mod.name == "JewelNotablePassiveSkillEffect" then
+			if counts then
+				effect = effect + mod.value
+				pending_effect = pending_effect + (counts_in_set(mod, active_set) and 0 or mod.value)
+			end
+		elseif mod.parsedLine and mod.name ~= "JewelSmallPassiveSkillEffect" then
+			local line = jewel_line(list, index)
+			step = #line.counted
+			if counts then
+				added[#added + 1] = line
 			end
 		end
-		index = index + count
+		index = index + step
 	end
 	local lines = own_lines(node, scale_of(node, effect))
 	local pending_scale = scale_of(node, pending_effect)
