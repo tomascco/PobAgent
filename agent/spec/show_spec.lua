@@ -38,12 +38,14 @@ local function gem_of(output, name)
 	end
 end
 
+local function passives_of(output, name)
+	return tablex.filter(output.passives, function(passive)
+		return passive.name == name
+	end)
+end
+
 local function passive_of(output, name)
-	for _, passive in ipairs(output.passives) do
-		if passive.name == name then
-			return passive
-		end
-	end
+	return passives_of(output, name)[1]
 end
 
 -- A rare jewel that changes the passives around its socket.
@@ -751,9 +753,65 @@ describe("pob-agent show", function()
 			local keystone = passive_of(output, "Avatar of Fire")
 			assert.are.equal("Item:99:Doom Branch, Crude Bow", keystone.source)
 			assert.are.equal(set, keystone.weaponSet)
-			-- One that the tree has too counts always, and is there once.
+			-- One that the tree has too counts always, whatever the weapon, and is there once.
+			assert.are.equal(1, #passives_of(output, "Eldritch Battery"))
 			assert.is_nil(passive_of(output, "Eldritch Battery").weaponSet)
+			assert.is_nil(passive_of(output, "Eldritch Battery").source)
 			assert.are.equal(35, #output.passives)
+		end
+	end)
+
+	it("keeps apart a passive of the tree in one weapon set and the grant of a weapon of another", function()
+		local wand = "Rarity: RARE\nDoom Branch\nWithered Wand\nImplicits: 0\nAllocates Overzealous"
+		local other = passives_of(show({ build_file(with_item("Weapon 1 Swap", wand)) }), "Overzealous")
+		assert.are.equal(2, #other)
+		assert.are.equal(1, other[1].weaponSet)
+		assert.is_nil(other[1].source)
+		assert.are.equal(2, other[2].weaponSet)
+		assert.are.equal("Item:99:Doom Branch, Withered Wand", other[2].source)
+
+		local same = passives_of(show({ build_file(with_item("Weapon 1", wand)) }), "Overzealous")
+		assert.are.equal(1, #same)
+		assert.are.equal(1, same[1].weaponSet)
+		assert.are.equal("Item:99:Doom Branch, Withered Wand", same[1].source)
+	end)
+
+	it("says no weapon set of a passive of one set that an item always grants", function()
+		local amulet = "Rarity: RARE\nDoom Locket\nSolar Amulet\nImplicits: 0\nAllocates Overzealous"
+		local found = passives_of(show({ build_file(with_item("Amulet", amulet)) }), "Overzealous")
+		assert.are.equal(1, #found)
+		assert.is_nil(found[1].weaponSet)
+		assert.are.equal("Item:99:Doom Locket, Solar Amulet", found[1].source)
+	end)
+
+	it("prints once for each weapon set what two weapons of it grant", function()
+		local wand = "Rarity: RARE\nDoom Branch\nWithered Wand\nImplicits: 0\nAvatar of Fire"
+		local focus = "Rarity: RARE\nDoom Song\nTwig Focus\nImplicits: 0\nAvatar of Fire"
+		local build = with_item("Weapon 1", wand)
+		build = with_item("Weapon 1 Swap", wand, build, 97)
+		build = with_item("Weapon 2 Swap", focus, build, 96)
+		local found = passives_of(show({ build_file(build) }), "Avatar of Fire")
+		assert.are.same({ 1, 2 }, tablex.imap(function(passive)
+			return passive.weaponSet
+		end, found))
+		assert.are.equal("Item:97:Doom Branch, Withered Wand", found[2].source)
+	end)
+
+	it("leaves out what a jewel grants in a socket that the weapon of the other set does not have", function()
+		local function build_with(sockets)
+			local bow = "Rarity: RARE\nDoom Bow\nCrude Bow\n" .. sockets .. "Implicits: 0"
+			local jewel = "Rarity: RARE\nDoom Eye\nEmerald\nImplicits: 0\nAvatar of Fire"
+			local build = support.with_new_item(with_item("Weapon 1 Swap", bow), 97, jewel)
+			return build_file(support.replace(build, '<Slot itemId="0" itemPbURL="" name="Weapon 1 Set 3"/>',
+				'<Slot itemId="0" itemPbURL="" name="Weapon 1 Set 3"/>'
+				.. '<Slot itemId="97" itemPbURL="" name="Weapon 1 Swap Jewel Socket 1"/>'))
+		end
+		local with_socket = show({ build_with("Sockets: J\n") })
+		assert.are.equal(2, passive_of(with_socket, "Avatar of Fire").weaponSet)
+		local without = show({ build_with("") })
+		assert.is_nil(passive_of(without, "Avatar of Fire"))
+		for _, item in ipairs(without.items) do
+			assert.are_not.equal("Weapon 1 Swap Jewel Socket 1", item.slot)
 		end
 	end)
 
@@ -770,6 +828,22 @@ describe("pob-agent show", function()
 		local passive = passive_of(show({ build_file(in_set) }), "Pure Power")
 		assert.are.equal(2, passive.weaponSet)
 		assert.are.same(expected, passive.stats)
+
+		-- One in a socket of another weapon set does not reach it, nor a passive that always counts.
+		local own = { "10% more Maximum Lightning Damage" }
+		local apart = support.replace(in_set, '<WeaponSet1 nodes="', '<WeaponSet1 nodes="61419,')
+		assert.are.same(own, passive_of(show({ build_file(apart) }), "Pure Power").stats)
+		local other = support.replace(build, '<WeaponSet2 nodes="', '<WeaponSet2 nodes="61419,')
+		assert.are.same(own, passive_of(show({ build_file(other) }), "Pure Power").stats)
+	end)
+
+	it("raises each number of a jewel's line once, also when two are the same", function()
+		local output = show({ build_file(with_jewel("61419", time_lost(
+			"Notable Passive Skills in Radius also grant Adds 10 to 12 Fire Damage to Attacks\n"
+			.. "Notable Passive Skills in Radius also grant Adds 10 to 10 Cold Damage to Attacks\n"
+			.. "20% increased Effect of Notable Passive Skills in Radius"))) })
+		assert.are.same({ "12% more Maximum Lightning Damage", "Adds 12 to 14 Fire Damage to Attacks",
+			"Adds 12 to 12 Cold Damage to Attacks" }, passive_of(output, "Pure Power").stats)
 	end)
 
 	it("prints the keystone that a timeless jewel puts in the place of another", function()

@@ -371,12 +371,6 @@ local function gem_groups(build)
 	return groups
 end
 
--- Whether the slot is of a weapon set that the build has but that is not the active one.
-local function is_in_other_set(items_tab, slot)
-	return slot.weaponSet ~= nil and slot.weaponSet ~= items_tab.activeItemSet.weaponSet
-		and slot.weaponSet <= items_tab:GetWeaponSetCount() and not slot.inactive
-end
-
 local function run(build, slot_name, mod_files)
 	local context = {
 		data = mod_files,
@@ -386,12 +380,15 @@ local function run(build, slot_name, mod_files)
 		end),
 	}
 	local items_tab = build.itemsTab
+	local function is_in_other_set(slot)
+		return items.is_in_other_set(items_tab, slot, items_tab.activeItemSet.weaponSet)
+	end
 	local function is_selectable(slot)
-		return slot.shown() or is_in_other_set(items_tab, slot)
+		return slot.shown() or is_in_other_set(slot)
 	end
 	local function entry_of(slot, item)
 		local entry = item_entry(item, slot.slotName, context)
-		entry.inactive = is_in_other_set(items_tab, slot) or nil
+		entry.inactive = is_in_other_set(slot) or nil
 		return entry
 	end
 	local found = {}

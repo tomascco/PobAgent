@@ -4,6 +4,7 @@
 -- luacheck: globals new modLib
 local stringx = require("pl.stringx")
 local tablex = require("pl.tablex")
+local items = require("items")
 
 local passives = {}
 
@@ -30,26 +31,30 @@ local function number_of(mod)
 	return type(value) == "number" and math.abs(value) or nil
 end
 
+-- Whether the number between the two positions of the text is that of the mod at the index. The same
+-- number may be there for something else, as in "1% increased Damage per 1% Chance to Block", so PoB
+-- reads the text with another one in its place, to see whether the mod changes.
+local function is_number_of(mods, index, text, first, last)
+	local number = number_of(mods[index])
+	local other = modLib.parseMod(text:sub(1, first - 1) .. number + 1 .. text:sub(last + 1)) or {}
+	return not other[index] or number_of(other[index]) ~= number
+end
+
 -- The text with the numbers of its mods scaled, as PoB scales the mods themselves. A number that
 -- the text has in another form, such as per minute, stays as it is.
 local function scaled_text(text, mods, scale)
-	local done = {}
-	for _, mod in ipairs(mods) do
-		local scaled = new("ModList"):ModList()
-		scaled:ScaleAddMod(mod, scale)
-		local before, after = number_of(mod), number_of(scaled[1])
-		if before and after and before ~= after and not done[before] then
-			done[before] = true
-			local replaced = false
-			text = text:gsub("%d+%.?%d*", function(digits)
-				if not replaced and tonumber(digits) == before then
-					replaced = true
-					return tostring(after)
-				end
-			end)
+	local scaled = new("ModList"):ModList()
+	scaled:ScaleAddList(mods, scale)
+	-- PoB reads in one line what the tree breaks in two.
+	local line = text:gsub("\n", " ")
+	return (text:gsub("()(%d+%.?%d*)()", function(first, digits, next_position)
+		for index, mod in ipairs(mods) do
+			if number_of(mod) == tonumber(digits) and number_of(scaled[index]) ~= number_of(mod)
+				and is_number_of(mods, index, line, first, next_position - 1) then
+				return tostring(number_of(scaled[index]))
+			end
 		end
-	end
-	return text
+	end))
 end
 
 -- The passive's own lines. PoB parses together the lines of one stat that the tree breaks in two.
@@ -80,19 +85,13 @@ local function own_lines(node, scale)
 	return lines
 end
 
--- Whether the mod that a jewel gives to the passive counts whenever the passive does. In a passive
--- of one weapon set, PoB gives all the mods the condition of that set.
-local function counts_with(node, mod, weapon_set)
-	if weapon_set_of(node) then
-		return true
-	end
-	for _, tag in ipairs(mod) do
-		local set = tag.type == "Condition" and type(tag.var) == "string" and tag.var:match("^WeaponSet(%d)")
-		if set and tonumber(set) ~= weapon_set then
-			return false
-		end
-	end
-	return true
+-- Whether the mod that a jewel gives to a passive counts with the weapon set: not when the socket of
+-- the jewel is allocated in another one. The mod itself does not tell it, since in a passive of one
+-- set PoB gives all the mods the condition of that set.
+local function counts_with(build, mod, weapon_set)
+	local socket = build.spec.nodes[tonumber(mod.source:match("^Tree:(%d+)"))]
+	local set = socket and weapon_set_of(socket)
+	return not set or set == weapon_set
 end
 
 -- How much of itself the passive gives, with the increase in percent that jewels give it. PoB
@@ -102,12 +101,12 @@ local function scale_of(node, effect)
 	return is_scaled and effect > 0 and 1 + effect / 100 or 1
 end
 
--- The text of the passive as it counts in the build: its lines and those that the jewels around
--- it add, with the numbers that a jewel raises.
-local function stats_of(node, weapon_set)
+-- The text of the passive as it counts with the weapon set: its lines and those that the jewels
+-- around it add, with the numbers that a jewel raises.
+local function stats_of(build, node, weapon_set)
 	local added, seen, effect = {}, {}, 0
 	for _, mod in ipairs(node.finalModList or {}) do
-		if mod.parsedLine and counts_with(node, mod, weapon_set) then
+		if mod.parsedLine and counts_with(build, mod, weapon_set) then
 			-- Each stat of a jewel's line is one mod, all with the same line and source.
 			local key = tostring(mod.source) .. "\n" .. mod.parsedLine
 			if mod.name == "JewelNotablePassiveSkillEffect" then
@@ -168,12 +167,11 @@ local function grants_of(build, env)
 		-- PoB calculates with the weapons of one set, so those of the others are read from the items.
 		for _, slot in ipairs(items_tab.orderedSlots) do
 			local item = items_tab.items[slot.selItemId]
-			local set = slot.weaponSet
-			if item and set and set ~= env.weaponSet and set <= items_tab:GetWeaponSetCount() then
+			if item and items.is_in_other_set(items_tab, slot, env.weaponSet) then
 				for _, mod in ipairs(item.modList or item.slotModList[slot.slotNum]) do
 					-- One with a tag has a condition, which only the calculation knows whether it is met.
 					if mod.name == name and not mod[1] then
-						add(name, mod.value, mod.source, set)
+						add(name, mod.value, mod.source, slot.weaponSet)
 					end
 				end
 			end
@@ -182,37 +180,53 @@ local function grants_of(build, env)
 	return tablex.insertvalues(always, in_set)
 end
 
--- The notables and keystones that count in the build, by name, each with `name`, `type`, `stats`
--- and, when it has one, the `ascendancy`, the `source` and the `weaponSet`.
-function passives.of(build)
-	local env = build.calcsTab.mainEnv
-	local found, by_name, in_tree = {}, {}, {}
+-- The passives of the tree and the grants, each once for each weapon set that it counts in, or once
+-- when it always counts: with its `node`, the `source` when an item grants it, and the `set`.
+local function counted(build, env)
+	local by_passive = {}
 	local function add(node, source, set)
-		local entry = {
-			name = node.dn,
-			type = type_of(node),
-			stats = stats_of(node, env.weaponSet),
-			ascendancy = node.ascendancyName,
-			source = source,
-			weaponSet = set,
-		}
-		found[#found + 1] = entry
-		by_name[node.dn] = by_name[node.dn] or entry
+		-- Two passives may have the same name, and a jewel may put another in the place of one.
+		local key = node.id .. " " .. node.dn
+		local sets = by_passive[key] or {}
+		local same = sets[set or "always"]
+		if same then
+			same.source = same.source or source
+		elseif not set then
+			-- It counts also in the sets that it was in.
+			by_passive[key] = { always = { node = node, source = source } }
+		elseif not sets.always then
+			sets[set] = { node = node, source = source, set = set }
+			by_passive[key] = sets
+		end
 	end
 	for id, node in pairs(env.allocNodes) do
 		if type_of(node) and build.spec.allocNodes[id] then
 			add(node, nil, weapon_set_of(node))
-			in_tree[node.dn] = true
 		end
 	end
 	for _, grant in ipairs(grants_of(build, env)) do
-		local node, entry = grant.node, by_name[grant.node.dn]
-		if entry and (in_tree[node.dn] or not entry.weaponSet or entry.weaponSet == grant.set) then
-			entry.source = entry.source or grant.source
-		elseif type_of(node) then
-			add(node, grant.source, grant.set)
+		if type_of(grant.node) then
+			add(grant.node, grant.source, grant.set)
 		end
 	end
+	return tablex.reduce(tablex.insertvalues, tablex.imap(tablex.values, tablex.values(by_passive)), {})
+end
+
+-- The notables and keystones that count in the build, by name, each with `name`, `type`, `stats`
+-- and, when it has one, the `ascendancy`, the `source` and the `weaponSet`.
+function passives.of(build)
+	local env = build.calcsTab.mainEnv
+	local found = tablex.imap(function(passive)
+		local node = passive.node
+		return {
+			name = node.dn,
+			type = type_of(node),
+			stats = stats_of(build, node, passive.set or env.weaponSet),
+			ascendancy = node.ascendancyName,
+			source = passive.source,
+			weaponSet = passive.set,
+		}
+	end, counted(build, env))
 	table.sort(found, function(left, right)
 		if left.name ~= right.name then
 			return left.name < right.name
