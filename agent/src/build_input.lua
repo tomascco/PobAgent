@@ -62,7 +62,7 @@ function build_input.load(argument)
 		path = source,
 		-- Where a portable PoB has its manifest when the build is in its builds folder. For a
 		-- build somewhere else there may be no such file.
-		manifest = path.dirname(path.dirname(source)) .. "/manifest.xml",
+		manifest = path.join(path.dirname(path.dirname(source)), "manifest.xml"),
 	}
 end
 
