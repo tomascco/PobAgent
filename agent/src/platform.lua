@@ -8,9 +8,10 @@ local function env(name)
 	return value ~= "" and value or nil
 end
 
--- The user's home folder, or nil.
+-- The user's home folder, or nil. On Windows HOME may come from another tool and be a
+-- folder that other users can read, which would not do for the token.
 function platform.home()
-	return env("HOME") or (platform.windows and env("USERPROFILE")) or nil
+	return platform.windows and env("USERPROFILE") or env("HOME")
 end
 
 -- The folder of an installed PoB, used on Windows when there is no pob/ submodule.

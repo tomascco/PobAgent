@@ -30,7 +30,10 @@ ffi.cdef([[
 		uint32_t disposition, uint32_t flags, void *template);
 	int CloseHandle(void *handle);
 	int MoveFileExA(const char *from, const char *to, uint32_t flags);
-	uint32_t GetLongPathNameA(const char *short_path, char *long_path, uint32_t size);
+	uint32_t GetFullPathNameA(const char *path, uint32_t size, char *full_path, char **name);
+	uint32_t GetFinalPathNameByHandleA(void *handle, char *path, uint32_t size, uint32_t flags);
+	int setsockopt(uintptr_t socket, int level, int option, const void *value, int size);
+	void Sleep(uint32_t milliseconds);
 	void *ShellExecuteA(void *window, const char *operation, const char *file,
 		const char *parameters, const char *directory, int show);
 	long BCryptGenRandom(void *algorithm, uint8_t *buffer, uint32_t size, uint32_t flags);
@@ -175,20 +178,60 @@ function winapi.lock(path)
 	end }
 end
 
--- Puts one file in the place of another in one step.
+-- Puts one file in the place of another in one step. Another program, such as an antivirus,
+-- may have the old one open for a moment, and Windows then refuses: it tries for 2 s.
 function winapi.replace(from, to)
-	-- MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH.
-	return succeeded(kernel32.MoveFileExA(from, to, 0x1 + 0x8))
+	local err, code
+	for _ = 1, 40 do
+		-- MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH.
+		if kernel32.MoveFileExA(from, to, 0x1 + 0x8) ~= 0 then
+			return true
+		end
+		err, code = last_error()
+		if code ~= 5 and code ~= 32 then
+			break
+		end
+		kernel32.Sleep(50)
+	end
+	return nil, err
 end
 
--- The long form of a path with 8.3 names, or the path as it is when there is no such file.
-function winapi.long_path(path)
+-- The path as the system reads it: absolute, without `.` and `..`, nor dots and blanks at
+-- the end. It does not look at the disk.
+function winapi.full_path(path)
 	local buffer = ffi.new("char[32768]")
-	local length = kernel32.GetLongPathNameA(path, buffer, 32768)
+	local length = kernel32.GetFullPathNameA(path, 32768, buffer, nil)
 	if length == 0 or length >= 32768 then
 		return path
 	end
 	return ffi.string(buffer, length)
+end
+
+-- The path of the file that a path opens, without its drive: with long names and with links
+-- followed. Nil when it opens none.
+function winapi.final_path(path)
+	-- No access, only the attributes; all the sharing; OPEN_EXISTING;
+	-- FILE_FLAG_BACKUP_SEMANTICS, for folders.
+	local handle = kernel32.CreateFileA(path, 0, 0x7, nil, 3, 0x02000000, nil)
+	if handle == invalid_handle then
+		return nil
+	end
+	local buffer = ffi.new("char[32768]")
+	-- VOLUME_NAME_NONE, which also works for a volume without a letter.
+	local length = kernel32.GetFinalPathNameByHandleA(handle, buffer, 32768, 0x4)
+	kernel32.CloseHandle(handle)
+	if length == 0 or length >= 32768 then
+		return nil
+	end
+	return ffi.string(buffer, length)
+end
+
+-- Keeps other programs from listening on the port of a socket, given by its handle, before
+-- it is bound. Without this, one that sets SO_REUSEADDR may take the port.
+function winapi.take_port_alone(handle)
+	local on = ffi.new("int[1]", 1)
+	-- SOL_SOCKET and SO_EXCLUSIVEADDRUSE.
+	return ffi.load("ws2_32").setsockopt(handle, 0xffff, -5, on, ffi.sizeof(on)) == 0
 end
 
 -- Opens an address in the user's browser. No shell reads the address.

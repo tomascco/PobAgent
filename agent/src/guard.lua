@@ -7,18 +7,29 @@ local real_open = io.open
 
 local windows = package.config:sub(1, 1) == "\\"
 
--- The name of the file that a path opens. Windows opens the same file under other names:
--- with dots or blanks at the end, with a stream after a colon, or with its short 8.3 name.
-local function file_name(path)
-	if not windows then
-		return path:match("[^/\\]*$")
-	end
-	local name = require("winapi").long_path(path):match("[^/\\]*$")
-	return (name:gsub("^%a:", ""):gsub(":.*$", ""):gsub("[%. ]+$", ""))
+-- The last name of a path, without the stream that may follow it on Windows, nor the dots
+-- and blanks that Windows leaves out at the end.
+local function windows_name(path)
+	return (path:match("[^/\\]*$"):gsub("^%a:", ""):gsub(":.*$", ""):gsub("[%. ]+$", ""))
 end
 
+local function is_settings_name(name)
+	return name:lower() == "settings.xml"
+end
+
+-- Whether the path opens PoB's settings. Windows opens the same file under many names, such
+-- as `Settings.xml/.` or a link, so there the system also tells which file it is. The name
+-- as written counts too: the file may not be there yet.
 local function is_settings(path)
-	return type(path) == "string" and file_name(path):lower() == "settings.xml"
+	if type(path) ~= "string" then
+		return false
+	elseif not windows then
+		return is_settings_name(path:match("[^/\\]*$"))
+	end
+	local winapi = require("winapi")
+	local opened = winapi.final_path(path)
+	return is_settings_name(windows_name(winapi.full_path(path)))
+		or opened ~= nil and is_settings_name(windows_name(opened))
 end
 
 local function refuse_settings(path)

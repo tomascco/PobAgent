@@ -27,6 +27,9 @@ return function(user_agent, url, params)
 		timeout = 60,
 		followlocation = false,
 		protocols = curl.PROTO_HTTPS,
+		-- The default, said here because the token depends on it.
+		ssl_verifypeer = true,
+		ssl_verifyhost = 2,
 		headerfunction = collect,
 		writefunction = collect,
 	}
