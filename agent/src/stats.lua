@@ -1,7 +1,6 @@
 -- Turns a loaded PoB build into plain data. The set of stats comes from PoB's
 -- own code for saving a build, not from a list kept here.
 local tablex = require("pl.tablex")
-local loader = require("loader")
 
 local stats = {}
 
@@ -112,11 +111,11 @@ function stats.from_build(build, name)
 	return data
 end
 
--- Adds the version of the PoB that the tool runs to what from_build() returned, with that of the
--- owner's `portable`, if known, and a warning when both are known and differ.
+-- Adds to what from_build() returned the versions of the PoB that the tool runs and of the owner's
+-- `portable`, each nil when not known, and a warning when both are known and differ.
 function stats.add_versions(data, tool, portable)
-	data.pobVersion = { tool = tool, portable = portable }
-	if portable and tool ~= loader.unknown_version and portable ~= tool then
+	data.pobVersion = { tool = tool or "?", portable = portable }
+	if tool and portable and tool ~= portable then
 		data.warnings = {
 			"this tool runs PoB " .. tool .. " and the owner's PoB is " .. portable
 				.. ", so these numbers may not be those of PoB's window",

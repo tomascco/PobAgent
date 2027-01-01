@@ -207,14 +207,7 @@ describe("pob-agent login", function()
 
 	it("identifies itself as the PoB version of the submodule", function()
 		local box = sandbox({ token_answer(access_token, refresh_token) })
-		local root = support.temp_dir(on_cleanup)
-		box.exe = support.fake_root(root)
-		support.mkdir(root .. "/pob")
-		for _, name in ipairs({ "src", "runtime" }) do
-			support.shell("ln", "-s", support.root .. "/pob/" .. name, root .. "/pob/" .. name)
-		end
-		support.write(root .. "/pob/manifest.xml",
-			'<?xml version="1.0"?>\n<PoBVersion>\n\t<Version number="0.28.1" />\n</PoBVersion>\n')
+		box.exe = support.tool_with_version("0.28.1")
 
 		assert.are.equal(0, login(box).code)
 		assert.are.equal("Path of Building/0.28.1", box.curl.requests()[1].options["user-agent"])

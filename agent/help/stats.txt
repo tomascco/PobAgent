@@ -11,11 +11,12 @@ OPTIONS
 OUTPUT
   {"build", "pobVersion", "warnings", "stats", "minionStats", "fullDpsSkills", "check"}
   pobVersion      {"tool", "portable"}: the version of the PoB that this tool runs ("?" when not
-                  known) and that of the owner's PoB. The second comes from the manifest.xml beside
-                  the folder of the build file, and is absent when that does not tell it, as for a
-                  copy of a build somewhere else. Nothing is compared then.
-  warnings        only when the two versions differ: the numbers may not be those of PoB's window.
-                  Tell the owner, with both versions. It does not change the exit code.
+                  known) and that of the owner's portable PoB. The second comes from the manifest.xml
+                  beside the folder of the build file. It is absent when there is none, as for a
+                  copy of a build, one in a subfolder of Builds or an installed PoB on Windows.
+  warnings        only when both versions are known and differ: the numbers may not be those of
+                  PoB's window. Tell the owner, with both versions. It does not change the exit
+                  code. No warning with a version missing does not mean that they are the same.
   stats           every player stat, by PoB's name. The usual ones:
                     damage       FullDPS or, when it is 0, CombinedDPS: that of the main skill
                     pools        Life, EnergyShield, Mana, Spirit, Ward (Runic Ward)

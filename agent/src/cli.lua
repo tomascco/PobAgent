@@ -175,9 +175,9 @@ local function run_mods(args, root)
 	return 0
 end
 
--- What sends the requests, under PoB's name and version.
+-- What sends the requests, under PoB's name and version, which is "?" in PoB too when not known.
 local function downloader(root)
-	return http.downloader("Path of Building/" .. loader.version(root))
+	return http.downloader("Path of Building/" .. (loader.version(root) or "?"))
 end
 
 -- Boots PoB for the build named on the command line. Returns PoB's handle (`pob`),
@@ -226,7 +226,7 @@ local function run_stats(args, root)
 	if not ok then
 		return fail("stats_failed", "could not read the build's stats: " .. tostring(data), 1)
 	end
-	stats.add_versions(data, loader.version(root), loader.manifest_version(root, input.manifest))
+	stats.add_versions(data, loader.version(root), loader.version(root, input.manifest))
 
 	local status = 0
 	if args.check then

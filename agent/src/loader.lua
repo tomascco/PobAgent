@@ -2,8 +2,8 @@
 -- headless: the working directory it needs, its `#@` first line, its log, its
 -- start-up prompt, the compression its stubs lack, a cache that goes wrong between
 -- calculations and what it does only when it draws. Everything else talks to the
--- handle returned by boot(), or takes what it needs from data(), library(), version()
--- and manifest_version() when PoB does not have to run.
+-- handle returned by boot(), or takes what it needs from data(), library() and
+-- version() when PoB does not have to run.
 -- luacheck: globals Deflate main launch build loadBuildFromXML runCallback PLoadModule GlobalCache
 -- luacheck: globals data itemLib new
 -- luacheck: push ignore 121 122
@@ -171,10 +171,10 @@ function loader.library(root, name)
 	return library
 end
 
--- The version that the manifest.xml of a PoB tells, read as Launch.lua does. Nil when the file
--- cannot be read or has none.
-function loader.manifest_version(root, path)
-	local text = file.read(path)
+-- The version in the manifest.xml of a PoB, by default the one that the tool runs. Nil when the
+-- file cannot be read or has none.
+function loader.version(root, manifest_path)
+	local text = file.read(manifest_path or platform.pob_layout(root).manifest)
 	local xml = text and loader.library(root, "xml")
 	local manifest = xml and xml.ParseXML(text)
 	local top = manifest and manifest[1]
@@ -183,18 +183,11 @@ function loader.manifest_version(root, path)
 	end
 	for _, node in ipairs(top) do
 		if node.elem == "Version" then
-			return node.attrib.number ~= "" and node.attrib.number or nil
+			local number = node.attrib.number
+			return number and number:find("%S") and number or nil
 		end
 	end
 	return nil
-end
-
--- What Launch.lua has as the version when the manifest does not tell it.
-loader.unknown_version = "?"
-
--- The version of the PoB that the tool runs.
-function loader.version(root)
-	return loader.manifest_version(root, platform.pob_layout(root).manifest) or loader.unknown_version
 end
 
 -- Makes PoB read the radius jewels again in each calculation. It keeps their mods from one to

@@ -1,23 +1,6 @@
 local support = require("support")
 
-local function manifest(version)
-	return '<?xml version="1.0" encoding="UTF-8"?>\n<PoBVersion>\n\t<Version number="' .. version
-		.. '" platform="win32" branch="master"/>\n\t<File name="Version" part="default"/>\n</PoBVersion>\n'
-end
-
--- A copy of the tool whose PoB has the version, or no manifest.xml without one.
-local function tool_with(version)
-	local root = support.temp_dir(support.on_cleanup)
-	local exe = support.fake_root(root)
-	support.mkdir(root .. "/pob")
-	for _, name in ipairs({ "src", "runtime" }) do
-		support.shell("ln", "-s", support.root .. "/pob/" .. name, root .. "/pob/" .. name)
-	end
-	if version then
-		support.write(root .. "/pob/manifest.xml", manifest(version))
-	end
-	return exe
-end
+local manifest, tool_with = support.manifest, support.tool_with_version
 
 -- The folder of a portable with the build "mine", and the text in its manifest.xml, if any.
 local function portable_with(text)
@@ -87,6 +70,7 @@ describe("the version of PoB in pob-agent stats", function()
 			"<PoBVersion>text</PoBVersion>",
 			'<PoBVersion><Version branch="master"/></PoBVersion>',
 			manifest(""),
+			manifest(" "),
 			'<Other><Version number="0.29.0"/></Other>',
 		}) do
 			assert_no_portable(portable_with(text), text)
