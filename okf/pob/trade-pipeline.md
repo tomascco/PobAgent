@@ -206,8 +206,9 @@ mercados entre essas moedas em três ligas.
   `trade`, o `ProcessMod` do PoB calcula as faixas de valor, e o peso de um mod que o
   PoB já listava não muda. Só que a query leva uns 32 mods, e os acrescentados podem
   tirar dela os que menos contribuem.
-- Os mods que só vêm de essência entram no `mods`, que lê o `Essence.lua`. A ferramenta não os acrescenta
-  ao `trade` nem aos ganhos do `weights`.
+- **Mods que só vêm de essência**: o PoB só pesa os das essências Perfect, e a ferramenta não acrescenta os
+  outros ao `trade`, como o critical damage da Essence of Hysteria em luvas. Nos ganhos do `weights` não
+  entra nenhum. O `mods` lê o `Essence.lua` e diz todos.
 
 # Tiers e origem de um mod
 

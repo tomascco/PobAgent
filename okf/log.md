@@ -1,5 +1,9 @@
 # 2027-01-01
 
+- Os mesmos três pedidos da avaliação do [help](design/cli-first.md#help), em sessões novas: os comandos que
+  leem os dados do PoB caíram de 8 para 1, com o mesmo número de chamadas. Do que sobrou saíram três ajustes:
+  o `show` diz a skill principal, o `simulate` aceita lista vazia de mods, e o help do `trade` diz quais mods
+  de essência entram nos pesos.
 - Revisão das notas da esteira em todos os tickets, atrás do que não tinha chegado ao bundle:
   - O [link de um anúncio](pob/trade-pipeline.md#link-de-um-anúncio) é um só para toda busca, sem os
     pesos, desde 2026-12-30. O bundle ainda descrevia o link pelo peso, e o `WINDOWS.md`, o defeito dele.
