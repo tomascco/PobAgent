@@ -171,18 +171,23 @@ function loader.library(root, name)
 	return library
 end
 
--- PoB's version, read from the same file and with the same result as Launch.lua, which
--- has "?" when the file is not there.
-function loader.version(root)
-	local text = file.read(platform.pob_layout(root).manifest)
+-- The version in the manifest.xml of a PoB, by default the one that the tool runs. Nil when the
+-- file cannot be read or has none.
+function loader.version(root, manifest_path)
+	local text = file.read(manifest_path or platform.pob_layout(root).manifest)
 	local xml = text and loader.library(root, "xml")
 	local manifest = xml and xml.ParseXML(text)
-	for _, node in ipairs(manifest and manifest[1] or {}) do
+	local top = manifest and manifest[1]
+	if type(top) ~= "table" or top.elem ~= "PoBVersion" then
+		return nil
+	end
+	for _, node in ipairs(top) do
 		if node.elem == "Version" then
-			return node.attrib.number
+			local number = node.attrib.number
+			return number and number:find("%S") and number or nil
 		end
 	end
-	return "?"
+	return nil
 end
 
 -- Makes PoB read the radius jewels again in each calculation. It keeps their mods from one to

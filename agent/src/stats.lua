@@ -111,6 +111,18 @@ function stats.from_build(build, name)
 	return data
 end
 
+-- Adds to what from_build() returned the versions of the PoB that the tool runs and of the owner's
+-- `portable`, each nil when not known, and a warning when both are known and differ.
+function stats.add_versions(data, tool, portable)
+	data.pobVersion = { tool = tool or "?", portable = portable }
+	if tool and portable and tool ~= portable then
+		data.warnings = {
+			"this tool runs PoB " .. tool .. " and the owner's PoB is " .. portable
+				.. ", so these numbers may not be those of PoB's window",
+		}
+	end
+end
+
 -- The stats the GUI saved in the build file, read from the Build element that
 -- build input already found. `count` is every saved entry, of all three kinds;
 -- it only tells an unsaved build apart from a saved one.

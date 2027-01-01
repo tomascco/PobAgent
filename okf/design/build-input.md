@@ -27,4 +27,13 @@ XML antes de carregar: raiz `PathOfBuilding2` com um elemento `Build` dentro. O 
 é o do próprio PoB, por isso a validação vem depois do boot.
 
 Se o portable e o submodule `pob/` estiverem em versões diferentes, os números podem
-não bater com a GUI ([layout do repositório](repository-layout.md)).
+não bater com a GUI ([layout do repositório](repository-layout.md)). O `stats` mostra as duas em
+`pobVersion` e avisa em `warnings` quando diferem:
+
+- A do portable vem do `manifest.xml` da pasta que contém a pasta do build. É o único arquivo de lá
+  que a ferramenta abre além do build: o `Settings.xml`, ao lado, guarda o token.
+- Sem esse arquivo, ou sem versão nele, não há aviso nem erro. É o caso de uma cópia do build, de um
+  build numa subpasta de `Builds/` e do PoB instalado no Windows, que guarda os builds em Documents.
+- Também não há aviso quando a versão da própria ferramenta não é conhecida (`?`): nada diz que as
+  duas diferem.
+- O aviso não muda o código de saída nem o `--check`, que compara os mesmos stats.

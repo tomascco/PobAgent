@@ -17,7 +17,7 @@ resource: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2
   `60e8e7c4b`). Em geral é a tag da versão, mas nem toda versão ganha uma: a 0.28.1 é
   só o commit "Release 0.28.1" na `master` do upstream, de onde o portable se atualiza. Cálculo igual ao da GUI depende de ser o mesmo código. Atualizar o
   PoB é um commit explícito que move o submodule, feito quando o portable for
-  atualizado.
+  atualizado. O sinal é o aviso de versão do `stats` ([entrada do build](build-input.md#cuidado)).
 - O código do projeto fica em `agent/`. **Nenhum arquivo de `pob/` é editado**: o
   que falta para rodar headless é resolvido no nosso loader
   ([runtime](headless-runtime.md)). Se um patch no PoB virar inevitável, ele vai

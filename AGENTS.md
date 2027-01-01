@@ -75,7 +75,8 @@ uma recomendação de compra.
 ### Passo a passo
 
 1. **Ponto de partida.** `./pob-agent stats curses`: guarde DPS, Life, TotalEHP, os cinco
-   `*MaximumHitTaken` e as resistências com os `*OverCap`. Se for buscar, veja também
+   `*MaximumHitTaken` e as resistências com os `*OverCap`. Se vier `warnings`, conte a ele antes do
+   resto: o PoB dele é de outra versão, e os números podem não bater. Se for buscar, veja também
    `./pob-agent login --status`; com `none`, peça que ele rode `! ./pob-agent login`.
 2. **Traduza o pedido** para um JSON por slot e confira com `--query-only`.
 3. **Avise o tamanho** antes de rodar, se passar de uns 3 slots ([Busca grande](#busca-grande)).

@@ -60,6 +60,9 @@ function build_input.load(argument)
 		xml = text:gsub("^\239\187\191", ""),
 		name = is_path and path.basename(argument):gsub("%.xml$", "") or argument,
 		path = source,
+		-- Where a portable PoB has its manifest when the build is in its builds folder. For a
+		-- build somewhere else there may be no such file.
+		manifest = path.join(path.dirname(path.dirname(source)), "manifest.xml"),
 	}
 end
 

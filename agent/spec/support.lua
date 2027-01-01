@@ -195,6 +195,27 @@ function support.fake_root(folder)
 	return exe
 end
 
+-- The text of the manifest.xml of a PoB with the version.
+function support.manifest(version)
+	return '<?xml version="1.0" encoding="UTF-8"?>\n<PoBVersion>\n\t<Version number="' .. version
+		.. '" platform="win32" branch="master"/>\n\t<File name="Version" part="default"/>\n</PoBVersion>\n'
+end
+
+-- The executable on a PoB with the version, or with no manifest.xml when it is nil. A spec that
+-- uses it needs `after_each(support.clean_up)`.
+function support.tool_with_version(version)
+	local root = support.temp_dir(support.on_cleanup)
+	local exe = support.fake_root(root)
+	support.mkdir(root .. "/pob")
+	for _, name in ipairs({ "src", "runtime" }) do
+		support.shell("ln", "-s", support.root .. "/pob/" .. name, root .. "/pob/" .. name)
+	end
+	if version then
+		support.write(root .. "/pob/manifest.xml", support.manifest(version))
+	end
+	return exe
+end
+
 -- The executable on a copy of PoB with one file of its `src` changed by `patch`. A spec
 -- that uses it needs `after_each(support.clean_up)`.
 function support.patched_pob(name, patch)
