@@ -73,6 +73,21 @@ describe("pob-agent simulate", function()
 		assert.is_nil(outputs[1].warnings)
 	end)
 
+	it("takes an empty list of mods as no change of them", function()
+		local outputs = simulate_all({
+			{ { { slot = "Amulet", empty = true, addMods = {} } } },
+			{ { { slot = "Amulet", empty = true } } },
+			-- The game does not let it be changed, which a warning says of any change.
+			{ { { slot = "Ring 1", item = ring .. "\nCorrupted", addMods = {}, removeMods = {} } } },
+			{ { { slot = "Ring 1", item = ring .. "\nCorrupted" } } },
+			{ { { slot = "Ring 1", addMods = { "+10% to Chaos Resistance" }, removeMods = {} } } },
+			{ { { slot = "Ring 1", addMods = { "+10% to Chaos Resistance" } } } },
+		})
+		for index = 1, #outputs, 2 do
+			assert.are.same(outputs[index + 1], outputs[index])
+		end
+	end)
+
 	it("changes the runes, the quality and the anoints of the item in the slot", function()
 		local storm = "Rune: Greater Storm Rune\n"
 		-- The gloves have one socket and quality 8; their base takes three sockets.
@@ -642,7 +657,9 @@ describe("the request of pob-agent simulate", function()
 			{ { slot = "Ring 1", item = ring, listing = { result = "x", position = 1 } }, "both 'item' and 'listing'" },
 			{ { slot = "Ring 1", listing = { result = "x", position = 0 } }, "'changes[1].listing.position'" },
 			{ { slot = "Helmet", quality = 1.5 }, "'changes[1].quality'" },
-			{ { slot = "Helmet", addMods = {} }, "'changes[1].addMods'" },
+			{ { slot = "Helmet", addMods = {} }, "'changes[1]' changes nothing" },
+			{ { slot = "Helmet", removeMods = {} }, "'changes[1]' changes nothing" },
+			{ { slot = "Helmet", addMods = {}, removeMods = {} }, "'changes[1]' changes nothing" },
 			{ { slot = "Helmet", removeMods = { "" } }, "'changes[1].removeMods[0]'" },
 			{ { gem = "Elemental Weakness" }, "'changes[1]' changes nothing" },
 			{ { gem = "Elemental Weakness", ["in"] = "Despair" }, "'changes[1]' changes nothing" },

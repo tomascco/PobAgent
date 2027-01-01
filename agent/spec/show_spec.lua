@@ -61,7 +61,7 @@ end
 describe("pob-agent show", function()
 	it("prints every shown slot with an item, and leaves out the empty ones", function()
 		local output = show({ support.fixture })
-		assert.are.same({ name = "gui-build" }, output.build)
+		assert.are.same({ name = "gui-build", mainSkill = "Dark Consequences" }, output.build)
 		assert.are.same({
 			"Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1",
 			"Ring 2", "Belt", "Charm 1", "Charm 2", "Flask 1", "Flask 2",
@@ -521,6 +521,8 @@ describe("pob-agent show", function()
 	it("prints the gem groups in PoB's order, with descriptions, supports and grants", function()
 		local output = show({ support.fixture })
 		assert.are.equal(9, #output.gemGroups)
+		-- A skill that a support of the group triggers, and not one of its gems.
+		assert.are.same({ name = "gui-build", mainSkill = "Dark Consequences" }, output.build)
 		for index, group in ipairs(output.gemGroups) do
 			assert.is_true(group.enabled, "group " .. index)
 			if index == 4 then

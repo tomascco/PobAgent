@@ -20,8 +20,8 @@ local item_fields = {
 	runes = names,
 	quality = whole(0, 100),
 	anoints = names,
-	addMods = non_empty(names, "mod"),
-	removeMods = non_empty(names, "text"),
+	addMods = names,
+	removeMods = names,
 }
 
 local gem_fields = {
@@ -34,6 +34,12 @@ local gem_fields = {
 
 local item_change = checks.fields_of(item_fields, { "slot" })
 local gem_change = checks.fields_of(gem_fields, { "gem" }, " for a gem change")
+
+-- Whether the change has the field with an empty list of mods, which asks for nothing. An empty list
+-- of runes or anoints does: it takes them out.
+local function is_idle(change, field)
+	return (field == "addMods" or field == "removeMods") and #change[field] == 0
+end
 
 -- The change with its fields, which have to go together.
 local function check_change(value, name)
@@ -56,11 +62,13 @@ local function check_change(value, name)
 		return message
 	end
 	local count = 0
-	for _ in pairs(value) do
-		count = count + 1
+	for field in pairs(value) do
+		if not is_idle(value, field) then
+			count = count + 1
+		end
 	end
 	if count == 1 then
-		return "'" .. name .. "' changes nothing: it has only 'slot'"
+		return "'" .. name .. "' changes nothing: it has only 'slot' or empty lists of mods"
 	elseif value.empty and count > 2 then
 		return "'" .. name .. ".empty' goes only with 'slot'"
 	elseif value.item and value.listing then
@@ -78,6 +86,11 @@ function simulate_request.load(source)
 		return nil, request_err
 	end
 	for position, entry in ipairs(request.changes) do
+		for _, field in ipairs({ "addMods", "removeMods" }) do
+			if entry[field] and is_idle(entry, field) then
+				entry[field] = nil
+			end
+		end
 		if entry.listing then
 			local listing, listing_err = saved_result.to_equip(entry.listing.result, entry.listing.position)
 			if not listing then

@@ -23,6 +23,7 @@ REQUEST
   What to edit, in the equipped item or in the new one:
   removeMods   list of texts. Each must be part of exactly one line of the item.
   addMods      list of mods as the game writes them, with the value: "+10% to Chaos Resistance"
+               An empty list, here or in removeMods, is the same as leaving the field out.
   quality      0 to 100
   anoints      list of passive names: all the anoints that the item ends with. [] takes them out.
   runes        list of rune names: all the runes that the item ends with. [] takes them out. Missing

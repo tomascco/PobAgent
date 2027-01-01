@@ -103,7 +103,9 @@ OUTPUT
     prices, gainPer the price in exalted, chaos and divine, and gainPercent for each orb
                     of them. The ratio between two `prices` is the exchange rate of the day.
   With --query-only: {"build", "slot", "query", "mods", "statWeights", "fullDpsSource"}. `mods` are
-  the ones weighed, with the contribution of each.
+  the ones weighed, with the contribution of each. Of the mods that only come from an essence, PoB
+  weighs just those of the Perfect ones, and none on an empty weapon slot. requiredMods
+  takes any of them, and each listing is judged with all of its mods.
 
 ADJUSTED
   A listing is judged as it would be after the purchase, unless it is corrupted, mirrored or
