@@ -1,5 +1,7 @@
 # 2027-01-01
 
+- `pob-agent stats` diz a versão do PoB que a ferramenta roda e a do portable do dono, e avisa quando
+  diferem ([entrada do build](design/build-input.md#cuidado)).
 - `pob-agent show` mostra também as opções da configuração que diferem do padrão do PoB, e os notáveis e
   keystones, com o que os concede e o conjunto de armas ([CLI](design/cli-first.md)). O que se aprendeu
   das [passivas](pob/build-model.md#passivas) está no modelo do build.
