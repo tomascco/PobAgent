@@ -3,7 +3,7 @@ type: Decision
 title: CLI com saída JSON primeiro, MCP depois
 description: A v1 é uma CLI que o Claude chama pelo Bash; um servidor MCP pode vir depois como camada fina sobre o mesmo núcleo.
 tags: [interface, cli]
-timestamp: 2026-12-30T00:00:00Z
+timestamp: 2027-01-01T00:00:00Z
 ---
 
 # Decisão
@@ -69,7 +69,9 @@ só no `pob-agent <comando> --help`, escrito em `agent/help/`. Decisão do dono,
 
 - **`mods`**: não roda o motor do PoB, só lê os dados, e completa as
   [lacunas da tabela dele](../pob/trade-pipeline.md). Os anoints têm as categorias dos itens que
-  aceitam um: `Amulet` e, pelos itens Raven-Touched, `Chest`, `Gloves` e `Helmet`.
+  aceitam um: `Amulet` e, pelos itens Raven-Touched, `Chest`, `Gloves` e `Helmet`. Com `--category`,
+  diz o afixo, a origem e os tiers de cada mod ([como](../pob/trade-pipeline.md#tiers-e-origem-de-um-mod)),
+  para ninguém abrir os arquivos do PoB.
 - **`trade`** ([padrões](trade-search-defaults.md), [restrições](defense-constraints.md)):
   - Um só erro do PoB ao avaliar um anúncio encerra a busca inteira, com `evaluation_failed`.
   - `rate_limited` sai depois de cinco 429 seguidos no mesmo pedido; o limite é nosso.
@@ -109,6 +111,9 @@ só no `pob-agent <comando> --help`, escrito em `agent/help/`. Decisão do dono,
   - O `text` leva as [tags](../pob/trade-pipeline.md#avaliação-dos-anúncios), para contar nas
     afinidades. O de uma corrupção é `{enchant}`, cujas tags o PoB não conta.
   - Os mods sem id no site faltam em `gains`.
+  - `affix`, `origin` e `level` são os do tier do `text`. Quando mais de um mod dá o mesmo texto, ou a
+    mesma linha com outras tags e ganho igual, valem os do mais fácil de conseguir: `normal` antes das
+    outras origens, depois o menor nível.
   - Pesar `Ward` sem `includeRunicWard` é erro, porque tudo valeria 0 e pareceria um resultado.
 - **`show`**: existe para ninguém abrir o `.xml`. O que os dados do PoB não dizem com certeza fica fora
   da saída, sem palpite ([de onde sai cada afixo](../pob/build-model.md#afixos-de-um-item)).

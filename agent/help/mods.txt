@@ -38,8 +38,9 @@ OUTPUT
     level     the item level that PoB gives to the tier. Absent when PoB does not tell it.
     bases     only when some of the bases of the category do not have the tier: the kinds that do,
               such as Evasion or Armour/Energy Shield, the types of weapon, such as Wand, or the
-              names of the bases when their kind does not tell them apart. Prizes of old races, such
-              as the Golden Shield, do not count.
+              names of the bases when their kind does not tell them apart. A prize of an old race,
+              such as the Golden Shield, is named only when no other base has the tier: take that
+              tier as one that you cannot get.
   An empty `tiers` means that the category can have the mod in a way that is not one of those
   origins, or that PoB does not tell which bases roll it. It happens with runes that add mods to
   the item, some mods of the Genesis Tree and the special unique jewels.

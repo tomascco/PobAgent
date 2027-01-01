@@ -10,8 +10,8 @@ resource: ~/trabalho/control-plane/.okf/pipeline/dev-pipeline.md
 # Decisão
 
 - Depois da sessão de grilling: `to-spec`, `to-tickets`, publicar no Forgejo e
-  rodar com `pipeline run` ou `pipeline auto`. A primeira feature, `headless-stats`,
-  está em andamento desde 2026-12-19.
+  rodar com `pipeline run` ou `pipeline auto`. A primeira feature foi a `headless-stats`,
+  em 2026-12-19.
 - Preparação do projeto no molde do `kitnet_manager`: `AGENTS.md`, `docs/agents/`
   e `.pipeline/`.
 

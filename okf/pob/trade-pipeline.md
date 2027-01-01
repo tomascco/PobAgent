@@ -3,7 +3,7 @@ type: Reference
 title: Pipeline de trade do PoB
 description: Como o "Trade for these items" calcula os pesos, monta a query, conversa com o trade2 e avalia os anúncios, e o que um chamador headless precisa fornecer.
 tags: [pob, trade]
-timestamp: 2026-12-27T00:00:00Z
+timestamp: 2027-01-01T00:00:00Z
 resource: pob/src/Classes/TradeQueryGenerator.lua
 ---
 
@@ -96,31 +96,33 @@ caber no que o site conta. O sinal de lista cortada é o `inexact`, nunca o núm
 
 O site aceita a query comprimida no lugar do id da busca, e o PoB usa isso no botão que abre
 um item. O `pob-agent` monta a `url` de cada anúncio do mesmo jeito, sem pedido extra: a query
-da busca que o achou, com os filtros e o teto de preço, mais dois filtros.
+da busca que o achou, sem o grupo de pesos e com três coisas a mais. Vale para toda busca, com
+pesos ou de um [único pelo nome](../design/trade-search-defaults.md).
 
 - **Conta do vendedor**, em `trade_filters.account`.
-- **Peso do anúncio**, com margem de 1 para cada lado: o site filtra pelo peso exato, mas pode
-  devolvê-lo arredondado.
-- **Sem pesos**, como na busca de um [único pelo nome](../design/trade-search-defaults.md), entram
-  no lugar o preço exato, que substitui o teto, e um grupo `and` com o valor exato de cada mod
-  implícito e explícito que rolou (`agent/src/rolls.lua`). O valor é o que o site mostra, já com o
-  catalisador, e o sinal segue o texto do site: "30% increased" é -30 num stat que ele escreve como
-  "reduced". O `shouldNegate` do `findTradeHash` erra esse sinal nas resistências do Morior
-  Invictus, então a ferramenta não o usa. Fica de fora o mod de valor incerto: o que divide o stat
-  com outro do mesmo tipo (o site soma os dois), o de linha com outro número fixo e o que o site diz
-  ter faixa fixa, mesmo que varie, como o dano de fogo do Fireflower (de 100 a 100, com itens de
-  139). Dois itens do vendedor com o mesmo preço que só diferem num desses aparecem juntos.
+- **Preço exato**, na moeda do anúncio, no lugar do teto de preço.
+- **O que o item rolou**: um grupo `and` com o valor exato de cada mod implícito e explícito que
+  rolou (`agent/src/rolls.lua`). O valor é o que o site mostra, já com o catalisador, e o sinal segue
+  o texto do site: "30% increased" é -30 num stat que ele escreve como "reduced". O `shouldNegate` do
+  `findTradeHash` erra esse sinal nas resistências do Morior Invictus, então a ferramenta não o usa.
 
-Dois itens parecidos do mesmo vendedor, com pesos a menos de 1 de distância, aparecem juntos.
-Conferido no site em 2026-12-27 com uma joia: abriu só ela. Em 2026-12-30, o link sem pesos abriu
-só o anúncio em 9 de 11 únicos (Fireflower, Birthright Buckle, Zerphi's Genesis e Morior Invictus);
-os outros 2 já não estavam à venda.
+Fica de fora o mod de valor incerto: o que divide o stat com outro do mesmo tipo (o site soma os
+dois), o de linha com outro número fixo e o que o site diz ter faixa fixa, mesmo que varie, como o
+dano de fogo do Fireflower (de 100 a 100, com itens de 139). Dois itens do vendedor com o mesmo preço
+que só diferem num desses aparecem juntos. Se nenhum valor é certo, o link leva só a conta e o preço.
 
-**Limite**: na API, em 2026-12-30, a conta do vendedor junto com o grupo de pesos passou da
-complexidade que o site aceita, com o erro 400 `Query is too complex`. Aconteceu com 2 anéis (26
-pesos), 2 Heart of the Well (11) e um corte para 8 pesos; com 1 peso, passou. O dono abriu o link de
-um desses anéis e não apareceu nada, com o anel ainda à venda: a busca por conta e preço, sem pesos,
-achou só ele.
+**Por que sem os pesos**: junto com a conta do vendedor, eles passam da complexidade que o site aceita,
+com o erro 400 `Query is too complex`. Em 2026-12-30, aconteceu com 2 anéis (26 pesos), 2 Heart of the
+Well (11) e um corte para 8 pesos; com 1 peso, passou. O dono abriu o link de um desses anéis e não
+apareceu nada, com o anel ainda à venda. Um resultado de `trade` salvo antes disso guarda o link antigo:
+refaça a busca.
+
+**Conferido no site** em 2026-12-30, com a query montada à mão: só o anúncio em 3 de 3 anéis raros e em
+9 de 11 únicos (Fireflower, Birthright Buckle, Zerphi's Genesis e Morior Invictus); os outros 2 já não
+estavam à venda.
+
+**Falta conferir** um item com mod fractured, desecrated ou crafted: a ferramenta o filtra pelo id
+`explicit.stat_`, como os outros, e não se sabe se os 3 anéis tinham algum.
 
 # O que o site responde (conferido em 2026-12-26)
 
@@ -204,7 +206,26 @@ mercados entre essas moedas em três ligas.
   `trade`, o `ProcessMod` do PoB calcula as faixas de valor, e o peso de um mod que o
   PoB já listava não muda. Só que a query leva uns 32 mods, e os acrescentados podem
   tirar dela os que menos contribuem.
-- Continuam de fora os mods que os escudos só ganham por essência.
+- Os mods que só vêm de essência entram no `mods`, que lê o `Essence.lua`. A ferramenta não os acrescenta
+  ao `trade` nem aos ganhos do `weights`.
+
+# Tiers e origem de um mod
+
+O `agent/src/mod_tiers.lua` monta os tiers do `mods --category`, e o `show` usa a mesma ordem. O que cada
+campo quer dizer está no `pob-agent mods --help`.
+
+- **Melhor primeiro**, pela média da faixa, e não pela melhor ponta: a ponta empata muito mais tiers (144
+  pares contra 16, nos dados da 0.28.1) e põe (27-42)% acima de (33-38)%.
+- O tier que tira do stat ("reduced", "less" ou sinal de menos) vem depois dos que somam. Se todos tiram,
+  a maior redução é a primeira.
+- **Bases de prêmio**, das corridas antigas, como o Golden Shield: só são citadas quando nenhuma outra base
+  tem o tier. Se contassem, 49 tiers de tower shield listariam uns 40 nomes de base cada.
+- **Genesis Tree** não tem origem própria. Os mods dela a que o PoB dá peso em anéis e cintos saem como
+  `normal`; os sem peso ficam sem tiers, como os das runas que põem mods no item.
+- **Essências sem afixo** (`EssenceDisplay*`, a Essence of Enhancement e a Essence of the Infinite): o
+  hash delas não está na lista do site, então o mod sai sem `tradeId`.
+- **Joias de raio**: o começo da linha, "Small Passive Skills in Radius also grant" ou "Notable...", não está
+  nas linhas do mod, só no `tradeHashes`.
 
 # Joias especiais
 
@@ -217,8 +238,8 @@ mercados entre essas moedas em três ligas.
 - **Avaliação de um Megalomaniac**: a janela do PoB soma os passivos ao build, mas os filtra
   por `node.recipes`, e o campo nos dados da árvore é `recipe`; por isso não acha ganho em
   nenhum. A ferramenta equipa a joia, e a calculadora aplica as linhas `Allocates`.
-- Nada disso foi testado contra o trade2: falta conferir se o site aceita essas queries e
-  como ele escreve os passivos de um Megalomaniac real. Os testes cobrem os dois jeitos
+- O site aceita a query da Heart of the Well, com anúncios reais em 2026-12-30. Falta conferir as outras
+  três, e como ele escreve os passivos de um Megalomaniac real. Os testes cobrem os dois jeitos
   prováveis, como encantamento e como mod explícito.
 
 # Limites do gerador

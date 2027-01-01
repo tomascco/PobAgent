@@ -41,5 +41,3 @@ Mude `$pobVersion` e `$pobCommit` em `setup.ps1`, rode-o de novo e repita o `sta
   pode vir inválido. Use caminhos sem acento.
 - Se a pasta Documentos fica no OneDrive, diga onde estão os builds com `POB_AGENT_BUILDS_DIR`.
 - Os testes em `agent/spec` usam ferramentas do Linux e ainda não rodam no Windows.
-- O link que a busca dá para um anúncio pode abrir uma pesquisa vazia no site, mesmo com o item
-  ainda à venda. Nesse caso, procure pelo vendedor e pelo preço.
