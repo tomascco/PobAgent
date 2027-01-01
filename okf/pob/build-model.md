@@ -3,7 +3,7 @@ type: Reference
 title: Modelo do build no PoB
 description: Onde o build vive em memória, onde ficam os resultados dos cálculos, como editar e recalcular, e como entra e sai em XML.
 tags: [pob, build]
-timestamp: 2026-12-31T00:00:00Z
+timestamp: 2027-01-01T00:00:00Z
 resource: pob/src/Modules/Build.lua
 ---
 
@@ -37,6 +37,23 @@ resource: pob/src/Modules/Build.lua
 - **Sem origem nem tier**: o mod que os dados não dão à base, a linha gravada com o valor já rolado, sem
   a faixa, e a de uma versão antiga do PoB, quando a faixa do mod mudou. Há uma assim no amuleto do
   `contagion infernalista`: o `SpellDamage4` era (27-32)% e hoje é (29-34)%.
+
+# Passivas
+
+- `mainEnv.allocNodes` tem as passivas da árvore e as de uma linha "Allocates". O keystone que um item,
+  uma runa ou um modificador personalizado dá só pelo nome é um mod `Keystone` e nunca entra ali.
+- O PoB calcula com um conjunto de armas por vez (`mainEnv.weaponSet`). O que as armas dos outros
+  concedem só se acha nos itens.
+- Uma passiva com pontos de um conjunto só conta nele, mesmo quando um item também a concede.
+- O mod que uma joia dá a uma passiva de um conjunto leva a condição do conjunto da passiva, e não do
+  soquete. O PoB conta até o de uma joia em soquete de outro conjunto, o que só um build importado tem.
+- `node.finalModList` tem os mods da passiva e os das joias, já com o aumento que as joias dão aos
+  notáveis, menos na passiva de um conjunto que não é o ativo. Os `node.mods` não têm o aumento.
+- Quando a The Adorned aumenta uma joia, o PoB troca em cada mod o primeiro número do `parsedLine` pelo
+  valor daquele mod. Uma linha de dois números fica errada: leia os valores nos mods.
+- O soquete que a arma não tem fica com `inactive`, mas guarda o `selItemId`.
+- Há passivas diferentes com o mesmo nome, como as duas Devastation: use o id.
+- O PoB não sabe o que uma joia Timeless faz de um notável. O keystone trocado, ele sabe.
 
 # Gemas
 
