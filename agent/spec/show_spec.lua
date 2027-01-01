@@ -815,6 +815,18 @@ describe("pob-agent show", function()
 		end
 	end)
 
+	it("says no weapon set of what a jewel of the tree grants that a disabled socket of a weapon keeps too", function()
+		local jewel = "Rarity: RARE\nDoom Eye\nEmerald\nImplicits: 0\nAvatar of Fire"
+		local build = support.replace(with_jewel("61419", jewel),
+			'<Slot itemId="0" itemPbURL="" name="Weapon 1 Set 3"/>',
+			'<Slot itemId="0" itemPbURL="" name="Weapon 1 Set 3"/>'
+			.. '<Slot itemId="98" itemPbURL="" name="Weapon 1 Jewel Socket 1"/>')
+		local found = passives_of(show({ build_file(build) }), "Avatar of Fire")
+		assert.are.equal(1, #found)
+		assert.are.equal("Item:98:Doom Eye, Emerald", found[1].source)
+		assert.is_nil(found[1].weaponSet)
+	end)
+
 	it("prints what a jewel adds to a passive and the numbers that it raises", function()
 		local jewel = time_lost("Notable Passive Skills in Radius also grant +5 to all Attributes\n"
 			.. "Notable Passive Skills in Radius also grant 5% increased maximum Life\n"

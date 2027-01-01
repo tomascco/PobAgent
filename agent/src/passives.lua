@@ -125,14 +125,14 @@ end
 -- Whether the mod that a jewel gives to a passive counts with the weapon set: not when the socket of
 -- the jewel is allocated in another one. The mod itself does not tell it, since in a passive of one
 -- set PoB gives all the mods the condition of that set.
-local function counts_with(build, mod, weapon_set)
+local function jewel_counts_in(build, mod, weapon_set)
 	local socket = build.spec.nodes[tonumber(mod.source:match("^Tree:(%d+)"))]
 	local set = socket and weapon_set_of(socket)
 	return not set or set == weapon_set
 end
 
 -- Whether the weapon set is one that PoB counts the mod with, by the condition that it gives the mod.
-local function counts_in_set(mod, weapon_set)
+local function condition_holds_in(mod, weapon_set)
 	for _, tag in ipairs(mod) do
 		local set = tag.type == "Condition" and tostring(tag.var):match("^WeaponSet(%d)")
 		if set and tonumber(set) ~= weapon_set then
@@ -168,12 +168,12 @@ local function stats_of(build, node, weapon_set)
 	local index = 1
 	while list[index] do
 		local mod = list[index]
-		local counts = mod.parsedLine and counts_with(build, mod, weapon_set)
+		local counts = mod.parsedLine and jewel_counts_in(build, mod, weapon_set)
 		local step = 1
 		if mod.name == "JewelNotablePassiveSkillEffect" then
 			if counts then
 				effect = effect + mod.value
-				pending_effect = pending_effect + (counts_in_set(mod, active_set) and 0 or mod.value)
+				pending_effect = pending_effect + (condition_holds_in(mod, active_set) and 0 or mod.value)
 			end
 		elseif mod.parsedLine and mod.name ~= "JewelSmallPassiveSkillEffect" then
 			local line = jewel_line(list, index)
@@ -200,11 +200,12 @@ local function granted_by(build, name, value)
 	return { build.spec.tree.keystoneMap[value] }
 end
 
--- The weapon set that has the item of a mod's source in one of its slots, or nil.
+-- The weapon set that has the item of a mod's source in one of its slots, or nil. A jewel socket that
+-- the weapon does not have may keep the id of a jewel that counts in another place.
 local function set_of_source(items_tab, source, weapon_set)
 	local id = tonumber(source:match("^Item:(%d+):"))
 	for _, slot in ipairs(items_tab.orderedSlots) do
-		if id and slot.weaponSet == weapon_set and slot.selItemId == id then
+		if id and slot.weaponSet == weapon_set and slot.selItemId == id and not slot.inactive then
 			return weapon_set
 		end
 	end
