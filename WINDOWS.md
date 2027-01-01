@@ -36,4 +36,5 @@ Mude `$pobVersion` e `$pobCommit` em `setup.ps1`, rode-o de novo e repita o `sta
 ## Limites
 
 - Os testes em `agent/spec` usam ferramentas do Linux e ainda não rodam no Windows.
-- O login e a busca no trade ainda não foram testados no Windows com uma conta.
+- O link que a busca dá para um anúncio pode abrir uma pesquisa vazia no site, mesmo com o item
+  ainda à venda. Nesse caso, procure pelo vendedor e pelo preço.
