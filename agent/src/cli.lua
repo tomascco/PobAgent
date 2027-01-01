@@ -226,6 +226,7 @@ local function run_stats(args, root)
 	if not ok then
 		return fail("stats_failed", "could not read the build's stats: " .. tostring(data), 1)
 	end
+	stats.add_versions(data, loader.version(root), loader.manifest_version(root, input.manifest))
 
 	local status = 0
 	if args.check then

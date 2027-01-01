@@ -9,7 +9,13 @@ OPTIONS
             tool agrees with PoB's window. Exits 3 when something differs.
 
 OUTPUT
-  {"build", "stats", "minionStats", "fullDpsSkills", "check"}
+  {"build", "pobVersion", "warnings", "stats", "minionStats", "fullDpsSkills", "check"}
+  pobVersion      {"tool", "portable"}: the version of the PoB that this tool runs ("?" when not
+                  known) and that of the owner's PoB. The second comes from the manifest.xml beside
+                  the folder of the build file, and is absent when that does not tell it, as for a
+                  copy of a build somewhere else. Nothing is compared then.
+  warnings        only when the two versions differ: the numbers may not be those of PoB's window.
+                  Tell the owner, with both versions. It does not change the exit code.
   stats           every player stat, by PoB's name. The usual ones:
                     damage       FullDPS or, when it is 0, CombinedDPS: that of the main skill
                     pools        Life, EnergyShield, Mana, Spirit, Ward (Runic Ward)

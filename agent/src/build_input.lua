@@ -60,6 +60,9 @@ function build_input.load(argument)
 		xml = text:gsub("^\239\187\191", ""),
 		name = is_path and path.basename(argument):gsub("%.xml$", "") or argument,
 		path = source,
+		-- Where the PoB that owns the builds folder has its manifest. The build may be a copy
+		-- somewhere else, and then there is no such file.
+		manifest = path.dirname(path.dirname(source)) .. "/manifest.xml",
 	}
 end
 
