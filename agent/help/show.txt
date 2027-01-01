@@ -1,18 +1,20 @@
-pob-agent show - prints the equipped items with their mods and the gem groups with what each gem
-does.
+pob-agent show - prints the equipped items with their mods, the gem groups with what each gem
+does, the options set in the configuration, and the notables and keystones.
 
 Usage: pob-agent show <build> [--slot <slot>]
 
 Use it to read a build without opening its .xml: the items, their mods with what PoB knows of
-their affixes and tiers, and the gems with their descriptions and the skills they grant. Takes
-about 2 s; no network. It only reads the build and never writes to it.
+their affixes and tiers, the gems with their descriptions and the skills they grant, and the
+options and passives that explain where a bonus comes from. Takes about 2 s; no network. It only
+reads the build and never writes to it.
 
 ARGUMENTS
   --slot <slot>    Only this slot, such as "Ring 1", "Helmet" or "Jewel 61419", with its `text`.
                    An unknown slot lists them all; one without an item says so.
 
 OUTPUT
-  {"build", "items", "gemGroups"} without --slot, {"build", "items"} with it. "build" is {"name"}.
+  {"build", "items", "gemGroups", "config", "passives"} without --slot, {"build", "items"} with it.
+  "build" is {"name"}.
   items       one entry for each slot that has an item, in PoB's order; jewels in their sockets
               and the weapons of the other weapon sets are entries too, and empty slots are left
               out. Each with:
@@ -57,16 +59,43 @@ OUTPUT
               when there are none.
   A gem that PoB does not know is still printed with what the build says of it, without an
   error: its name, level, quality and whether it is enabled, without `support`.
+  config      one entry for each option of the active configuration set that differs from PoB's
+              default, in PoB's order; [] when there is none. Each with:
+    name      PoB's internal name of the option
+    label     its text in PoB's window. Absent when PoB has none: an option with no label and a
+              name that says little may be of another version, and then it does nothing.
+    value     true, false, a number or a text. In a list it is PoB's internal value, such as
+              "Pinnacle" in enemyIsBoss.
+    enabled   false on a disabled group of custom modifiers, which does nothing; else absent
+              Each group of custom modifiers is an entry with the name customMods: its `value` is
+              the text, one modifier on each line, and its `label` the title that the owner gave.
+  passives    one entry for each allocated notable and keystone, by name; [] when there is none.
+              The small passives are left out. Each with:
+    name      also of the option chosen in a notable, such as "Karui Artefacts" of Traditions of
+              Combat, which is an entry of its own
+    type      notable or keystone
+    stats     its text as it counts in the build, line by line: with the numbers that a jewel
+              raises and, at the end, the lines that it adds. [] for a notable that only opens a
+              choice. A long stat may take two lines.
+    ascendancy
+              the name of the ascendancy, when it is of one
+    source    what grants it, when an item does, such as the amulet of an anoint:
+              "Item:<number in the build>:<name>". "Custom:<title>" is a custom modifier.
+    weaponSet 1, 2 or 3 when it counts only with that weapon set; absent when it always counts
 
 PITFALLS
   - The output can be large, mostly the descriptions of gems: save it and read it with jq.
   - A mod whose affix, origin, tier or range is absent may have it in PoB, but not in what PoB's
     data tells for certain: for example a mod of a unique item, or one that more than one tier
     shares the text of. `mods` searches the trade ids and tiers of a mod by its text.
+  - `config` leaves out what has PoB's default, and some defaults are not neutral: PoB takes the
+    enemy for a Pinnacle boss until the owner says otherwise. Some defaults follow another option,
+    as the level of the enemy follows enemyIsBoss.
+  - A passive counts in the numbers of `stats` only as far as PoB understands its text.
   - A gem's level and quality are those that PoB loads and `simulate` changes; the same values
     appear in `simulate`'s `applied`.
 
 ERRORS
   invalid_request    the slot is unknown (the message lists them) or has no item
-  show_failed        the build loaded, but reading its items or gems failed
+  show_failed        the build loaded, but reading what it has failed
   The errors of every command that reads a build (`build_not_found`, `build_load_failed`, ...).

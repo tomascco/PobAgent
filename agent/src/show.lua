@@ -1,13 +1,16 @@
--- Prints what the loaded build has: its equipped items with their mods and its gem groups.
+-- Prints what the loaded build has: its equipped items with their mods, its gem groups, the options
+-- of its configuration and its notables and keystones.
 -- It only reads the build; nothing is changed or saved.
 -- luacheck: globals itemLib
 local tablex = require("pl.tablex")
 local utils = require("pl.utils")
 local checks = require("checks")
+local configuration = require("configuration")
 local gems = require("gems")
 local items = require("items")
 local mod_sources = require("mod_sources")
 local mod_tiers = require("mod_tiers")
+local passives = require("passives")
 local runes = require("runes")
 
 local show = {}
@@ -412,12 +415,17 @@ local function run(build, slot_name, mod_files)
 			found[#found + 1] = entry_of(slot, item)
 		end
 	end
-	return { items = found, gemGroups = gem_groups(build) }
+	return {
+		items = found,
+		gemGroups = gem_groups(build),
+		config = configuration.of(build),
+		passives = passives.of(build),
+	}
 end
 
--- What the loaded build has: the `items` and `gemGroups`, or with a slot only that item with its
--- `text`. `mod_files` holds PoB's data files named in show.files. Returns nil and the error when
--- the slot is unknown or empty.
+-- What the loaded build has: the `items`, `gemGroups`, `config` and `passives`, or with a slot only
+-- that item with its `text`. `mod_files` holds PoB's data files named in show.files. Returns nil
+-- and the error when the slot is unknown or empty.
 function show.run(build, slot_name, mod_files)
 	local ok, result, err = pcall(run, build, slot_name, mod_files)
 	if not ok then

@@ -7,7 +7,7 @@ Usage: pob-agent <command> [arguments]
 Read the help of a command before its first use: most take a JSON request.
 
 COMMANDS
-  show <build> [--slot <slot>]        What are the build's items, their mods and its gems?
+  show <build> [--slot <slot>]        What are the build's items, gems, options and passives?
   stats <build>                       What are the build's DPS, life, resistances...?
   weights <build> <slot>              What to look for in this slot? Which of its mods do nothing?
   anoints <build>                     Which anoint is best, and what is its recipe?

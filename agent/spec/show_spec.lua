@@ -38,6 +38,24 @@ local function gem_of(output, name)
 	end
 end
 
+local function passive_of(output, name)
+	for _, passive in ipairs(output.passives) do
+		if passive.name == name then
+			return passive
+		end
+	end
+end
+
+-- A rare jewel that changes the passives around its socket.
+local function time_lost(mods)
+	return "Rarity: RARE\nDoom Eye\nTime-Lost Diamond\nRadius: Large\nImplicits: 0\n" .. mods
+end
+
+-- A copy of the fixture with more in its configuration, as PoB saves it.
+local function with_config(inputs)
+	return support.replace(support.fixture_xml, '<ConfigSet id="1">', '<ConfigSet id="1">' .. inputs)
+end
+
 describe("pob-agent show", function()
 	it("prints every shown slot with an item, and leaves out the empty ones", function()
 		local output = show({ support.fixture })
@@ -659,6 +677,118 @@ describe("pob-agent show", function()
 			quality = 7,
 			name = "Made Up Gem",
 		}, unknown_group.gems[1])
+	end)
+
+	it("prints the options that differ from PoB's default, in its order", function()
+		local output = show({ build_file(with_config('<Input name="enemyIsBoss" string="Boss"/>'
+			.. '<Input name="overridePowerCharges" number="2"/><Input name="usePowerCharges" boolean="true"/>'
+			.. '<Input name="conditionLowLife" boolean="true"/><Input name="inDemonForm" boolean="false"/>'
+			.. '<Input name="conditionEnemyCursed" boolean="false"/><Input name="multiplierWitheredStackCountSelf" number="10"/>'
+			.. '<Input name="optionOfAnotherVersion" number="3"/>')) })
+		assert.are.same({
+			{ name = "conditionLowLife", label = "Are you always on Low Life?", value = true },
+			{ name = "inDemonForm", label = "Are you in Demon Form?", value = false },
+			{ name = "usePowerCharges", label = "Do you use Power Charges?", value = true },
+			{ name = "overridePowerCharges", label = "# of Power Charges (if not maximum):", value = 2 },
+			{ name = "enemyIsBoss", label = "Is the enemy a Boss?", value = "Boss" },
+			{ name = "optionOfAnotherVersion", value = 3 },
+		}, output.config)
+	end)
+
+	it("prints the options of the active set only, and none without options", function()
+		local other = support.replace(support.fixture_xml, "</ConfigSet>", '</ConfigSet>'
+			.. '<ConfigSet id="2" title="Other"><Input name="usePowerCharges" boolean="true"/></ConfigSet>')
+		assert.are.same({}, show({ build_file(other) }).config)
+		local active = support.replace(other, 'activeConfigSet="1"', 'activeConfigSet="2"')
+		assert.are.same({ { name = "usePowerCharges", label = "Do you use Power Charges?", value = true } },
+			show({ build_file(active) }).config)
+	end)
+
+	it("prints the custom modifiers, and marks a disabled group", function()
+		local one = show({ build_file(support.with_custom_mod("+10 to maximum Life")) })
+		assert.are.same({ { name = "customMods", value = "+10 to maximum Life" } }, one.config)
+		local groups = show({ build_file(with_config(
+			'<CustomModifierBlock title="Default" enabled="true"></CustomModifierBlock>'
+			.. '<CustomModifierBlock title="Map" enabled="false">-10% to Fire Resistance</CustomModifierBlock>')) })
+		assert.are.same({ { name = "customMods", label = "Map", value = "-10% to Fire Resistance", enabled = false } },
+			groups.config)
+	end)
+
+	it("prints the allocated notables and keystones, without the small passives", function()
+		local output = show({ support.fixture })
+		assert.are.equal(33, #output.passives)
+		for index, passive in ipairs(output.passives) do
+			assert.is_true(passive.type == "notable" or passive.type == "keystone", passive.name)
+			assert.is_true(index == 1 or output.passives[index - 1].name < passive.name, passive.name)
+		end
+		assert.are.same({ name = "Raw Mana", type = "notable",
+			stats = { "8% increased maximum Mana", "10% increased Mana Cost of Skills" } },
+			passive_of(output, "Raw Mana"))
+		assert.are.same({ name = "Mind Over Matter", type = "keystone",
+			stats = { "All Damage is taken from Mana before Life", "50% less Mana Recovery Rate" } },
+			passive_of(output, "Mind Over Matter"))
+		assert.are.same({ name = "Sunder the Flesh", type = "notable", ascendancy = "Blood Mage",
+			stats = { "Base Critical Hit Chance for Spells is 15%" } },
+			passive_of(output, "Sunder the Flesh"))
+	end)
+
+	it("tells the item that grants a passive, and the weapon set of one that counts in it only", function()
+		local output = show({ support.fixture })
+		assert.are.same({ name = "Chakra of Sight", type = "notable", source = "Item:11:Fireflower, Solar Amulet",
+			stats = { "30% increased Light Radius", "Cannot be Blinded" } }, passive_of(output, "Chakra of Sight"))
+		assert.are.equal(1, passive_of(output, "Overzealous").weaponSet)
+		assert.are.equal(2, passive_of(output, "Overexposure").weaponSet)
+	end)
+
+	it("prints what a jewel adds to a passive and the numbers that it raises", function()
+		local jewel = time_lost("Notable Passive Skills in Radius also grant +5 to all Attributes\n"
+			.. "Notable Passive Skills in Radius also grant 5% increased maximum Life\n"
+			.. "20% increased Effect of Notable Passive Skills in Radius")
+		local build = with_jewel("61419", jewel)
+		local expected = { "12% more Maximum Lightning Damage", "+6 to All Attributes", "6% increased Maximum Life" }
+		assert.are.same(expected, passive_of(show({ build_file(build) }), "Pure Power").stats)
+
+		-- The jewel counts in the weapon set of the passive, also when it is not the active one.
+		local in_set = support.replace(build, '<WeaponSet2 nodes="', '<WeaponSet2 nodes="28975,')
+		local passive = passive_of(show({ build_file(in_set) }), "Pure Power")
+		assert.are.equal(2, passive.weaponSet)
+		assert.are.same(expected, passive.stats)
+	end)
+
+	it("prints the keystone that a timeless jewel puts in the place of another", function()
+		local jewel = "Rarity: UNIQUE\nUndying Hate\nTimeless Jewel\nRadius: Very Large\nImplicits: 0\n"
+			.. "Glorifying the defilement of 5000 souls in tribute to Amanamu\n"
+			.. "Passives in radius are Conquered by the Abyssals\nHistoric"
+		local build = support.replace(with_jewel("36130", jewel), 'nodes="1506,', 'nodes="36130,1506,')
+		local output = show({ build_file(build) })
+		assert.is_nil(passive_of(output, "Eldritch Battery"))
+		assert.are.same({ name = "Sacrifice of Flesh", type = "keystone", stats = {
+			"When taking damage from Hits, 20% of Life Loss is prevented, "
+				.. "then 150% of Life Loss prevented this way is Lost over 4 seconds",
+		} }, passive_of(output, "Sacrifice of Flesh"))
+	end)
+
+	it("prints the option chosen in a notable as one more, since the notable itself gives nothing", function()
+		local build, count = support.fixture_xml:gsub('<Spec .->', '<Spec ascendClassId="1" classId="3" '
+			.. 'masteryEffects="" nodes="45394,30726,27144,34566,49874" secondaryAscendClassId="nil" treeVersion="1_0">', 1)
+		assert.are.equal(1, count)
+		local output = show({ build_file(build) })
+		assert.is_truthy(passive_of(output, "Traditions of Combat"))
+		local option = passive_of(output, "Karui Artefacts")
+		assert.are.equal("notable", option.type)
+		assert.are.equal("Master at Arms", option.ascendancy)
+		assert.are.equal("+200 to maximum Life", option.stats[1])
+	end)
+
+	it("prints no passives for a build without them", function()
+		local bare = support.fixture_xml:gsub('nodes="1506,[^"]*"', 'nodes=""'):gsub('itemId="11"', 'itemId="0"')
+		assert.are.same({}, show({ build_file(bare) }).passives)
+	end)
+
+	it("leaves the configuration and the passives out with --slot", function()
+		local output = show({ support.fixture, "--slot", "Ring 1" })
+		assert.is_nil(output.config)
+		assert.is_nil(output.passives)
 	end)
 
 	it("prints one slot with --slot, whose text changes no stat in simulate", function()
