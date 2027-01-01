@@ -1,13 +1,16 @@
--- Prints what the loaded build has: its equipped items with their mods and its gem groups.
+-- Prints what the loaded build has: its equipped items with their mods, its gem groups, the options
+-- of its configuration and its notables and keystones.
 -- It only reads the build; nothing is changed or saved.
 -- luacheck: globals itemLib
 local tablex = require("pl.tablex")
 local utils = require("pl.utils")
 local checks = require("checks")
+local configuration = require("configuration")
 local gems = require("gems")
 local items = require("items")
 local mod_sources = require("mod_sources")
 local mod_tiers = require("mod_tiers")
+local passives = require("passives")
 local runes = require("runes")
 
 local show = {}
@@ -368,12 +371,6 @@ local function gem_groups(build)
 	return groups
 end
 
--- Whether the slot is of a weapon set that the build has but that is not the active one.
-local function is_in_other_set(items_tab, slot)
-	return slot.weaponSet ~= nil and slot.weaponSet ~= items_tab.activeItemSet.weaponSet
-		and slot.weaponSet <= items_tab:GetWeaponSetCount() and not slot.inactive
-end
-
 local function run(build, slot_name, mod_files)
 	local context = {
 		data = mod_files,
@@ -383,12 +380,15 @@ local function run(build, slot_name, mod_files)
 		end),
 	}
 	local items_tab = build.itemsTab
+	local function is_in_other_set(slot)
+		return items.is_in_other_set(items_tab, slot, items_tab.activeItemSet.weaponSet)
+	end
 	local function is_selectable(slot)
-		return slot.shown() or is_in_other_set(items_tab, slot)
+		return slot.shown() or is_in_other_set(slot)
 	end
 	local function entry_of(slot, item)
 		local entry = item_entry(item, slot.slotName, context)
-		entry.inactive = is_in_other_set(items_tab, slot) or nil
+		entry.inactive = is_in_other_set(slot) or nil
 		return entry
 	end
 	local found = {}
@@ -412,12 +412,17 @@ local function run(build, slot_name, mod_files)
 			found[#found + 1] = entry_of(slot, item)
 		end
 	end
-	return { items = found, gemGroups = gem_groups(build) }
+	return {
+		items = found,
+		gemGroups = gem_groups(build),
+		config = configuration.of(build),
+		passives = passives.of(build),
+	}
 end
 
--- What the loaded build has: the `items` and `gemGroups`, or with a slot only that item with its
--- `text`. `mod_files` holds PoB's data files named in show.files. Returns nil and the error when
--- the slot is unknown or empty.
+-- What the loaded build has: the `items`, `gemGroups`, `config` and `passives`, or with a slot only
+-- that item with its `text`. `mod_files` holds PoB's data files named in show.files. Returns nil
+-- and the error when the slot is unknown or empty.
 function show.run(build, slot_name, mod_files)
 	local ok, result, err = pcall(run, build, slot_name, mod_files)
 	if not ok then

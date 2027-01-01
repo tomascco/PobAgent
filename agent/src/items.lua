@@ -34,6 +34,13 @@ function items.find_slot(items_tab, name, place, is_selectable)
 		.. table.concat(names, ", "))
 end
 
+-- Whether the slot is of a weapon set that the build has, but not of the given one. A jewel socket
+-- that its weapon does not have is inactive, and what PoB keeps in it does not count.
+function items.is_in_other_set(items_tab, slot, weapon_set)
+	return slot.weaponSet ~= nil and slot.weaponSet ~= weapon_set
+		and slot.weaponSet <= items_tab:GetWeaponSetCount() and not slot.inactive
+end
+
 -- A new item from what the item has now, as PoB does when it saves a build: some mods change
 -- others, and PoB only works it out while it reads them. It has the same `id`.
 function items.reread(item)

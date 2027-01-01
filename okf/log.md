@@ -1,5 +1,8 @@
 # 2027-01-01
 
+- `pob-agent show` mostra também as opções da configuração que diferem do padrão do PoB, e os notáveis e
+  keystones, com o que os concede e o conjunto de armas ([CLI](design/cli-first.md)). O que se aprendeu
+  das [passivas](pob/build-model.md#passivas) está no modelo do build.
 - O `pob-agent` roda também no Windows, sobre o PoB instalado ([decisão](design/windows.md)). Veio de um
   PR de fora, no espelho do GitHub. Conferido no Wine: os comandos sem rede dão o mesmo que no Linux. A
   revisão fechou outros nomes com que o Windows abre o `Settings.xml`, como `Settings.xml/.`.

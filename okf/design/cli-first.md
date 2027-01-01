@@ -116,6 +116,13 @@ só no `pob-agent <comando> --help`, escrito em `agent/help/`. Decisão do dono,
     texto pode mudar de um para outro, como "+1 Cooldown Use" e "+2 Cooldown Uses".
   - As armas dos conjuntos inativos entram com `inactive`, e o `--slot` as aceita. O `simulate`, o
     `trade`, o `weights` e o `anoints` continuam só com o conjunto ativo.
+  - `config` só traz o que difere do padrão do próprio PoB (`GetDefaultState`). Cada grupo de
+    modificadores personalizados é uma entrada, e o desligado leva `enabled: false`.
+  - `passives` deixa de fora as passivas pequenas, menos a opção escolhida num notável, como a
+    "Karui Artefacts" do Traditions of Combat: sem ela, o notável parece não dar nada.
+  - O texto de cada passiva é montado no `passives.lua`, e não lido do tooltip do PoB, que roda a
+    calculadora para cada uma e soma a linha de uma joia uma vez por stat. Os números são os
+    [que o PoB conta](../pob/build-model.md#passivas), com o arredondamento dele.
 - **`open`**: existe porque a `url` é longa, e copiada à mão ela quebra; por isso a saída também não
   a traz. O `name` é a primeira linha depois de `Rarity:`, então um raro mostra o nome dele, não a
   base. Um `xdg-open` que ainda roda depois de 5 s conta como aberto e continua sozinho, na própria
