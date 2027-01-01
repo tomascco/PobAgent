@@ -97,6 +97,10 @@ PITFALLS
     as the level of the enemy follows enemyIsBoss.
   - A passive counts in the numbers of `stats` only as far as PoB understands its text. PoB does
     not know what a timeless jewel makes of a notable, and shows it unchanged; keystones it does.
+  - The numbers that a jewel raises are those that PoB counts, with its rounding: a chance that PoB
+    keeps as a fraction, such as that of Dimensional Weakspot, can come out lower than without the
+    jewel. An effect without a number in its text, such as "Warcries Debilitate Enemies", is shown
+    unchanged.
   - A passive with points of one weapon set that an item such as an amulet also grants has no
     `weaponSet`, but PoB's numbers count it only with that set. And its text leaves out what a
     jewel in a socket of another weapon set adds to a passive of one, which PoB's numbers count;

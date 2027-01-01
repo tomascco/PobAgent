@@ -1,7 +1,7 @@
 -- The allocated notables and keystones of the build, with the text that counts in it. PoB has
 -- that text only in the tooltip of its tree, which also tries each passive in the calculator and
 -- adds up a jewel's line once for each stat of it, so the text is put together here.
--- luacheck: globals new modLib
+-- luacheck: globals new modLib round
 local stringx = require("pl.stringx")
 local tablex = require("pl.tablex")
 local items = require("items")
@@ -22,38 +22,72 @@ local function weapon_set_of(node)
 	return node.allocMode ~= 0 and node.allocMode or nil
 end
 
--- The number of a mod, without its sign, wherever PoB keeps it, or nil when it has none.
+-- The number of a mod, wherever PoB keeps it, or nil when it has none.
 local function number_of(mod)
-	local value = mod.value
+	local value = mod and mod.value
 	while type(value) == "table" do
 		value = value.mod and value.mod.value or value[value.keyOfScaledMod or "value"]
 	end
-	return type(value) == "number" and math.abs(value) or nil
+	return type(value) == "number" and value or nil
 end
 
--- Whether the number between the two positions of the text is that of the mod at the index. The same
--- number may be there for something else, as in "1% increased Damage per 1% Chance to Block", so PoB
--- reads the text with another one in its place, to see whether the mod changes.
-local function is_number_of(mods, index, text, first, last)
-	local number = number_of(mods[index])
-	local other = modLib.parseMod(text:sub(1, first - 1) .. number + 1 .. text:sub(last + 1)) or {}
-	return not other[index] or number_of(other[index]) ~= number
-end
-
--- The text with the numbers of its mods scaled, as PoB scales the mods themselves. A number that
--- the text has in another form, such as per minute, stays as it is.
-local function scaled_text(text, mods, scale)
+-- The mods as PoB scales them.
+local function scaled_mods(mods, scale)
 	local scaled = new("ModList"):ModList()
 	scaled:ScaleAddList(mods, scale)
+	return scaled
+end
+
+-- How much the number of a mod changes when that of the text goes up by one, or nil when it does not
+-- change. `other` is the mod with the higher number. When PoB cannot read the text with that one, the
+-- mod follows the number of the text only if it is the same.
+local function slope_of(mod, other, text_number)
+	local number = number_of(mod)
+	if not other then
+		return math.abs(number) == text_number and number / text_number or nil
+	end
+	local slope = (number_of(other) or number) - number
+	return slope ~= 0 and slope or nil
+end
+
+-- The text, whose mods PoB reads as `mods`, with the numbers that give the `counted` ones. PoB may
+-- keep a number in another form, as "Defend with 120% of Armour" is 20, and a text may have others
+-- that are not of the mod, as in "1% increased Damage per 1% Chance to Block". So PoB reads the text
+-- with each number one higher, which tells what a change of it does to each mod.
+local function text_with(text, mods, counted)
+	local changed = {}
+	for index, mod in ipairs(mods) do
+		local number, target = number_of(mod), number_of(counted[index])
+		if number and target and number ~= target then
+			changed[#changed + 1] = index
+		end
+	end
+	if #changed == 0 then
+		return text
+	end
 	-- PoB reads in one line what the tree breaks in two.
 	local line = text:gsub("\n", " ")
-	return (text:gsub("()(%d+%.?%d*)()", function(first, digits, next_position)
-		for index, mod in ipairs(mods) do
-			if number_of(mod) == tonumber(digits) and number_of(scaled[index]) ~= number_of(mod)
-				and is_number_of(mods, index, line, first, next_position - 1) then
-				return tostring(number_of(scaled[index]))
+	local numbers, of_all = {}, nil
+	for first, digits, next_position in line:gmatch("()(%d*%.?%d+)()") do
+		local number = tonumber(digits)
+		local other, extra = modLib.parseMod(line:sub(1, first - 1) .. number + 1 .. line:sub(next_position))
+		local followed = 0
+		for _, index in ipairs(changed) do
+			local slope = slope_of(mods[index], other and not extra and other[index], number)
+			if slope then
+				followed = followed + 1
+				numbers[first] = numbers[first]
+					or round(number + (number_of(counted[index]) - number_of(mods[index])) / slope, 2)
 			end
 		end
+		-- One number that all the mods follow is the one that changes: in "10% chance to Defend with
+		-- 200% of Armour", the armour and not the chance, which is only in the average.
+		if followed == #changed then
+			of_all = of_all or first
+		end
+	end
+	return (text:gsub("()(%d*%.?%d+)", function(first)
+		return (not of_all or first == of_all) and numbers[first] and tostring(numbers[first]) or nil
 	end))
 end
 
@@ -73,7 +107,7 @@ local function own_lines(node, scale)
 		end
 		local text = table.concat(node.sd, "\n", index, last)
 		if scale ~= 1 and parsed.list and not parsed.extra then
-			text = scaled_text(text, parsed.list, scale)
+			text = text_with(text, parsed.list, scaled_mods(parsed.list, scale))
 		end
 		for _, line in ipairs(stringx.splitlines(text)) do
 			if line:match("%S") then
@@ -94,6 +128,17 @@ local function counts_with(build, mod, weapon_set)
 	return not set or set == weapon_set
 end
 
+-- Whether PoB has applied the mod in its calculation, which is with the weapon set.
+local function is_applied(mod, weapon_set)
+	for _, tag in ipairs(mod) do
+		local set = tag.type == "Condition" and tostring(tag.var):match("^WeaponSet(%d)")
+		if set and tonumber(set) ~= weapon_set then
+			return false
+		end
+	end
+	return true
+end
+
 -- How much of itself the passive gives, with the increase in percent that jewels give it. PoB
 -- scales only some notables.
 local function scale_of(node, effect)
@@ -104,24 +149,37 @@ end
 -- The text of the passive as it counts with the weapon set: its lines and those that the jewels
 -- around it add, with the numbers that a jewel raises.
 local function stats_of(build, node, weapon_set)
-	local added, seen, effect = {}, {}, 0
-	for _, mod in ipairs(node.finalModList or {}) do
-		if mod.parsedLine and counts_with(build, mod, weapon_set) then
-			-- Each stat of a jewel's line is one mod, all with the same line and source.
-			local key = tostring(mod.source) .. "\n" .. mod.parsedLine
+	-- PoB has raised the mods of the jewels too, except in a passive of another weapon set.
+	local added, effect, pending_effect = {}, 0, 0
+	local all = node.finalModList or {}
+	local index = 1
+	while all[index] do
+		local mod = all[index]
+		local count = 1
+		if mod.parsedLine then
+			local counts = counts_with(build, mod, weapon_set)
 			if mod.name == "JewelNotablePassiveSkillEffect" then
-				effect = effect + mod.value
-			elseif mod.name ~= "JewelSmallPassiveSkillEffect" and not seen[key] then
-				seen[key] = true
-				added[#added + 1] = mod.parsedLine
+				if counts then
+					effect = effect + mod.value
+					pending_effect = pending_effect + (is_applied(mod, build.calcsTab.mainEnv.weaponSet) and 0 or mod.value)
+				end
+			elseif mod.name ~= "JewelSmallPassiveSkillEffect" then
+				-- Each stat of a jewel's line is one mod, one after the other. The Adorned raises them,
+				-- and PoB then puts the number of each in the place of the first one of its line.
+				local mods = modLib.parseMod(mod.parsedLine) or {}
+				count = math.max(#mods, 1)
+				if counts then
+					added[#added + 1] = { text = mod.parsedLine, mods = mods,
+						counted = tablex.sub(all, index, index + count - 1) }
+				end
 			end
 		end
+		index = index + count
 	end
-	local scale = scale_of(node, effect)
-	local lines = own_lines(node, scale)
+	local lines = own_lines(node, scale_of(node, effect))
+	local pending_scale = scale_of(node, pending_effect)
 	for _, line in ipairs(added) do
-		local mods = scale ~= 1 and modLib.parseMod(line)
-		lines[#lines + 1] = mods and scaled_text(line, mods, scale) or line
+		lines[#lines + 1] = text_with(line.text, line.mods, scaled_mods(line.counted, pending_scale))
 	end
 	return lines
 end

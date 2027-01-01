@@ -846,6 +846,46 @@ describe("pob-agent show", function()
 			"Adds 12 to 12 Cold Damage to Attacks" }, passive_of(output, "Pure Power").stats)
 	end)
 
+	it("raises the numbers that PoB keeps in another form than the text", function()
+		-- The nodes are those of the socket, the passive and the way to them.
+		local function stats_of(socket, nodes, name)
+			local jewel = support.replace(time_lost("20% increased Effect of Notable Passive Skills in Radius"),
+				"Radius: Large", "Radius: Very Large")
+			local build = support.replace(with_jewel(socket, jewel), 'nodes="1506,', 'nodes="' .. nodes .. ',1506,')
+			-- The way starts from a passive of the first weapon set.
+			build = support.replace(build, '<WeaponSet1 nodes="', '<WeaponSet1 nodes="' .. nodes .. ",")
+			return passive_of(show({ build_file(build) }), name).stats
+		end
+		-- PoB keeps what is over 100%.
+		assert.is_truthy(tablex.find(stats_of("57242", "57242,37509,57617,51743,42452,28002,49938,30494,11741,"
+			.. "50062,64357,506,6416,51821,39710", "Barrier of Venarius"),
+			"Defend with 124% of Armour while not on Low Energy Shield"))
+		-- It is the armour that is raised, not the chance, though PoB has the average of the two as well.
+		assert.is_truthy(tablex.find(stats_of("27860", "27860,28892,37290,55925,60068,47263,38707,49734,20115,"
+			.. "51821,39710,30494,11741,21453,10286,38066,25300,10100", "Breakage"),
+			"10% chance to Defend with 220% of Armour"))
+	end)
+
+	it("prints each line of a jewel whose effect The Adorned raises once, with all its numbers", function()
+		local jewel = support.replace(time_lost(
+			"Notable Passive Skills in Radius also grant Adds 10 to 20 Fire Damage to Attacks\n"
+			.. "Notable Passive Skills in Radius also grant +5 to all Attributes\n"
+			.. "Notable Passive Skills in Radius also grant Defend with 120% of Armour\n"
+			.. "20% increased Effect of Notable Passive Skills in Radius\nCorrupted"),
+			"Rarity: RARE\nDoom Eye\n", "Rarity: MAGIC\n")
+		local adorned = "Rarity: UNIQUE\nThe Adorned\nDiamond\nImplicits: 0\n"
+			.. "80% increased Effect of Jewel Socket Passive Skills\ncontaining Corrupted Magic Jewels"
+		local build = support.with_new_item(with_jewel("61419", jewel), 97, adorned)
+		build = support.replace(build, "</Sockets>", '<Socket nodeId="32763" itemId="97"/></Sockets>')
+		local expected = { "12% more Maximum Lightning Damage", "Adds 21 to 43 Fire Damage to Attacks",
+			"+10 to All Attributes", "Defend with 143% of Armour" }
+		assert.are.same(expected, passive_of(show({ build_file(build) }), "Pure Power").stats)
+
+		-- The same in a weapon set that is not the active one, where PoB raises only what The Adorned does.
+		local in_set = support.replace(build, '<WeaponSet2 nodes="', '<WeaponSet2 nodes="28975,')
+		assert.are.same(expected, passive_of(show({ build_file(in_set) }), "Pure Power").stats)
+	end)
+
 	it("prints the keystone that a timeless jewel puts in the place of another", function()
 		local jewel = "Rarity: UNIQUE\nUndying Hate\nTimeless Jewel\nRadius: Very Large\nImplicits: 0\n"
 			.. "Glorifying the defilement of 5000 souls in tribute to Amanamu\n"
