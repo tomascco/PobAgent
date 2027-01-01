@@ -83,9 +83,9 @@ OUTPUT
     source    what grants it, when an item does, such as the amulet of an anoint or a unique with
               the name of a keystone among its mods: "Item:<number in the build>:<name>".
               "Custom:<title>" is a custom modifier.
-    weaponSet 1, 2 or 3 when it counts only with that weapon set: points of one set, or a keystone
-              of a weapon. Absent when it always counts. A passive that has points of one set and
-              that a weapon of another grants has an entry for each.
+    weaponSet 1, 2 or 3 when it counts only with that weapon set: points of one set, or the
+              grant of a weapon. Absent when it always counts (but see PITFALLS). A passive that
+              has points of one set and that a weapon of another grants has an entry for each.
 
 PITFALLS
   - The output can be large, mostly the descriptions of gems: save it and read it with jq.
@@ -98,7 +98,9 @@ PITFALLS
   - A passive counts in the numbers of `stats` only as far as PoB understands its text. PoB does
     not know what a timeless jewel makes of a notable, and shows it unchanged; keystones it does.
   - A passive with points of one weapon set that an item such as an amulet also grants has no
-    `weaponSet`, but PoB's numbers count it only with that set.
+    `weaponSet`, but PoB's numbers count it only with that set. And its text leaves out what a
+    jewel in a socket of another weapon set adds to a passive of one, which PoB's numbers count;
+    PoB's window never puts a socket in one set, but an imported build may.
   - A gem's level and quality are those that PoB loads and `simulate` changes; the same values
     appear in `simulate`'s `applied`.
 

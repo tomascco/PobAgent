@@ -181,8 +181,9 @@ local function grants_of(build, env)
 end
 
 -- The passives of the tree and the grants, each once for each weapon set that it counts in, or once
--- when it always counts: with its `node`, the `source` when an item grants it, and the `set`.
-local function counted(build, env)
+-- when it always counts: with its `node`, the `source` when an item grants it, and the `set`. What a
+-- weapon grants adds nothing to one that always counts, so it is not its source.
+local function passives_by_set(build, env)
 	local by_passive = {}
 	local function add(node, source, set)
 		-- Two passives may have the same name, and a jewel may put another in the place of one.
@@ -226,7 +227,7 @@ function passives.of(build)
 			source = passive.source,
 			weaponSet = passive.set,
 		}
-	end, counted(build, env))
+	end, passives_by_set(build, env))
 	table.sort(found, function(left, right)
 		if left.name ~= right.name then
 			return left.name < right.name
