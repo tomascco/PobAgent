@@ -77,8 +77,9 @@ describe("pob-agent simulate", function()
 		local outputs = simulate_all({
 			{ { { slot = "Amulet", empty = true, addMods = {} } } },
 			{ { { slot = "Amulet", empty = true } } },
-			{ { { slot = "Ring 1", item = ring, addMods = {}, removeMods = {} } } },
-			{ { { slot = "Ring 1", item = ring } } },
+			-- The game does not let it be changed, which a warning says of any change.
+			{ { { slot = "Ring 1", item = ring .. "\nCorrupted", addMods = {}, removeMods = {} } } },
+			{ { { slot = "Ring 1", item = ring .. "\nCorrupted" } } },
 			{ { { slot = "Ring 1", addMods = { "+10% to Chaos Resistance" }, removeMods = {} } } },
 			{ { { slot = "Ring 1", addMods = { "+10% to Chaos Resistance" } } } },
 		})
@@ -657,6 +658,7 @@ describe("the request of pob-agent simulate", function()
 			{ { slot = "Ring 1", listing = { result = "x", position = 0 } }, "'changes[1].listing.position'" },
 			{ { slot = "Helmet", quality = 1.5 }, "'changes[1].quality'" },
 			{ { slot = "Helmet", addMods = {} }, "'changes[1]' changes nothing" },
+			{ { slot = "Helmet", removeMods = {} }, "'changes[1]' changes nothing" },
 			{ { slot = "Helmet", addMods = {}, removeMods = {} }, "'changes[1]' changes nothing" },
 			{ { slot = "Helmet", removeMods = { "" } }, "'changes[1].removeMods[0]'" },
 			{ { gem = "Elemental Weakness" }, "'changes[1]' changes nothing" },
