@@ -121,6 +121,8 @@ só no `pob-agent <comando> --help`, escrito em `agent/help/`. Decisão do dono,
     texto pode mudar de um para outro, como "+1 Cooldown Use" e "+2 Cooldown Uses".
   - As armas dos conjuntos inativos entram com `inactive`, e o `--slot` as aceita. O `simulate`, o
     `trade`, o `weights` e o `anoints` continuam só com o conjunto ativo.
+  - `build.mainSkill` é o mesmo do `stats`: o grupo principal não basta, porque a skill pode ser uma que um
+    support dispara, como a Dark Consequences do Doedre's Undoing.
   - `config` só traz o que difere do padrão do próprio PoB (`GetDefaultState`). Cada grupo de
     modificadores personalizados é uma entrada, e o desligado leva `enabled: false`.
   - `passives` deixa de fora as passivas pequenas, menos a opção escolhida num notável, como a

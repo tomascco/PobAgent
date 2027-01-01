@@ -342,7 +342,8 @@ local function run_on_build(args, root, command)
 	if not result then
 		return command_error(command_err, args.command)
 	end
-	result.build = { name = input.name }
+	result.build = result.build or {}
+	result.build.name = input.name
 	write_json(result)
 	return 0
 end

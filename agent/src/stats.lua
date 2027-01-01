@@ -41,6 +41,17 @@ local function player_value(output, source)
 	return nil
 end
 
+-- The name of the skill that PoB takes as the main one, which may be one that a support triggers, or
+-- nil when it has none.
+function stats.main_skill(build)
+	local calcs_tab = build.calcsTab
+	local main_skill = calcs_tab and calcs_tab.mainEnv and calcs_tab.mainEnv.player and calcs_tab.mainEnv.player.mainSkill
+	local ok, name = pcall(function()
+		return calcs_tab.calcs.getActiveSkillDisplayName(main_skill)
+	end)
+	return main_skill and ok and name or nil
+end
+
 -- Save writes each value with tostring, which keeps 14 significant digits.
 -- The values are read again from PoB's output instead, at full precision;
 -- the saved text is the fallback for a stat this module cannot trace back.
@@ -54,21 +65,12 @@ function stats.from_build(build, name)
 			class = node.attrib and node.attrib.className,
 			ascendancy = node.attrib and node.attrib.ascendClassName,
 			level = node.attrib and tonumber(node.attrib.level),
+			mainSkill = stats.main_skill(build),
 		},
 		stats = {},
 	}
 
 	local calcs_tab = build.calcsTab
-	local main_skill = calcs_tab and calcs_tab.mainEnv and calcs_tab.mainEnv.player and calcs_tab.mainEnv.player.mainSkill
-	if main_skill then
-		local ok, display_name = pcall(function()
-			return calcs_tab.calcs.getActiveSkillDisplayName(main_skill)
-		end)
-		if ok and display_name then
-			data.build.mainSkill = display_name
-		end
-	end
-
 	local output = calcs_tab and calcs_tab.mainOutput or {}
 	local minion_output = type(output.Minion) == "table" and output.Minion or {}
 	local skill_dps = type(output.SkillDPS) == "table" and output.SkillDPS or {}

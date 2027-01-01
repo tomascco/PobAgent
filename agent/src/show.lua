@@ -12,6 +12,7 @@ local mod_sources = require("mod_sources")
 local mod_tiers = require("mod_tiers")
 local passives = require("passives")
 local runes = require("runes")
+local stats = require("stats")
 
 local show = {}
 
@@ -413,6 +414,7 @@ local function run(build, slot_name, mod_files)
 		end
 	end
 	return {
+		build = { mainSkill = stats.main_skill(build) },
 		items = found,
 		gemGroups = gem_groups(build),
 		config = configuration.of(build),
@@ -420,9 +422,9 @@ local function run(build, slot_name, mod_files)
 	}
 end
 
--- What the loaded build has: the `items`, `gemGroups`, `config` and `passives`, or with a slot only
--- that item with its `text`. `mod_files` holds PoB's data files named in show.files. Returns nil
--- and the error when the slot is unknown or empty.
+-- What the loaded build has: the `items`, `gemGroups`, `config` and `passives`, with the main skill in
+-- `build`, or with a slot only that item with its `text`. `mod_files` holds PoB's data files named in
+-- show.files. Returns nil and the error when the slot is unknown or empty.
 function show.run(build, slot_name, mod_files)
 	local ok, result, err = pcall(run, build, slot_name, mod_files)
 	if not ok then

@@ -10,6 +10,8 @@ OPTIONS
 
 OUTPUT
   {"build", "pobVersion", "warnings", "stats", "minionStats", "fullDpsSkills", "check"}
+  build           {"name", "class", "ascendancy", "level", "mainSkill"}. `mainSkill` is the
+                  skill that CombinedDPS is of, which may be one that a support triggers.
   pobVersion      {"tool", "portable"}: the version of the PoB that this tool runs ("?" when not
                   known) and that of the owner's portable PoB. The second comes from the manifest.xml
                   beside the folder of the build file. It is absent when there is none, as for a
