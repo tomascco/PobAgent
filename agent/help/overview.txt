@@ -22,7 +22,8 @@ BUILD
   of an .xml file saved by PoB. POB_AGENT_BUILDS_DIR changes the folder.
   The tool reads what was last saved in PoB (Ctrl+S) and never writes to a build.
   Without POB_AGENT_BUILDS_DIR the builds folder is
-  "$HOME/Downloads/PathOfBuildingCommunity-PoE2-Portable (2)/Builds". Never write there.
+  "$HOME/Downloads/PathOfBuildingCommunity-PoE2-Portable (2)/Builds", and on Windows
+  "Documents\Path of Building (PoE2)\Builds" of the user. Never write there.
 
 REQUEST
   --request takes a file, or - for standard input:
@@ -52,6 +53,8 @@ READING THE RESULTS
 COMMON ERRORS, of every command that reads a build
   build_not_found, file_not_found, file_unreadable, builds_dir_unavailable   fix the build argument
   empty_build, invalid_xml, not_a_poe2_build     the file is not a PoE2 build saved by PoB
-  pob_missing                                    run `git submodule update --init`
+  pob_missing                                    run `git submodule update --init`; on Windows,
+                                                 install PoB (or set POB_AGENT_POB_DIR)
+                                                 and run setup.ps1
   pob_start_failed, build_load_failed            PoB itself failed; the message has its reason
   invalid_request, request_unreadable            fix the request; the message names the field

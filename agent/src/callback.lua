@@ -2,6 +2,7 @@
 -- LaunchServer.lua.
 local socket = require("socket")
 local url = require("pl.url")
+local platform = require("platform")
 
 local callback = {}
 
@@ -82,7 +83,12 @@ local function bind()
 		end
 		-- Without it a port stays taken for a minute after a login. On Linux it does not
 		-- let two programs listen on the same port.
-		server:setoption("reuseaddr", true)
+		-- On Windows it would, so there the socket asks for the port alone.
+		if platform.windows then
+			require("winapi").take_port_alone(server:getfd())
+		else
+			server:setoption("reuseaddr", true)
+		end
 		if server:bind("127.0.0.1", port) and server:listen(8) then
 			return server, port
 		end

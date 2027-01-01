@@ -5,8 +5,31 @@ local guard = {}
 
 local real_open = io.open
 
+local windows = package.config:sub(1, 1) == "\\"
+
+-- The last name of a path, without the stream that may follow it on Windows, nor the dots
+-- and blanks that Windows leaves out at the end.
+local function windows_name(path)
+	return (path:match("[^/\\]*$"):gsub("^%a:", ""):gsub(":.*$", ""):gsub("[%. ]+$", ""))
+end
+
+local function is_settings_name(name)
+	return name:lower() == "settings.xml"
+end
+
+-- Whether the path opens PoB's settings. Windows opens the same file under many names, such
+-- as `Settings.xml/.` or a link, so there the system also tells which file it is. The name
+-- as written counts too: the file may not be there yet.
 local function is_settings(path)
-	return type(path) == "string" and path:lower():match("[^/\\]*$") == "settings.xml"
+	if type(path) ~= "string" then
+		return false
+	elseif not windows then
+		return is_settings_name(path:match("[^/\\]*$"))
+	end
+	local winapi = require("winapi")
+	local opened = winapi.final_path(path)
+	return is_settings_name(windows_name(winapi.full_path(path)))
+		or opened ~= nil and is_settings_name(windows_name(opened))
 end
 
 local function refuse_settings(path)
@@ -33,7 +56,9 @@ function guard.open_for_writing(path, mode)
 	if is_settings(path) then
 		return refuse_settings(path)
 	end
-	return real_open(path, mode or "w")
+	-- Binary on Windows, which would otherwise turn each newline into two bytes.
+	mode = mode or "w"
+	return real_open(path, windows and mode .. "b" or mode)
 end
 
 -- Writes the text to such a file. The mode "r+" leaves the bytes after it as they are.

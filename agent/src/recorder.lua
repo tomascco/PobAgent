@@ -4,6 +4,7 @@ local lfs = require("lfs")
 local path = require("pl.path")
 local guard = require("guard")
 local shell = require("shell")
+local platform = require("platform")
 
 local recorder = {}
 
@@ -31,7 +32,12 @@ end
 
 local function write(target, text)
 	-- Created here, and never over another file, since the guard opens only what exists.
-	local created, create_err = shell.run('set -C; : >"$1"', target)
+	local created, create_err
+	if platform.windows then
+		created, create_err = require("winapi").create_new(target)
+	else
+		created, create_err = shell.run('set -C; : >"$1"', target)
+	end
 	if not created then
 		return nil, create_err
 	end
@@ -44,7 +50,12 @@ end
 function recorder.open(folder)
 	-- PoB changes the current folder when it starts.
 	folder = path.abspath(folder)
-	local made, make_err = shell.run('mkdir -p -- "$1" && test -w "$1" -a -r "$1"', folder)
+	local made, make_err
+	if platform.windows then
+		made, make_err = require("winapi").make_path(folder)
+	else
+		made, make_err = shell.run('mkdir -p -- "$1" && test -w "$1" -a -r "$1"', folder)
+	end
 	if not made then
 		return not_recorded(folder, make_err)
 	end
