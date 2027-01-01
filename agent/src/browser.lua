@@ -1,5 +1,6 @@
 -- Opens an address in the user's browser, through the system's `xdg-open`.
 local shell = require("shell")
+local platform = require("platform")
 
 local browser = {}
 
@@ -28,6 +29,13 @@ local script = [[
 
 -- Returns true, or nil and the error.
 function browser.open(address)
+	if platform.windows then
+		local opened, err = require("winapi").open_address(address)
+		if not opened then
+			return nil, { code = "open_failed", message = "cannot open the browser: " .. err }
+		end
+		return true
+	end
 	local printed, run_err = shell.run(script, address, tostring(longest_wait))
 	if printed == "" or tonumber(printed) == 0 then
 		return true

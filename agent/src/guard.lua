@@ -5,8 +5,20 @@ local guard = {}
 
 local real_open = io.open
 
+local windows = package.config:sub(1, 1) == "\\"
+
+-- The name of the file that a path opens. Windows opens the same file under other names:
+-- with dots or blanks at the end, with a stream after a colon, or with its short 8.3 name.
+local function file_name(path)
+	if not windows then
+		return path:match("[^/\\]*$")
+	end
+	local name = require("winapi").long_path(path):match("[^/\\]*$")
+	return (name:gsub("^%a:", ""):gsub(":.*$", ""):gsub("[%. ]+$", ""))
+end
+
 local function is_settings(path)
-	return type(path) == "string" and path:lower():match("[^/\\]*$") == "settings.xml"
+	return type(path) == "string" and file_name(path):lower() == "settings.xml"
 end
 
 local function refuse_settings(path)
@@ -33,7 +45,9 @@ function guard.open_for_writing(path, mode)
 	if is_settings(path) then
 		return refuse_settings(path)
 	end
-	return real_open(path, mode or "w")
+	-- Binary on Windows, which would otherwise turn each newline into two bytes.
+	mode = mode or "w"
+	return real_open(path, windows and mode .. "b" or mode)
 end
 
 -- Writes the text to such a file. The mode "r+" leaves the bytes after it as they are.

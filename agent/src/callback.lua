@@ -82,7 +82,10 @@ local function bind()
 		end
 		-- Without it a port stays taken for a minute after a login. On Linux it does not
 		-- let two programs listen on the same port.
-		server:setoption("reuseaddr", true)
+		-- On Windows it would: another program could take the port of the login.
+		if package.config:sub(1, 1) ~= "\\" then
+			server:setoption("reuseaddr", true)
+		end
 		if server:bind("127.0.0.1", port) and server:listen(8) then
 			return server, port
 		end

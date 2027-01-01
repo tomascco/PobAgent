@@ -3,6 +3,7 @@
 local lfs = require("lfs")
 local file = require("pl.file")
 local path = require("pl.path")
+local platform = require("platform")
 
 local build_input = {}
 
@@ -16,6 +17,9 @@ local function builds_folder()
 	local configured = os.getenv("POB_AGENT_BUILDS_DIR")
 	if configured and configured ~= "" then
 		return path.abspath(configured)
+	end
+	if platform.windows then
+		return (platform.home() or "") .. "/Documents/Path of Building (PoE2)/Builds"
 	end
 	return (os.getenv("HOME") or "") .. default_folder
 end
@@ -39,7 +43,7 @@ local function unknown_name(name, folder)
 end
 
 function build_input.load(argument)
-	local is_path = argument:find("/", 1, true) or argument:match("%.xml$")
+	local is_path = argument:find(platform.windows and "[/\\]" or "/") or argument:match("%.xml$")
 	local folder = not is_path and builds_folder()
 	local source = is_path and path.abspath(argument) or path.join(folder, argument .. ".xml")
 	local text, err = file.read(source)

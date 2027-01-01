@@ -7,6 +7,7 @@ local utils = require("pl.utils")
 local finally = require("finally")
 local guard = require("guard")
 local shell = require("shell")
+local platform = require("platform")
 
 local http = {}
 
@@ -136,7 +137,12 @@ function http.downloader(user_agent)
 		if (params.header or params.body) and url:sub(1, #site) ~= site then
 			return no_response("refused to send the request: not an address of the trade site")
 		end
-		local run, run_err = run_curl(configuration(user_agent, url, params))
+		local run, run_err
+		if platform.windows then
+			run, run_err = require("http_lcurl")(user_agent, url, params)
+		else
+			run, run_err = run_curl(configuration(user_agent, url, params))
+		end
 		if not run then
 			return no_response("cannot run curl: " .. run_err)
 		elseif run.exit_code ~= 0 then

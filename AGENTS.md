@@ -70,6 +70,8 @@ uma recomendação de compra.
 - **Sem nome no pedido, o build é o `curses`.** Se ele acabou de mexer no build, lembre do
   Ctrl+S no PoB. Você recomenda; quem compra e equipa é ele.
 
+**No Windows**, troque `./pob-agent` por `.\pob-agent.cmd` e leia o [WINDOWS.md](WINDOWS.md).
+
 ### Passo a passo
 
 1. **Ponto de partida.** `./pob-agent stats curses`: guarde DPS, Life, TotalEHP, os cinco

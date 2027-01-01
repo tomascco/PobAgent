@@ -13,6 +13,7 @@ local stringx = require("pl.stringx")
 local tablex = require("pl.tablex")
 local zlib = require("zlib")
 local uniques = require("uniques")
+local platform = require("platform")
 
 local loader = {}
 
@@ -112,16 +113,24 @@ end
 
 -- The folder of PoB's sources, or the error to report when it is not there.
 local function find_sources(root)
-	local src = root .. "/pob/src"
-	local probe = io.open(src .. "/HeadlessWrapper.lua", "r")
+	local layout = platform.pob_layout(root)
+	local src = layout.src
+	local probe = io.open((layout.stubs or src) .. "/HeadlessWrapper.lua", "r")
+	-- With the stubs apart, also see that PoB itself is installed.
+	if probe and layout.stubs then
+		probe:close()
+		probe = io.open(src .. "/Launch.lua", "r")
+	end
 	if not probe then
+		local hint = platform.windows and "install Path of Building (PoE2) and run setup.ps1"
+			or "run `git submodule update --init`"
 		return nil, {
 			code = "pob_missing",
-			message = "PoB sources not found at " .. src .. "; run `git submodule update --init`",
+			message = "PoB sources not found at " .. src .. "; " .. hint,
 		}
 	end
 	probe:close()
-	return src
+	return src, nil, layout
 end
 
 -- Reads some of PoB's plain data files, named as under its Data folder, without
@@ -148,13 +157,13 @@ end
 -- One of the libraries PoB carries, named as under its runtime/lua folder, without
 -- booting PoB.
 function loader.library(root, name)
-	local _, err = find_sources(root)
+	local _, err, layout = find_sources(root)
 	if err then
 		return nil, err
 	end
 	print_to_stderr()
 	local ok, library = pcall(function()
-		return load_neutralized(root .. "/pob/runtime/lua/" .. name .. ".lua")()
+		return load_neutralized(layout.runtime .. "/" .. name .. ".lua")()
 	end)
 	if not ok then
 		return nil, { code = "pob_library_failed", message = "cannot load PoB's library: " .. tostring(library) }
@@ -165,7 +174,7 @@ end
 -- PoB's version, read from the same file and with the same result as Launch.lua, which
 -- has "?" when the file is not there.
 function loader.version(root)
-	local text = file.read(root .. "/pob/manifest.xml")
+	local text = file.read(platform.pob_layout(root).manifest)
 	local xml = text and loader.library(root, "xml")
 	local manifest = xml and xml.ParseXML(text)
 	for _, node in ipairs(manifest and manifest[1] or {}) do
@@ -195,12 +204,12 @@ local function deflate(text, is_gzip)
 end
 
 function loader.boot(root)
-	local src, sources_err = find_sources(root)
+	local src, sources_err, layout = find_sources(root)
 	if not src then
 		return nil, sources_err
 	end
-	local runtime = root .. "/pob/runtime/lua"
-	local wrapper = src .. "/HeadlessWrapper.lua"
+	local runtime = layout.runtime
+	local wrapper = (layout.stubs or src) .. "/HeadlessWrapper.lua"
 
 	package.path = src .. "/?.lua;" .. runtime .. "/?.lua;" .. runtime .. "/?/init.lua;" .. package.path
 
@@ -221,7 +230,12 @@ function loader.boot(root)
 		if loaded[path] then
 			return
 		end
-		local result = load_neutralized(path)()
+		-- An installed PoB does not ship its headless stubs.
+		local source = path
+		if layout.stubs and path == "_SimpleGraphic.def.lua" then
+			source = layout.stubs .. "/" .. path
+		end
+		local result = load_neutralized(source)()
 		loaded[path] = true
 		return result
 	end

@@ -10,6 +10,7 @@ local finally = require("finally")
 local guard = require("guard")
 local json = require("json")
 local shell = require("shell")
+local platform = require("platform")
 
 local session = {}
 
@@ -40,7 +41,7 @@ end
 
 -- Where the token is kept. The functions below take it as `folder`.
 local function token_folder()
-	local home = os.getenv("HOME")
+	local home = platform.home()
 	if not home or home == "" then
 		return failure("no_home", "HOME is not set, so there is no folder for the session on the trade site")
 	end
@@ -68,8 +69,33 @@ end
 
 -- Calls the action while no other pob-agent is asking for tokens: a renewal ends the
 -- refresh token that the other one would use. Creates the folder when there is none.
+-- The same on Windows, where a file opened without sharing is the lock. The folder is in
+-- the user's profile, which other users cannot read.
+local function with_windows_lock(folder, path, action)
+	local winapi = require("winapi")
+	local made, make_err = winapi.make_path(folder)
+	if not made then
+		return not_stored(folder, make_err)
+	end
+	local give_up = socket.gettime() + lock_timeout
+	local lock, lock_err, taken
+	repeat
+		lock, lock_err, taken = winapi.lock(path)
+		if not lock then
+			if not taken or socket.gettime() >= give_up then
+				return not_stored(folder, "cannot lock it: " .. lock_err)
+			end
+			socket.sleep(0.1)
+		end
+	until lock
+	return finally(action, lock.close)
+end
+
 local function with_lock(folder, action)
 	local path = folder .. "/lock"
+	if platform.windows then
+		return with_windows_lock(folder, path, action)
+	end
 	local made, make_err = shell.run(
 		'umask 077; mkdir -p -- "$1" && chmod 700 -- "$1" && : >>"$2"', folder, path)
 	if not made then
@@ -99,6 +125,21 @@ end
 -- Creates the file that will replace the token's, readable only by the owner. Returns
 -- its path.
 local function create_token_file(folder)
+	if platform.windows then
+		local winapi = require("winapi")
+		local bytes, random_err = winapi.random_bytes(8)
+		if not bytes then
+			return not_stored(folder, random_err)
+		end
+		local path = folder .. "/token." .. bytes:gsub(".", function(byte)
+			return ("%02x"):format(byte:byte())
+		end)
+		local made, make_err = winapi.create_new(path)
+		if not made then
+			return not_stored(folder, make_err)
+		end
+		return path
+	end
 	-- mktemp creates the file with mode 600.
 	local created, err = shell.run('umask 077; mktemp -- "$1/token.XXXXXX"', folder)
 	if not created then
@@ -122,7 +163,11 @@ end
 local function store_tokens(folder, created, tokens)
 	local ok, err = guard.write(created, json.encode(tokens) .. "\n", "r+")
 	if ok then
-		ok, err = os.rename(created, token_path(folder))
+		if platform.windows then
+			ok, err = require("winapi").replace(created, token_path(folder))
+		else
+			ok, err = os.rename(created, token_path(folder))
+		end
 	end
 	if not ok then
 		return not_stored(folder, err)
@@ -211,11 +256,16 @@ end
 
 -- The verifier and the state of one login, which nobody can guess.
 local function login_secrets()
-	local source, err = io.open("/dev/urandom", "rb")
-	local bytes
-	if source then
-		bytes, err = source:read(64)
-		source:close()
+	local bytes, err
+	if platform.windows then
+		bytes, err = require("winapi").random_bytes(64)
+	else
+		local source
+		source, err = io.open("/dev/urandom", "rb")
+		if source then
+			bytes, err = source:read(64)
+			source:close()
+		end
 	end
 	if not bytes or #bytes < 64 then
 		return failure("no_random_source", "cannot read the system's random source: "
