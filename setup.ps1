@@ -4,8 +4,9 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$penlight = '1.14.0'
-$argparse = '0.7.1'
+# The commits of Penlight 1.14.0 and argparse 0.7.1: unlike a tag, a commit cannot be moved.
+$penlight = 'e2e5f6477bd060f0d94349662f24ac1ecfdf543e'
+$argparse = '27967d7b52295ea7885671af734332038c132837'
 # The PoB release these files come from. Keep it in step with the installed PoB.
 $pobVersion = '0.28.1'
 $pobCommit = '60e8e7c4b761f12421c6b883e17cf6fa7a94ab65'
@@ -15,7 +16,7 @@ $vendor = Join-Path $root 'vendor'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("pob-agent-setup-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Force "$vendor\lua", "$vendor\pob", $work | Out-Null
 try {
-    Invoke-WebRequest -UseBasicParsing "https://github.com/lunarmodules/Penlight/archive/refs/tags/$penlight.zip" -OutFile "$work\penlight.zip"
+    Invoke-WebRequest -UseBasicParsing "https://github.com/lunarmodules/Penlight/archive/$penlight.zip" -OutFile "$work\penlight.zip"
     Expand-Archive "$work\penlight.zip" $work
     Copy-Item -Recurse -Force "$work\Penlight-$penlight\lua\pl" "$vendor\lua"
     Copy-Item -Force "$work\Penlight-$penlight\LICENSE.md" "$vendor\lua\pl"
