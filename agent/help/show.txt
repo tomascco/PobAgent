@@ -62,15 +62,16 @@ OUTPUT
   config      one entry for each option of the active configuration set that differs from PoB's
               default, in PoB's order; [] when there is none. Each with:
     name      PoB's internal name of the option
-    label     its text in PoB's window. Absent when PoB has none: an option with no label and a
-              name that says little may be of another version, and then it does nothing.
+    label     its text in PoB's window. Absent when PoB has none. Except for customMods, such
+              an option may be of another version, and then it does nothing.
     value     true, false, a number or a text. In a list it is PoB's internal value, such as
               "Pinnacle" in enemyIsBoss.
     enabled   false on a disabled group of custom modifiers, which does nothing; else absent
               Each group of custom modifiers is an entry with the name customMods: its `value` is
-              the text, one modifier on each line, and its `label` the title that the owner gave.
-  passives    one entry for each allocated notable and keystone, by name; [] when there is none.
-              The small passives are left out. Each with:
+              the text, one modifier on each line, and its `label` the title that the owner gave,
+              absent when it is PoB's own "Default".
+  passives    one entry for each notable and keystone, by name, allocated in the tree or granted by
+              an item; [] when there is none. The small passives are left out. Each with:
     name      also of the option chosen in a notable, such as "Karui Artefacts" of Traditions of
               Combat, which is an entry of its own
     type      notable or keystone
@@ -79,9 +80,11 @@ OUTPUT
               choice. A long stat may take two lines.
     ascendancy
               the name of the ascendancy, when it is of one
-    source    what grants it, when an item does, such as the amulet of an anoint:
-              "Item:<number in the build>:<name>". "Custom:<title>" is a custom modifier.
-    weaponSet 1, 2 or 3 when it counts only with that weapon set; absent when it always counts
+    source    what grants it, when an item does, such as the amulet of an anoint or a unique with
+              the name of a keystone among its mods: "Item:<number in the build>:<name>".
+              "Custom:<title>" is a custom modifier.
+    weaponSet 1, 2 or 3 when it counts only with that weapon set: points of one set, or a keystone
+              of a weapon. Absent when it always counts.
 
 PITFALLS
   - The output can be large, mostly the descriptions of gems: save it and read it with jq.
@@ -91,7 +94,8 @@ PITFALLS
   - `config` leaves out what has PoB's default, and some defaults are not neutral: PoB takes the
     enemy for a Pinnacle boss until the owner says otherwise. Some defaults follow another option,
     as the level of the enemy follows enemyIsBoss.
-  - A passive counts in the numbers of `stats` only as far as PoB understands its text.
+  - A passive counts in the numbers of `stats` only as far as PoB understands its text. PoB does
+    not know what a timeless jewel makes of a notable, and shows it unchanged; keystones it does.
   - A gem's level and quality are those that PoB loads and `simulate` changes; the same values
     appear in `simulate`'s `applied`.
 

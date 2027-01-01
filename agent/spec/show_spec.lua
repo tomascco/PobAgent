@@ -716,7 +716,7 @@ describe("pob-agent show", function()
 
 	it("prints the allocated notables and keystones, without the small passives", function()
 		local output = show({ support.fixture })
-		assert.are.equal(33, #output.passives)
+		assert.are.equal(34, #output.passives)
 		for index, passive in ipairs(output.passives) do
 			assert.is_true(passive.type == "notable" or passive.type == "keystone", passive.name)
 			assert.is_true(index == 1 or output.passives[index - 1].name < passive.name, passive.name)
@@ -738,6 +738,23 @@ describe("pob-agent show", function()
 			stats = { "30% increased Light Radius", "Cannot be Blinded" } }, passive_of(output, "Chakra of Sight"))
 		assert.are.equal(1, passive_of(output, "Overzealous").weaponSet)
 		assert.are.equal(2, passive_of(output, "Overexposure").weaponSet)
+	end)
+
+	it("prints the keystones that the lines of items give, with the weapon set of a weapon", function()
+		local boots = { name = "Whispers of Doom", type = "keystone", source = "Item:2:Windscream, Feathered Sandals",
+			stats = { "You can apply an additional Curse", "Double Activation Delay of Curses" } }
+		assert.are.same(boots, passive_of(show({ support.fixture }), "Whispers of Doom"))
+
+		local bow = "Rarity: RARE\nDoom Branch\nCrude Bow\nImplicits: 0\nAvatar of Fire\nEldritch Battery"
+		for slot, set in pairs({ ["Weapon 1"] = 1, ["Weapon 1 Swap"] = 2 }) do
+			local output = show({ build_file(with_item(slot, bow)) })
+			local keystone = passive_of(output, "Avatar of Fire")
+			assert.are.equal("Item:99:Doom Branch, Crude Bow", keystone.source)
+			assert.are.equal(set, keystone.weaponSet)
+			-- One that the tree has too counts always, and is there once.
+			assert.is_nil(passive_of(output, "Eldritch Battery").weaponSet)
+			assert.are.equal(35, #output.passives)
+		end
 	end)
 
 	it("prints what a jewel adds to a passive and the numbers that it raises", function()
@@ -781,7 +798,9 @@ describe("pob-agent show", function()
 	end)
 
 	it("prints no passives for a build without them", function()
-		local bare = support.fixture_xml:gsub('nodes="1506,[^"]*"', 'nodes=""'):gsub('itemId="11"', 'itemId="0"')
+		-- The boots and the amulet grant one each.
+		local bare = support.fixture_xml:gsub('nodes="1506,[^"]*"', 'nodes=""')
+			:gsub('itemId="11"', 'itemId="0"'):gsub('itemId="2"', 'itemId="0"')
 		assert.are.same({}, show({ build_file(bare) }).passives)
 	end)
 

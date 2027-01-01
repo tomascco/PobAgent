@@ -10,7 +10,7 @@ local untitled = "Default"
 
 -- The names of the options that have a value, in the order of PoB's view. The ones that PoB does
 -- not know, such as those of another version, come last. Also returns PoB's labels, by name.
-local function names_of(input)
+local function names_and_labels(input)
 	local names, labels, known = {}, {}, {}
 	for _, option in ipairs(require("Modules.ConfigOptions")) do
 		if option.var and not known[option.var] then
@@ -40,7 +40,7 @@ function configuration.of(build)
 	local config_tab = build.configTab
 	local set = config_tab.configSets[config_tab.activeConfigSetId]
 	local options = {}
-	local names, labels = names_of(set.input)
+	local names, labels = names_and_labels(set.input)
 	for _, name in ipairs(names) do
 		local value = set.input[name]
 		if value ~= config_tab:GetDefaultState(name, type(value)) then
