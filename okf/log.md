@@ -1,3 +1,9 @@
+# 2027-01-01
+
+- O `pob-agent` roda também no Windows, sobre o PoB instalado ([decisão](design/windows.md)). Veio de um
+  PR de fora, no espelho do GitHub. Conferido no Wine: os comandos sem rede dão o mesmo que no Linux. A
+  revisão fechou outros nomes com que o Windows abre o `Settings.xml`, como `Settings.xml/.`.
+
 # 2026-12-31
 
 - `pob-agent show` mostra os itens equipados, com o afixo, a origem e o tier de cada mod, e os grupos de
